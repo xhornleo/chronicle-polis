@@ -1,0 +1,16 @@
+{
+  "__version__": "1.0.0",
+  "builder": {
+    "taskOptionsMap": {},
+    "common": {
+      "polyfills": {
+        "asyncFunctions": true
+      },
+      "buildPath": "project://build",
+      "outputName": "web-mobile",
+      "mainBundleCompressionType": "merge_dep",
+      "platform": "web-mobile",
+      "startScene": "f1a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b"
+    }
+  }
+}

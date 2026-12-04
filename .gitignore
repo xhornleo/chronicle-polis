@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Build & preview outputs
+dist-preview/
+build/
+
+# Cocos Creator generated directories
+library/
+temp/
+local/
+
+# OS & editor files
+.DS_Store
