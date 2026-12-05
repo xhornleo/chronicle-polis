@@ -10,7 +10,10 @@ export default defineConfig({
   build: {
     outDir: 'dist-preview',
     rollupOptions: {
-      input: 'index.html',
+      input: {
+        main: 'index.html',
+        native: 'native-preview.html',
+      },
     },
   },
 });

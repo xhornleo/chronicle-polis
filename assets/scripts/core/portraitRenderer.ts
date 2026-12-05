@@ -1,4 +1,8 @@
-import { OccupationKey, PersonCard, Rarity, RegionKey } from './types';
+import { canvasRoundRect, create2DCanvas, get2DContext } from './canvas2d';
+import { STAT_META } from './gameData';
+import { getAgeMultiplier } from './gameEngine';
+import { t, tr } from './i18n';
+import { Lang, OccupationKey, PersonCard, Rarity, RegionKey, StatKey } from './types';
 
 export const HEADSHOT_SIZE = 240;
 export const FULLBODY_W = 280;
@@ -311,18 +315,19 @@ function resolveLegoRecipe(card: PersonCard): LegoAvatarRecipe {
   return base;
 }
 
-/** MODE 1: Crisp High-DPI Close-Up Bust Headshot (240x240) */
-export function getHeadshotPortraitUrl(card: PersonCard): string {
-  const key = getStablePortraitKey(card);
-  const cached = headshotCache.get(key);
-  if (cached) return cached;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = HEADSHOT_SIZE;
-  canvas.height = HEADSHOT_SIZE;
-  const ctx = canvas.getContext('2d')!;
+/**
+ * MODE 1 (Raw Canvas): Crisp High-DPI Close-Up Bust Headshot (default 180x180 Retina).
+ * Works identically on both Web Browsers and TikTok Minis Native via `create2DCanvas`.
+ */
+export function renderHeadshotCanvas(card: PersonCard, size = 180): HTMLCanvasElement {
+  const s = Math.max(32, Math.round(size));
+  const canvas = create2DCanvas(s, s);
+  const ctx = get2DContext(canvas);
   const rec = resolveLegoRecipe(card);
+  const scale = s / HEADSHOT_SIZE;
 
+  ctx.save();
+  ctx.scale(scale, scale);
   drawBackdrop(ctx, HEADSHOT_SIZE, HEADSHOT_SIZE, card.rarity, rec, HEADSHOT_SIZE / 2, 108);
 
   ctx.save();
@@ -330,40 +335,380 @@ export function getHeadshotPortraitUrl(card: PersonCard): string {
   ctx.scale(2.15, 2.15);
   drawLegoCharacter(ctx, rec, card.rarity, true);
   ctx.restore();
+  ctx.restore();
 
+  return canvas;
+}
+
+/** MODE 1 (Data URL): Crisp High-DPI Close-Up Bust Headshot (240x240) — backward-compatible for preview */
+export function getHeadshotPortraitUrl(card: PersonCard): string {
+  const key = getStablePortraitKey(card);
+  const cached = headshotCache.get(key);
+  if (cached) return cached;
+
+  const canvas = renderHeadshotCanvas(card, HEADSHOT_SIZE);
   const url = canvas.toDataURL('image/png');
   headshotCache.set(key, url);
   return url;
 }
 
-/** MODE 2: Crisp High-DPI Full-Body Standing Illustration (280x380) */
+/**
+ * MODE 2 (Raw Canvas): Crisp High-DPI Full-Body Standing Illustration (default 220x300).
+ * Works identically on both Web Browsers and TikTok Minis Native via `create2DCanvas`.
+ */
+export function renderFullBodyCanvas(card: PersonCard, w = 220, h = 300): HTMLCanvasElement {
+  const cw = Math.max(48, Math.round(w));
+  const chPx = Math.max(64, Math.round(h));
+  const canvas = create2DCanvas(cw, chPx);
+  const ctx = get2DContext(canvas);
+  const rec = resolveLegoRecipe(card);
+
+  const sx = cw / FULLBODY_W;
+  const sy = chPx / FULLBODY_H;
+  const uniformScale = Math.min(sx, sy);
+
+  drawBackdrop(ctx, cw, chPx, card.rarity, rec, cw / 2, 130 * sy);
+
+  ctx.fillStyle = 'rgba(10, 14, 24, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(cw / 2, 344 * sy, 72 * uniformScale, 16 * uniformScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(cw / 2, 22 * sy);
+  ctx.scale(2.25 * uniformScale, 2.25 * uniformScale);
+  drawLegoCharacter(ctx, rec, card.rarity, false);
+  ctx.restore();
+
+  return canvas;
+}
+
+/** MODE 2 (Data URL): Crisp High-DPI Full-Body Standing Illustration (280x380) — backward-compatible for preview */
 export function getFullBodyPortraitUrl(card: PersonCard): string {
   const key = getStablePortraitKey(card);
   const cached = fullbodyCache.get(key);
   if (cached) return cached;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = FULLBODY_W;
-  canvas.height = FULLBODY_H;
-  const ctx = canvas.getContext('2d')!;
-  const rec = resolveLegoRecipe(card);
-
-  drawBackdrop(ctx, FULLBODY_W, FULLBODY_H, card.rarity, rec, FULLBODY_W / 2, 130);
-
-  ctx.fillStyle = 'rgba(10, 14, 24, 0.28)';
-  ctx.beginPath();
-  ctx.ellipse(FULLBODY_W / 2, 344, 72, 16, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.save();
-  ctx.translate(FULLBODY_W / 2, 22);
-  ctx.scale(2.25, 2.25);
-  drawLegoCharacter(ctx, rec, card.rarity, false);
-  ctx.restore();
-
+  const canvas = renderFullBodyCanvas(card, FULLBODY_W, FULLBODY_H);
   const url = canvas.toDataURL('image/png');
   fullbodyCache.set(key, url);
   return url;
+}
+
+const RADAR_STAT_KEYS: readonly StatKey[] = ['leadership', 'might', 'intellect', 'craft', 'commerce', 'vitality'];
+
+function tracePolygon(ctx: CanvasRenderingContext2D, pts: [number, number][]): void {
+  if (pts.length === 0) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i][0], pts[i][1]);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Compact Mini 6-Stat Hexagonal Radar Canvas for TCG cards (default 120x120 Retina):
+ * Bright rarity-tinted Peak polygon + inner muted dashed Current-age polygon + 6 short labels.
+ */
+export function renderMiniRadarCanvas(card: PersonCard, size = 120, lang?: Lang): HTMLCanvasElement {
+  const sPx = Math.max(48, Math.round(size));
+  const canvas = create2DCanvas(sPx, sPx);
+  const ctx = get2DContext(canvas);
+
+  const scale = sPx / 60;
+  const cx = sPx / 2;
+  const cy = sPx / 2;
+  const r = 19 * scale;
+  const pt = (i: number, frac: number): [number, number] => {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+    return [cx + Math.cos(a) * r * frac, cy + Math.sin(a) * r * frac];
+  };
+
+  const isDark = card.rarity === 'A' || card.rarity === 'S' || card.rarity === 'SS';
+  const gridCol = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(100,116,139,0.26)';
+  const fillCol =
+    card.rarity === 'SS'
+      ? 'rgba(251, 191, 36, 0.55)'
+      : card.rarity === 'S'
+      ? 'rgba(192, 132, 252, 0.52)'
+      : card.rarity === 'A'
+      ? 'rgba(34, 211, 238, 0.5)'
+      : card.rarity === 'B'
+      ? 'rgba(59, 130, 246, 0.42)'
+      : 'rgba(180, 120, 40, 0.38)';
+  const strokeCol =
+    card.rarity === 'SS'
+      ? '#fde047'
+      : card.rarity === 'S'
+      ? '#d8b4fe'
+      : card.rarity === 'A'
+      ? '#67e8f9'
+      : card.rarity === 'B'
+      ? '#2563eb'
+      : '#b45309';
+  const lblCol = isDark ? 'rgba(255,255,255,0.82)' : '#475569';
+  const curStroke = isDark ? 'rgba(203,213,225,0.58)' : 'rgba(100,116,139,0.58)';
+  const curFill = isDark ? 'rgba(203,213,225,0.22)' : 'rgba(148,163,184,0.24)';
+
+  // Outer & mid hexagonal guide rings
+  ctx.strokeStyle = gridCol;
+  ctx.lineWidth = 0.9 * scale;
+  tracePolygon(ctx, RADAR_STAT_KEYS.map((_, i) => pt(i, 1)));
+  ctx.stroke();
+
+  ctx.lineWidth = 0.6 * scale;
+  tracePolygon(ctx, RADAR_STAT_KEYS.map((_, i) => pt(i, 0.5)));
+  ctx.stroke();
+
+  // Bright Peak polygon
+  const peakPts = RADAR_STAT_KEYS.map((k, i) => pt(i, Math.min(1, Math.max(0.18, card.peakStats[k] / 100))));
+  ctx.fillStyle = fillCol;
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = 1.4 * scale;
+  ctx.lineJoin = 'round';
+  tracePolygon(ctx, peakPts);
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner muted dashed Current polygon
+  const curPts = RADAR_STAT_KEYS.map((k, i) => pt(i, Math.min(1, Math.max(0.14, card.stats[k] / 100))));
+  ctx.save();
+  ctx.fillStyle = curFill;
+  ctx.strokeStyle = curStroke;
+  ctx.lineWidth = 0.9 * scale;
+  ctx.setLineDash([1.8 * scale, 1.4 * scale]);
+  tracePolygon(ctx, curPts);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // 6 Short stat labels around the perimeter
+  ctx.fillStyle = lblCol;
+  ctx.font = `800 ${(6.2 * scale).toFixed(1)}px Inter, -apple-system, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  RADAR_STAT_KEYS.forEach((k, i) => {
+    const [lx, ly] = pt(i, 1.32);
+    ctx.fillText(t(STAT_META[k].short, lang), lx, ly);
+  });
+
+  return canvas;
+}
+
+/**
+ * Full Labeled 6-Stat Hexagonal Radar Canvas for the Character Dossier (default 512x372 Retina):
+ * Matches Web Preview 1:1 — bold Peak stat + muted gray `/Current` stat + 3 guide rings.
+ */
+export function renderFullRadarCanvas(card: PersonCard, lang: Lang, w = 512, h = 372): HTMLCanvasElement {
+  const cw = Math.max(128, Math.round(w));
+  const chPx = Math.max(96, Math.round(h));
+  const canvas = create2DCanvas(cw, chPx);
+  const ctx = get2DContext(canvas);
+
+  const vbW = 256;
+  const vbH = 186;
+  const s = Math.min(cw / vbW, chPx / vbH);
+  const offX = (cw - vbW * s) / 2;
+  const offY = (chPx - vbH * s) / 2;
+
+  ctx.save();
+  ctx.translate(offX, offY);
+  ctx.scale(s, s);
+
+  const cx = 128;
+  const cy = 94;
+  const maxR = 56;
+  const pointAt = (i: number, frac: number): [number, number] => {
+    const ang = -Math.PI / 2 + (i * Math.PI * 2) / 6;
+    return [cx + Math.cos(ang) * maxR * frac, cy + Math.sin(ang) * maxR * frac];
+  };
+
+  // Concentric hex guide rings
+  ctx.strokeStyle = '#e4dccb';
+  ctx.lineWidth = 1;
+  for (const frac of [0.33, 0.66, 1]) {
+    tracePolygon(ctx, RADAR_STAT_KEYS.map((_, i) => pointAt(i, frac)));
+    ctx.stroke();
+  }
+
+  // Radial axes
+  ctx.strokeStyle = '#ebe4d6';
+  ctx.lineWidth = 1;
+  RADAR_STAT_KEYS.forEach((_, i) => {
+    const [ax, ay] = pointAt(i, 1);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(ax, ay);
+    ctx.stroke();
+  });
+
+  // Bright solid Peak polygon
+  const fillCol =
+    card.rarity === 'SS'
+      ? 'rgba(217, 119, 6, 0.34)'
+      : card.rarity === 'S'
+      ? 'rgba(124, 58, 237, 0.30)'
+      : card.rarity === 'A'
+      ? 'rgba(8, 145, 178, 0.32)'
+      : 'rgba(37, 99, 235, 0.24)';
+  const strokeCol =
+    card.rarity === 'SS' ? '#d97706' : card.rarity === 'S' ? '#7c3aed' : card.rarity === 'A' ? '#0891b2' : '#2563eb';
+
+  const peakPts = RADAR_STAT_KEYS.map((k, i) => pointAt(i, Math.min(1.06, Math.max(0.12, card.peakStats[k] / 100))));
+  ctx.fillStyle = fillCol;
+  ctx.strokeStyle = strokeCol;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  tracePolygon(ctx, peakPts);
+  ctx.fill();
+  ctx.stroke();
+
+  // Muted dashed Current polygon + vertex dots
+  const curPts = RADAR_STAT_KEYS.map((k, i) => pointAt(i, Math.min(1.06, Math.max(0.1, card.stats[k] / 100))));
+  ctx.save();
+  ctx.fillStyle = 'rgba(148,163,184,0.28)';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([3, 2.5]);
+  tracePolygon(ctx, curPts);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+  for (const [px, py] of curPts) {
+    ctx.beginPath();
+    ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Two-tone labels: Bold Peak Stat + Muted Gray `/Current`
+  const mainFont = '800 9.5px Inter, -apple-system, sans-serif';
+  const subFont = '700 8.2px Inter, -apple-system, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+
+  RADAR_STAT_KEYS.forEach((k, i) => {
+    const [x, y] = pointAt(i, 1.32);
+    const peakVal = card.peakStats[k];
+    const curVal = card.stats[k];
+    const anchor = i === 1 || i === 2 ? 'start' : i === 4 || i === 5 ? 'end' : 'middle';
+    const dx = i === 1 || i === 2 ? -10 : i === 4 || i === 5 ? 10 : 0;
+
+    const mainText = `${t(STAT_META[k].short, lang)} ${peakVal}`;
+    const subText = curVal < peakVal ? `/${curVal}` : '';
+
+    ctx.font = mainFont;
+    const mainW = ctx.measureText(mainText).width;
+    let subW = 0;
+    if (subText) {
+      ctx.font = subFont;
+      subW = ctx.measureText(subText).width;
+    }
+    const totalW = mainW + subW;
+    const baseX = anchor === 'start' ? x + dx : anchor === 'end' ? x + dx - totalW : x + dx - totalW / 2;
+
+    ctx.font = mainFont;
+    ctx.fillStyle = peakVal >= 85 ? '#b45309' : '#1e293b';
+    ctx.fillText(mainText, baseX, y);
+
+    if (subText) {
+      ctx.font = subFont;
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.56)';
+      ctx.fillText(subText, baseX + mainW, y + 0.3);
+    }
+  });
+
+  ctx.restore();
+  return canvas;
+}
+
+/**
+ * Full Peak Age Growth Curve Canvas for the Character Dossier (default 580x152 Retina):
+ * Matches Web Preview 1:1 — shaded amber Peak band, bold Peak label, smooth growth curve,
+ * red current-age marker dot, and `0y` .. `${lifespan}y` baseline labels.
+ */
+export function renderAgeCurveCanvas(card: PersonCard, w = 580, h = 152, lang?: Lang): HTMLCanvasElement {
+  const cw = Math.max(160, Math.round(w));
+  const chPx = Math.max(56, Math.round(h));
+  const canvas = create2DCanvas(cw, chPx);
+  const ctx = get2DContext(canvas);
+
+  const s = chPx / 76;
+  const padL = 18 * s;
+  const padR = 18 * s;
+  const plotW = Math.max(40, cw - padL - padR);
+  const maxAge = Math.max(12, card.lifespan);
+  const xFor = (age: number) => padL + (Math.min(maxAge, Math.max(0, age)) / maxAge) * plotW;
+  const yFor = (mul: number) => (58 - (mul - 0.3) * 52) * s;
+
+  const pX0 = xFor(card.peakStart);
+  const pX1 = xFor(card.peakEnd);
+  const peakCenter = Math.max(padL + 42 * s, Math.min(cw - padR - 42 * s, (pX0 + pX1) / 2));
+
+  // Peak label cleanly above shaded band
+  ctx.fillStyle = '#b45309';
+  ctx.font = `800 ${(8.5 * s).toFixed(1)}px Inter, -apple-system, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(tr('card.peak_curve_label', { start: card.peakStart, end: card.peakEnd }, lang), peakCenter, 11 * s);
+
+  // Shaded golden peak band
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
+  ctx.beginPath();
+  canvasRoundRect(ctx, pX0, 16 * s, Math.max(4 * s, pX1 - pX0), 42 * s, 4 * s);
+  ctx.fill();
+
+  // Baseline axis
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = Math.max(1, 1 * s);
+  ctx.beginPath();
+  ctx.moveTo(padL, 58 * s);
+  ctx.lineTo(cw - padR, 58 * s);
+  ctx.stroke();
+
+  // Growth curve polyline
+  const step = Math.max(1, Math.floor(maxAge / 28));
+  const samples: [number, number][] = [];
+  for (let a = 0; a <= maxAge; a += step) {
+    const m = getAgeMultiplier({ ...card, currentAge: a, isAscendedSpirit: false });
+    samples.push([xFor(a), yFor(m)]);
+  }
+  const mEnd = getAgeMultiplier({ ...card, currentAge: maxAge, isAscendedSpirit: false });
+  samples.push([xFor(maxAge), yFor(mEnd)]);
+
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 2.3 * s;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < samples.length; i++) {
+    if (i === 0) ctx.moveTo(samples[i][0], samples[i][1]);
+    else ctx.lineTo(samples[i][0], samples[i][1]);
+  }
+  ctx.stroke();
+
+  // Current age red marker dot with crisp white halo
+  const curX = xFor(card.currentAge);
+  const curY = yFor(getAgeMultiplier(card));
+  ctx.fillStyle = '#dc2626';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5 * s;
+  ctx.beginPath();
+  ctx.arc(curX, curY, 4.5 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 0y & Lifespan axis labels
+  ctx.fillStyle = '#64748b';
+  ctx.font = `700 ${(8.5 * s).toFixed(1)}px Inter, -apple-system, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.fillText('0y', padL, 70 * s);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${card.lifespan}y`, cw - padR, 70 * s);
+
+  return canvas;
 }
 
 function drawBackdrop(
@@ -471,7 +816,7 @@ function drawBackdrop(
     case 6: // Imperial drifting cloud bands
       for (const [bx, by, rw] of [[w * 0.22, h * 0.24, 42], [w * 0.78, h * 0.34, 48], [w * 0.24, h * 0.68, 38]]) {
         ctx.beginPath();
-        ctx.roundRect(bx - rw / 2, by, rw, 12, 6);
+        canvasRoundRect(ctx, bx - rw / 2, by, rw, 12, 6);
         ctx.fill();
       }
       break;
@@ -517,8 +862,8 @@ function drawLegoCharacter(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe,
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(-14, 114, 10.5, 27, 4);
-    ctx.roundRect(3.5, 114, 10.5, 27, 4);
+    canvasRoundRect(ctx, -14, 114, 10.5, 27, 4);
+    canvasRoundRect(ctx, 3.5, 114, 10.5, 27, 4);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = rec.robeTrim;
@@ -625,7 +970,7 @@ function drawOutfit(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, bustOn
     // Sculpted steel cuirass & breastplate ridge
     ctx.fillStyle = '#94a3b8';
     ctx.beginPath();
-    ctx.roundRect(-16, 62, 32, 28, 6);
+    canvasRoundRect(ctx, -16, 62, 32, 28, 6);
     ctx.fill();
     ctx.stroke();
     ctx.strokeStyle = rec.robeTrim;
@@ -784,7 +1129,7 @@ function drawCollarAccessory(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecip
     // Crimson scarf wrap
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
-    ctx.roundRect(-12, 57, 24, 7, 3.5);
+    canvasRoundRect(ctx, -12, 57, 24, 7, 3.5);
     ctx.fill();
     ctx.stroke();
   } else if (rec.collarAcc === 4) {
@@ -835,7 +1180,7 @@ function drawBackHair(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK:
     const hLen = hs === 0 ? 44 : hs === 5 ? 26 : 36;
     const hW = hs === 9 ? 23 : 20;
     ctx.beginPath();
-    ctx.roundRect(-hW, 28, hW * 2, hLen, 14);
+    canvasRoundRect(ctx, -hW, 28, hW * 2, hLen, 14);
     ctx.fill();
     ctx.stroke();
   } else if (hs === 2) {
@@ -910,7 +1255,7 @@ function drawFaceShape(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK
       ctx.closePath();
       break;
     case 4: // Broad sturdy warrior
-      ctx.roundRect(-16.5, 23, 33, 33, 12);
+      canvasRoundRect(ctx, -16.5, 23, 33, 33, 12);
       break;
     default: // Wise elongated sage
       ctx.ellipse(0, 39, 14, 18.5, 0, 0, Math.PI * 2);
@@ -1184,7 +1529,7 @@ function drawMouth(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK: st
     // Fierce determined grit
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.roundRect(-4.2, 47, 8.4, 3.2, 1.2);
+    canvasRoundRect(ctx, -4.2, 47, 8.4, 3.2, 1.2);
     ctx.fill();
     ctx.stroke();
   } else if (m === 6) {
@@ -1448,13 +1793,13 @@ function drawHeadgear(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK:
       // Classic Tang/Song Chinese official winged hat (乌纱帽)!
       ctx.fillStyle = '#18181b';
       ctx.beginPath();
-      ctx.roundRect(-13, 15, 26, 13, 4);
+      canvasRoundRect(ctx, -13, 15, 26, 13, 4);
       ctx.fill();
       ctx.stroke();
       // Left & right wings!
       ctx.beginPath();
-      ctx.roundRect(-27, 21, 15, 4.5, 2);
-      ctx.roundRect(12, 21, 15, 4.5, 2);
+      canvasRoundRect(ctx, -27, 21, 15, 4.5, 2);
+      canvasRoundRect(ctx, 12, 21, 15, 4.5, 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#fbbf24';
@@ -1498,7 +1843,7 @@ function drawHeadgear(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK:
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
-      ctx.roundRect(-11, 14, 22, 10, 4);
+      canvasRoundRect(ctx, -11, 14, 22, 10, 4);
       ctx.fill();
       ctx.stroke();
       // Sweeping feather plume!
@@ -1549,7 +1894,7 @@ function drawHeadgear(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK:
     case 'fur_cap':
       ctx.fillStyle = '#78350f';
       ctx.beginPath();
-      ctx.roundRect(-17, 16, 34, 13, 6);
+      canvasRoundRect(ctx, -17, 16, 34, 13, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#d6d3d1';
@@ -1642,7 +1987,7 @@ function drawProp(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK: str
     case 'scroll':
       ctx.fillStyle = '#fef3c7';
       ctx.beginPath();
-      ctx.roundRect(21, 70, 16, 22, 3);
+      canvasRoundRect(ctx, 21, 70, 16, 22, 3);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#d97706';
@@ -1692,7 +2037,7 @@ function drawProp(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK: str
     case 'blueprint':
       ctx.fillStyle = '#1d4ed8';
       ctx.beginPath();
-      ctx.roundRect(21, 71, 17, 21, 3);
+      canvasRoundRect(ctx, 21, 71, 17, 21, 3);
       ctx.fill();
       ctx.stroke();
       ctx.strokeStyle = '#93c5fd';
@@ -1726,7 +2071,7 @@ function drawProp(ctx: CanvasRenderingContext2D, rec: LegoAvatarRecipe, INK: str
     case 'tome':
       ctx.fillStyle = '#7f1d1d';
       ctx.beginPath();
-      ctx.roundRect(21, 72, 16, 20, 2);
+      canvasRoundRect(ctx, 21, 72, 16, 20, 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#fde047';

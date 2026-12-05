@@ -2,17 +2,23 @@
   "name": "chronicle-polis-cocos",
   "uuid": "c4f2a8b1-9e3d-4c1a-b7e2-1049a8b7c6d5",
   "creator": {
-    "version": "3.8.5"
+    "version": "3.8.8"
   },
   "version": "0.1.0",
   "description": "Chronicle Polis - Historical Gacha & Cross-Civilization Pixel City-State Mini Game for TikTok Minis (Cocos Creator 3.8)",
   "scripts": {
     "preview": "vite --port 4179 --host 127.0.0.1",
     "build:preview": "vite build",
+    "build:tt-preview": "node scripts/build-tiktok-native.mjs",
+    "build:tt-cocos-legacy": "node scripts/build-tiktok-preview.mjs",
     "typecheck": "tsc -p tsconfig.preview.json --noEmit"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
     "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@pixi/unsafe-eval": "^7.4.3",
+    "pixi.js": "^7.4.3"
   }
 }

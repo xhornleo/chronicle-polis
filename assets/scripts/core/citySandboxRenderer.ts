@@ -372,7 +372,7 @@ export function renderCitySandbox(
   // 5. Expanding Shockwave VFX when Tech Unlocked / Era Up / Settlement Founded!
   if (state.mapPulseTimer > 0) {
     const pos = getSettlementScreenPos(state.mapPulseSettlement, panX, panY);
-    const prog = 1 - state.mapPulseTimer / 2.4;
+    const prog = 1 - state.mapPulseTimer / 2.0;
     const rx = Math.round(14 + prog * 72);
     const ry = Math.round(rx * 0.5);
     const alpha = Math.max(0, Math.round((1 - prog) * 220));

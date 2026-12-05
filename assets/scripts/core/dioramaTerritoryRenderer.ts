@@ -1,3 +1,5 @@
+import { isDrawableImage } from './canvas2d';
+import { t } from './i18n';
 import { GameState, SettlementId } from './types';
 
 export const DIORAMA_W = 792;
@@ -11,6 +13,13 @@ export interface CitySpritePack {
   age3: HTMLImageElement;
   age4: HTMLImageElement;
   age5: HTMLImageElement;
+  capitalLv1?: HTMLImageElement;
+  capitalLv2?: HTMLImageElement;
+  capitalLv3?: HTMLImageElement;
+  capitalLv4?: HTMLImageElement;
+  capitalLv5?: HTMLImageElement;
+  capitalLv6?: HTMLImageElement;
+  capitalLv7?: HTMLImageElement;
   granary: HTMLImageElement;
   granaryT2: HTMLImageElement;
   academy: HTMLImageElement;
@@ -22,6 +31,9 @@ export interface CitySpritePack {
   market: HTMLImageElement;
   foundry: HTMLImageElement;
   sanctuary: HTMLImageElement;
+  metropolis?: HTMLImageElement;
+  wonderLibrary?: HTMLImageElement;
+  wonderGardens?: HTMLImageElement;
 }
 
 export interface DioramaAnchor {
@@ -144,7 +156,7 @@ export function renderDioramaTerritory(
   ctx.save();
   ctx.filter = `sepia(${sepia.toFixed(3)}) saturate(${saturate.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg) brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)})`;
 
-  if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+  if (isDrawableImage(bgImg)) {
     ctx.drawImage(bgImg, offX, offY, baseW, baseH);
   } else {
     const grd = ctx.createLinearGradient(0, 0, 0, h);
@@ -240,44 +252,214 @@ export function renderDioramaTerritory(
     }
   });
 
-  // 5. Render the 5 Bespoke Blender 3D Miniature Settlements (depth-sorted top -> bottom!)
+  // 5. Render All 8 Crisp HD-2D Pixel Settlements with 7-Tier Architectural Evolution (depth-sorted top -> bottom!)
+  const drawPixelTownTierEvolution = (
+    cx: number,
+    cy: number,
+    drawW: number,
+    drawH: number,
+    tier: number,
+    isCapital: boolean,
+    metropolisImg?: HTMLImageElement
+  ) => {
+    const tLv = Math.min(7, Math.max(1, tier));
+    const px = Math.max(1.5, Math.round(zoom * 2));
+    const baseY = Math.round(cy + drawH * 0.28);
+    const halfW = Math.round(drawW * 0.42);
+    const flicker = Math.sin(timeSec * 9.5 + cx * 0.17) > 0;
+    const bannerWave = Math.floor(timeSec * 4.2 + cx * 0.1) % 3;
+
+    const pRect = (x: number, y: number, w: number, h: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    };
+
+    const drawPixelLantern = (lx: number, ly: number, gold = false) => {
+      pRect(lx, ly - 5 * px, px, 6 * px, '#2b1d14');
+      pRect(lx - px, ly - 5 * px, 3 * px, px, gold ? '#f59e0b' : '#573c28');
+      pRect(lx - px, ly - 4 * px, 2 * px, 2 * px, flicker ? '#fef08a' : '#f59e0b');
+      pRect(lx, ly - 4 * px, px, px, '#ffffff');
+    };
+
+    const drawPixelBanner = (bx: number, by: number, crimson = true) => {
+      pRect(bx, by - 9 * px, px, 10 * px, '#2b1d14');
+      pRect(bx, by - 10 * px, px, px, '#fbbf24');
+      const mainC = crimson ? '#dc2626' : '#2563eb';
+      const trimC = '#fbbf24';
+      const tipOff = bannerWave === 1 ? px : bannerWave === 2 ? -px : 0;
+      pRect(bx + px, by - 9 * px, 4 * px, 3 * px, mainC);
+      pRect(bx + 5 * px, by - 9 * px + tipOff * 0.5, 2 * px, 2 * px, mainC);
+      pRect(bx + 2 * px, by - 8 * px, 2 * px, px, trimC);
+    };
+
+    const drawPixelBrazier = (bx: number, by: number) => {
+      pRect(bx - 2 * px, by - 2 * px, 5 * px, 3 * px, '#231715');
+      pRect(bx - px, by - 2 * px, 3 * px, 2 * px, '#78716c');
+      pRect(bx - px, by - 4 * px, 3 * px, 2 * px, '#f97316');
+      pRect(bx, by - (flicker ? 6 : 5) * px, px, 2 * px, '#fef08a');
+    };
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+
+    if (!isCapital) {
+      // Lv.1: Frontier camp lantern
+      if (tLv === 1) {
+        drawPixelLantern(cx - halfW * 0.65, baseY + 2 * px, false);
+      }
+
+      // Lv.2: Timber palisade stakes + hearth smoke puffs
+      if (tLv === 2) {
+        for (let i = -2; i <= 2; i++) {
+          const sx = cx + i * 7 * px;
+          pRect(sx, baseY + 1 * px, 2 * px, 4 * px, '#3b2412');
+          pRect(sx, baseY + 1 * px, px, 3 * px, '#854d27');
+        }
+        const smokeP = (timeSec * 0.7 + cx * 0.01) % 1;
+        pRect(cx + halfW * 0.25, cy - drawH * 0.42 - smokeP * 14 * px, 3 * px, 2 * px, 'rgba(241, 245, 249, 0.72)');
+        pRect(cx + halfW * 0.30, cy - drawH * 0.48 - smokeP * 18 * px, 2 * px, 2 * px, 'rgba(226, 232, 240, 0.52)');
+      }
+
+      // Lv.3+: Stone terrace plinth + twin warm pixel lanterns
+      if (tLv >= 3) {
+        pRect(cx - halfW * 0.72, baseY + 2 * px, halfW * 1.44, 2 * px, '#475569');
+        pRect(cx - halfW * 0.68, baseY + 1 * px, halfW * 1.36, px, '#cbd5e1');
+        drawPixelLantern(cx - halfW * 0.78, baseY + 2 * px, tLv >= 5);
+        drawPixelLantern(cx + halfW * 0.74, baseY + 2 * px, tLv >= 5);
+      }
+
+      // Lv.4+: Twin fortified stone watch-turrets + fluttering banners
+      if (tLv >= 4) {
+        for (const side of [-1, 1]) {
+          const tx = cx + side * (halfW + 3 * px);
+          const ty = baseY - 11 * px;
+          pRect(tx - 3 * px, ty, 7 * px, 12 * px, '#231715');
+          pRect(tx - 2 * px, ty + px, 3 * px, 10 * px, '#cbd5e1');
+          pRect(tx + px, ty + px, 2 * px, 10 * px, '#94a3b8');
+          pRect(tx - 3 * px, ty - px, 2 * px, 2 * px, '#e2e8f0');
+          pRect(tx + 2 * px, ty - px, 2 * px, 2 * px, '#e2e8f0');
+          drawPixelBanner(tx, ty - px, side < 0);
+        }
+      }
+
+      // Lv.5+: Golden roof crest finial + marble steps
+      if (tLv >= 5) {
+        const crestY = Math.round(cy - drawH * 0.54);
+        pRect(cx - 3 * px, crestY, 7 * px, 2 * px, '#231715');
+        pRect(cx - 2 * px, crestY - px, 5 * px, 2 * px, '#f59e0b');
+        pRect(cx - px, crestY - 2 * px, 3 * px, px, '#fef08a');
+        // Grand marble front steps
+        pRect(cx - 6 * px, baseY + 2 * px, 12 * px, 3 * px, '#e2e8f0');
+        pRect(cx - 5 * px, baseY + 3 * px, 10 * px, px, '#94a3b8');
+      }
+
+      // Lv.6+: Glowing imperial braziers with rising embers
+      if (tLv >= 6) {
+        drawPixelBrazier(cx - halfW * 0.55, baseY + 3 * px);
+        drawPixelBrazier(cx + halfW * 0.50, baseY + 3 * px);
+      }
+
+      // Lv.7: Celestial golden aura + twin starlight spires + pixel metropolis district annex!
+      if (tLv >= 7) {
+        if (isDrawableImage(metropolisImg)) {
+          const mw = drawW * 0.44;
+          const mh = mw * ((metropolisImg.naturalHeight || metropolisImg.height || 176) / (metropolisImg.naturalWidth || metropolisImg.width || 192));
+          ctx.drawImage(metropolisImg, Math.round(cx + halfW * 0.52), Math.round(baseY - mh * 0.78), Math.round(mw), Math.round(mh));
+        }
+        for (const side of [-1, 1]) {
+          const sx = cx + side * (halfW + 10 * px);
+          const sy = baseY - 17 * px;
+          pRect(sx - px, sy, 3 * px, 16 * px, '#92400e');
+          pRect(sx, sy - 3 * px, px, 18 * px, '#fde047');
+          pRect(sx, sy - 5 * px, px, 2 * px, '#ffffff');
+        }
+        // Orbiting stepped pixel starlight sparkles
+        for (let i = 0; i < 6; i++) {
+          const ang = timeSec * 1.4 + (i * Math.PI) / 3;
+          const spx = cx + Math.cos(ang) * (halfW + 6 * px);
+          const spy = cy - drawH * 0.14 + Math.sin(ang) * (drawH * 0.34);
+          pRect(spx - px, spy, 3 * px, px, '#fbbf24');
+          pRect(spx, spy - px, px, 3 * px, '#fbbf24');
+          pRect(spx, spy, px, px, '#ffffff');
+        }
+      }
+    } else {
+      // Capital subtle pixel-era atmosphere (Campfire sparks Lv.1 -> Banners Lv.4+ -> Celestial sparkles Lv.6-7)
+      if (tLv >= 4) {
+        drawPixelBanner(cx - halfW * 0.85, baseY - 2 * px, false);
+        drawPixelBanner(cx + halfW * 0.82, baseY - 2 * px, true);
+      }
+      if (tLv >= 6) {
+        drawPixelBrazier(cx - halfW * 0.62, baseY + 3 * px);
+        drawPixelBrazier(cx + halfW * 0.58, baseY + 3 * px);
+      }
+      if (tLv >= 7) {
+        for (let i = 0; i < 8; i++) {
+          const ang = timeSec * 1.3 + (i * Math.PI) / 4;
+          const spx = cx + Math.cos(ang) * (halfW + 10 * px);
+          const spy = cy - drawH * 0.16 + Math.sin(ang) * (drawH * 0.38);
+          pRect(spx - px, spy, 3 * px, px, '#fbbf24');
+          pRect(spx, spy - px, px, 3 * px, '#fbbf24');
+          pRect(spx, spy, px, px, '#ffffff');
+        }
+      }
+    }
+
+    ctx.restore();
+  };
+
   const drawCityModel = (
     img: HTMLImageElement | undefined,
     cx: number,
     cy: number,
     basePx: number,
     upLv: number,
-    hasSpiritAura = false
+    hasSpiritAura = false,
+    isCapital = false
   ) => {
-    const grow = 1 + (Math.max(1, upLv) - 1) * 0.052;
-    const size = basePx * grow * (0.76 + zoom * 0.24);
+    const tier = Math.min(7, Math.max(1, upLv));
+    // Crisp 7-tier scale progression: Lv.1 (0.86×) -> Lv.7 (1.15×)
+    const tierScale = isCapital ? 0.94 + (tier - 1) * 0.042 : 0.86 + (tier - 1) * 0.0483;
+    const size = basePx * tierScale * (0.76 + zoom * 0.24);
 
-    // Soft ambient-occlusion ground shadow anchoring 3D diorama base to terrain
+    // Soft pixel-grounded ambient-occlusion shadow anchoring city to terrain
     ctx.save();
-    const shG = ctx.createRadialGradient(cx + 6, cy + size * 0.14, size * 0.1, cx + 6, cy + size * 0.14, size * 0.52);
-    shG.addColorStop(0, 'rgba(18, 28, 16, 0.44)');
-    shG.addColorStop(0.68, 'rgba(18, 28, 16, 0.18)');
-    shG.addColorStop(1, 'rgba(18, 28, 16, 0)');
+    const shG = ctx.createRadialGradient(cx + 4, cy + size * 0.16, size * 0.1, cx + 4, cy + size * 0.16, size * 0.52);
+    shG.addColorStop(0, 'rgba(18, 26, 16, 0.46)');
+    shG.addColorStop(0.68, 'rgba(18, 26, 16, 0.18)');
+    shG.addColorStop(1, 'rgba(18, 26, 16, 0)');
     ctx.fillStyle = shG;
     ctx.beginPath();
-    ctx.ellipse(cx + 6, cy + size * 0.16, size * 0.52, size * 0.28, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 4, cy + size * 0.18, size * 0.52, size * 0.27, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (img && img.complete && img.naturalWidth > 0) {
+    let drawW = size * 1.08;
+    let drawH = drawW * 0.9;
+
+    if (isDrawableImage(img)) {
       const cSepia = sw.autumn * 0.14;
       const cSat = 1 - sw.winter * 0.24 + sw.autumn * 0.12;
       const cBri = 1 + sw.winter * 0.06;
       if (cSepia > 0.01 || Math.abs(cSat - 1) > 0.01 || Math.abs(cBri - 1) > 0.01) {
         ctx.filter = `sepia(${cSepia.toFixed(3)}) saturate(${cSat.toFixed(3)}) brightness(${cBri.toFixed(3)})`;
       }
-      ctx.drawImage(img, cx - size / 2, cy - size * 0.58, size, size);
+      const iw = img.naturalWidth || img.width || 192;
+      const ih = img.naturalHeight || img.height || 176;
+      // 100% HD-2D crisp nearest-neighbor pixel rendering across ALL 8 cities!
+      ctx.imageSmoothingEnabled = false;
+      drawW = Math.round(size * (isCapital ? 1.16 : 1.08));
+      drawH = Math.round(drawW * (ih / iw));
+      ctx.drawImage(img, Math.round(cx - drawW / 2), Math.round(cy - drawH * 0.6), drawW, drawH);
       ctx.filter = 'none';
     }
 
-    // Subtle winter roof snow-sparkle or golden-age warm radiance
+    // Crisp 7-tier progressive architectural pixel evolution accents
+    drawPixelTownTierEvolution(cx, cy, drawW, drawH, tier, isCapital, citySprites?.metropolis);
+
+    // Subtle golden-age / heroic spirit orbiting pixel radiance
     if (hasSpiritAura) {
-      const ox = cx + Math.cos(timeSec * 2.1) * (size * 0.28);
-      const oy = cy - size * 0.34 + Math.sin(timeSec * 2.1) * 7;
+      const ox = Math.round(cx + Math.cos(timeSec * 2.1) * (size * 0.3));
+      const oy = Math.round(cy - size * 0.34 + Math.sin(timeSec * 2.1) * 7);
       const sg = ctx.createRadialGradient(ox, oy, 1, ox, oy, 15);
       sg.addColorStop(0, 'rgba(255, 255, 232, 0.96)');
       sg.addColorStop(0.5, 'rgba(251, 191, 36, 0.62)');
@@ -290,62 +472,68 @@ export function renderDioramaTerritory(
     ctx.restore();
   };
 
-  // 5. Render All 8 Bespoke Blender 3D Miniature Settlements (depth-sorted top -> bottom, 16 distinct 3D models!)
   // 5a. Highland Oracle Sanctuary (top-left pine highland)
   const sncP = getDioramaSettlementPos('sanctuary_grove', panX, panY, zoom);
-  if (lv.sanctuary_grove > 0 || techs.has('stone_circle')) {
-    drawCityModel(citySprites?.sanctuary, sncP.x, sncP.y, lv.sanctuary_grove > 0 ? 150 : 122, ups.sanctuary_grove ?? 1);
+  if (lv.sanctuary_grove > 0 || techs.has('clay_script')) {
+    drawCityModel(citySprites?.sanctuary, sncP.x, sncP.y, lv.sanctuary_grove > 0 ? 156 : 126, ups.sanctuary_grove ?? 1);
   } else {
     drawLockedCloudPad(ctx, sncP.x, sncP.y, timeSec, 5);
   }
 
-  // 5b. Ironpass Northern Bastion (evolves into Star-Fort Artillery Citadel at Tier 2!)
+  // 5b. Ironpass Northern Bastion
   const fortP = getDioramaSettlementPos('fortress_north', panX, panY, zoom);
-  if (lv.fortress_north > 0 || techs.has('flint_spears')) {
-    const fortT2 = age >= 3 || (ups.fortress_north ?? 1) >= 3 || techs.has('bastion_keep');
-    drawCityModel(fortT2 ? citySprites?.fortressT2 : citySprites?.fortress, fortP.x, fortP.y, lv.fortress_north > 0 ? 156 : 124, ups.fortress_north ?? 1);
+  if (lv.fortress_north > 0 || techs.has('marble_ramparts')) {
+    drawCityModel(citySprites?.fortress, fortP.x, fortP.y, lv.fortress_north > 0 ? 160 : 128, ups.fortress_north ?? 1);
   } else {
     drawLockedCloudPad(ctx, fortP.x, fortP.y, timeSec, 1);
   }
 
-  // 5c. Westvale Granary Town (evolves into Industrial Steam Mill Town at Tier 2!)
+  // 5c. Westvale Granary Town
   const granP = getDioramaSettlementPos('granary_town', panX, panY, zoom);
-  if (lv.granary_town > 0 || techs.has('hearth_farming')) {
-    const granT2 = age >= 3 || (ups.granary_town ?? 1) >= 3 || techs.has('steam_foundry');
-    drawCityModel(granT2 ? citySprites?.granaryT2 : citySprites?.granary, granP.x, granP.y, lv.granary_town > 0 ? 158 : 124, ups.granary_town ?? 1);
+  if (lv.granary_town > 0 || techs.has('irrigation')) {
+    drawCityModel(citySprites?.granary, granP.x, granP.y, lv.granary_town > 0 ? 162 : 128, ups.granary_town ?? 1);
   } else {
     drawLockedCloudPad(ctx, granP.x, granP.y, timeSec, 2);
   }
 
-  // 5d. Riverheart Capital (morphs dramatically across 5 Blender 3D Age Models!)
+  // 5d. Riverheart Capital (morphs smoothly across ALL 7 Distinct HD-2D Pixel Tiers across 10 Ages: Lv.1 -> Lv.7!)
   const capUp = ups.capital ?? 1;
-  const visualEra = Math.min(4, Math.max(age, Math.floor((capUp - 1) / 2)));
-  const capSprite = citySprites
-    ? [citySprites.age1, citySprites.age2, citySprites.age3, citySprites.age4, citySprites.age5][visualEra]
-    : undefined;
-  drawCityModel(capSprite, capP.x, capP.y, 194 + visualEra * 9, capUp, state.heroicSpirits.length > 0);
+  const ageTier = 1 + Math.floor((Math.min(9, Math.max(0, age)) * 6) / 9);
+  const capVisualTier = Math.min(7, Math.max(1, Math.max(capUp, ageTier)));
+  const capTierSprites = citySprites
+    ? [
+        citySprites.capitalLv1 ?? citySprites.age1,
+        citySprites.capitalLv2 ?? citySprites.age2,
+        citySprites.capitalLv3 ?? citySprites.age3,
+        citySprites.capitalLv4 ?? citySprites.age4,
+        citySprites.capitalLv5 ?? citySprites.age5,
+        citySprites.capitalLv6 ?? citySprites.age5,
+        citySprites.capitalLv7 ?? citySprites.capitalLv6 ?? citySprites.age5,
+      ]
+    : [];
+  const capSprite = capTierSprites[capVisualTier - 1];
+  drawCityModel(capSprite, capP.x, capP.y, 198 + (capVisualTier - 1) * 6, capVisualTier, state.heroicSpirits.length > 0, true);
 
   // 5e. Master Artisan Clockwork Foundry (mid-right river terrace)
   const fndP = getDioramaSettlementPos('artisan_foundry', panX, panY, zoom);
-  if (lv.artisan_foundry > 0 || techs.has('aqueduct')) {
-    drawCityModel(citySprites?.foundry, fndP.x, fndP.y, 152, ups.artisan_foundry ?? 1);
+  if (lv.artisan_foundry > 0 || techs.has('guild_charters')) {
+    drawCityModel(citySprites?.foundry, fndP.x, fndP.y, 158, ups.artisan_foundry ?? 1);
   } else {
     drawLockedCloudPad(ctx, fndP.x, fndP.y, timeSec, 6);
   }
 
   // 5f. Silk Road Grand Caravan Bazaar (mid-left crossroads)
   const mktP = getDioramaSettlementPos('silk_market', panX, panY, zoom);
-  if (lv.silk_market > 0 || techs.has('clay_script')) {
-    drawCityModel(citySprites?.market, mktP.x, mktP.y, 150, ups.silk_market ?? 1);
+  if (lv.silk_market > 0 || techs.has('silk_highways')) {
+    drawCityModel(citySprites?.market, mktP.x, mktP.y, 156, ups.silk_market ?? 1);
   } else {
     drawLockedCloudPad(ctx, mktP.x, mktP.y, timeSec, 7);
   }
 
-  // 5g. Sunbay Grand Port (evolves into Imperial Admiralty Armada Port at Tier 2!)
+  // 5g. Sunbay Grand Port
   const portP = getDioramaSettlementPos('port_east', panX, panY, zoom);
-  if (lv.port_east > 0) {
-    const portT2 = age >= 4 || (ups.port_east ?? 1) >= 3 || techs.has('cannon_armada');
-    drawCityModel(portT2 ? citySprites?.portT2 : citySprites?.port, portP.x, portP.y, 162, ups.port_east ?? 1);
+  if (lv.port_east > 0 || techs.has('maritime_banking') || techs.has('guild_harbor')) {
+    drawCityModel(citySprites?.port, portP.x, portP.y, 164, ups.port_east ?? 1);
     ctx.save();
     ctx.translate(portP.x - 16 * zoom, portP.y - 38 * zoom);
     ctx.rotate(Math.sin(timeSec * 1.35) * 0.6 + 0.45);
@@ -364,62 +552,74 @@ export function renderDioramaTerritory(
     drawLockedCloudPad(ctx, portP.x, portP.y, timeSec, 3);
   }
 
-  // 5h. Lyceum Ridge Observatory City (evolves into Grand Imperial University at Tier 2!)
+  // 5h. Lyceum Ridge Observatory City
   const acadP = getDioramaSettlementPos('academy_hill', panX, panY, zoom);
-  if (lv.academy_hill > 0 || techs.has('observatory')) {
-    const acadT2 = age >= 3 || (ups.academy_hill ?? 1) >= 3 || techs.has('observatory');
-    drawCityModel(acadT2 ? citySprites?.academyT2 : citySprites?.academy, acadP.x, acadP.y, 162, ups.academy_hill ?? 1);
+  if (lv.academy_hill > 0 || techs.has('lighthouse') || techs.has('observatory')) {
+    drawCityModel(citySprites?.academy, acadP.x, acadP.y, 164, ups.academy_hill ?? 1);
   } else {
     drawLockedCloudPad(ctx, acadP.x, acadP.y, timeSec, 4);
   }
 
-  // 6. Wonder Monument Halo Badges across all 8 cities!
-  const wonderMap: Record<string, SettlementId> = {
-    wonder_colosseum: 'capital',
-    wonder_pyramids: 'granary_town',
-    wonder_library: 'academy_hill',
-    wonder_greatwall: 'fortress_north',
-    wonder_colossus: 'port_east',
-    wonder_bazaar: 'silk_market',
-    wonder_foundry: 'artisan_foundry',
-    wonder_oracle: 'sanctuary_grove',
+  // 6. Built World Wonders — Crisp HD-2D Pixel Monument Sprites (`wonder_library.png` & `wonder_gardens.png`) + Halo Badges!
+  const wonderMap: Record<string, { settlement: SettlementId; sprite: 'library' | 'gardens'; ox: number; oy: number }> = {
+    wonder_colosseum: { settlement: 'capital', sprite: 'gardens', ox: 74, oy: -42 },
+    wonder_pyramids: { settlement: 'granary_town', sprite: 'gardens', ox: 60, oy: -38 },
+    wonder_library: { settlement: 'academy_hill', sprite: 'library', ox: 62, oy: -42 },
+    wonder_greatwall: { settlement: 'fortress_north', sprite: 'gardens', ox: -62, oy: -38 },
+    wonder_colossus: { settlement: 'port_east', sprite: 'library', ox: -62, oy: -44 },
+    wonder_bazaar: { settlement: 'silk_market', sprite: 'gardens', ox: -58, oy: -36 },
+    wonder_foundry: { settlement: 'artisan_foundry', sprite: 'library', ox: -60, oy: -40 },
+    wonder_oracle: { settlement: 'sanctuary_grove', sprite: 'library', ox: 60, oy: -40 },
   };
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   for (const wid of state.builtWonderIds) {
-    const st = wonderMap[wid];
-    if (!st) continue;
-    const wp = getDioramaSettlementPos(st, panX, panY, zoom);
-    const pulseR = 13 + Math.sin(timeSec * 3.2) * 2.5;
+    const info = wonderMap[wid];
+    if (!info) continue;
+    const wp = getDioramaSettlementPos(info.settlement, panX, panY, zoom);
+    const wonderImg = info.sprite === 'library' ? citySprites?.wonderLibrary : citySprites?.wonderGardens;
+    const wx = Math.round(wp.x + info.ox * zoom);
+    const wy = Math.round(wp.y + info.oy * zoom);
+
+    if (isDrawableImage(wonderImg)) {
+      const ww = Math.round(78 * (0.78 + zoom * 0.22));
+      const wh = Math.round(ww * ((wonderImg.naturalHeight || wonderImg.height || 176) / (wonderImg.naturalWidth || wonderImg.width || 192)));
+      ctx.drawImage(wonderImg, Math.round(wx - ww / 2), Math.round(wy - wh / 2), ww, wh);
+    }
+
+    const pulseR = 12 + Math.sin(timeSec * 3.2) * 2.2;
     ctx.strokeStyle = 'rgba(254, 240, 138, 0.92)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(wp.x + 54, wp.y - 54, pulseR, 0, Math.PI * 2);
+    ctx.arc(wx + 24, wy - 26, pulseR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#f59e0b';
     ctx.beginPath();
-    ctx.arc(wp.x + 54, wp.y - 54, 10, 0, Math.PI * 2);
+    ctx.arc(wx + 24, wy - 26, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fffbeb';
-    ctx.font = '900 12px Inter, sans-serif';
+    ctx.font = '900 11px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('★', wp.x + 54, wp.y - 50);
+    ctx.fillText('★', wx + 24, wy - 22);
   }
   ctx.restore();
 
   // 7. Continuous Crossfaded 4-Season Weather & Ambient Atmosphere!
   renderSeasonAtmosphere(ctx, w, h, sw, timeSec, state.goldenAgeSec > 0);
 
-  // 8. GRAND CONSTRUCTION SKY-PILLAR SPOTLIGHT when Tech Unlocked / City Upgraded / Era Ascension!
+  // 8. GRAND CONSTRUCTION SKY-PILLAR SPOTLIGHT (crisp 2.0s celebration beam!)
   if (state.mapPulseTimer > 0) {
     const p = getDioramaSettlementPos(state.mapPulseSettlement, panX, panY, zoom);
-    const totalDur = 4.0;
+    const totalDur = 2.0;
     const prog = Math.max(0, Math.min(1, 1 - state.mapPulseTimer / totalDur));
-    const fadeIn = Math.min(1, prog * 8);
-    const fadeOut = Math.min(1, state.mapPulseTimer / 0.85);
+    const elapsed = prog * totalDur;
+    // Crisp 2.0s envelope: fast 0–0.2s ease-in, radiant 0.2–1.4s peak, clean 1.4–2.0s fade-out
+    const fadeIn = elapsed < 0.2 ? elapsed / 0.2 : 1;
+    const fadeOut = elapsed > 1.4 ? Math.max(0, (2.0 - elapsed) / 0.6) : 1;
     const alpha = fadeIn * fadeOut;
 
     ctx.save();
-    const beamW = 82 + Math.sin(timeSec * 8) * 10;
+    const beamW = 82 + Math.sin(timeSec * 10) * 10;
     const beamG = ctx.createLinearGradient(p.x - beamW, 0, p.x + beamW, 0);
     beamG.addColorStop(0, 'rgba(251, 191, 36, 0)');
     beamG.addColorStop(0.28, `rgba(251, 191, 36, ${(0.28 * alpha).toFixed(2)})`);
@@ -439,7 +639,7 @@ export function renderDioramaTerritory(
     ctx.fill();
 
     for (let ring = 0; ring < 3; ring++) {
-      const rp = (prog * 2.4 + ring * 0.33) % 1;
+      const rp = (prog * 1.9 + ring * 0.33) % 1;
       const ra = (1 - rp) * alpha;
       const rx = 36 + rp * 185;
       const ry = rx * 0.62;
@@ -454,7 +654,7 @@ export function renderDioramaTerritory(
     }
 
     for (let i = 0; i < 18; i++) {
-      const spProg = (timeSec * 0.85 + i * 0.17) % 1;
+      const spProg = (timeSec * 1.25 + i * 0.17) % 1;
       const ang = timeSec * 2.4 + i * 0.9;
       const rad = 24 + (1 - spProg * 0.5) * 72;
       const sx = p.x + Math.cos(ang) * rad;
@@ -466,7 +666,8 @@ export function renderDioramaTerritory(
       ctx.fill();
     }
 
-    const labelText = state.mapPulseLabel ? `✦ ${state.mapPulseLabel[state.lang]} ✦` : '✦ 建设落成 ✦';
+    const fallbackLabel = t({ en: 'Construction Complete', zh: '建设落成', es: 'Construcción completa' }, state.lang);
+    const labelText = state.mapPulseLabel ? `✦ ${t(state.mapPulseLabel, state.lang)} ✦` : `✦ ${fallbackLabel} ✦`;
     ctx.font = '900 22px Inter, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     const textW = Math.max(220, ctx.measureText(labelText).width + 44);

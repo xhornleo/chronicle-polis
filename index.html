@@ -3,31 +3,92 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Chronicle Polis · Cocos 3.8 Playable Preview</title>
-    <link rel="stylesheet" href="/preview/styles.css" />
+    <link rel="icon" type="image/png" href="/assets/art/app_icon_1024.png" />
+    <link rel="apple-touch-icon" href="/assets/art/app_icon_1024.png" />
+    <title>Chronicle Polis · Unified HD-2D WebGL Edition</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle at 50% 0%, #1c2e45 0%, #0b0e18 75%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      }
+      #hd2d-frame {
+        position: relative;
+        width: 390px;
+        height: 844px;
+        max-height: calc(100vh - 20px);
+        border-radius: 28px;
+        border: 3px solid #26364f;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+        overflow: hidden;
+        background: #0b0e18;
+      }
+      #hd2d-canvas {
+        width: 390px;
+        height: 844px;
+        max-height: calc(100vh - 26px);
+        display: block;
+        touch-action: none;
+      }
+      @media (max-width: 520px), (max-height: 860px) {
+        body {
+          background: #0b0e18;
+        }
+        #hd2d-frame {
+          width: 100vw;
+          height: 100vh;
+          max-height: none;
+          border: 0;
+          border-radius: 0;
+          box-shadow: none;
+        }
+        #hd2d-canvas {
+          width: 100%;
+          height: 100%;
+          max-height: none;
+        }
+      }
+      body.bare {
+        background: #0b0e18;
+      }
+      body.bare #hd2d-frame {
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        max-height: none;
+      }
+      body.bare #hd2d-canvas {
+        width: 100%;
+        height: 100%;
+        max-height: none;
+      }
+    </style>
   </head>
   <body>
-    <div id="studio-shell">
-      <div id="phone-frame">
-        <div id="app"></div>
-      </div>
-      <aside id="dev-bar">
-        <div class="dev-title">PLAYTEST CONTROLS · 试玩风格验证栏</div>
-        <div class="dev-row">
-          <button id="dev-age-prev">◀ Prev Age</button>
-          <span id="dev-age-label">Age I</span>
-          <button id="dev-age-next">Next Age ▶</button>
-        </div>
-        <div class="dev-row">
-          <button id="dev-add-packs">+10 Packs</button>
-          <button id="dev-trigger-crisis">Trigger Crisis</button>
-          <button id="dev-add-res">+5K Gold/Sci</button>
-        </div>
-        <div class="dev-note">
-          Engine core shared 1:1 with <code>assets/scripts/core/*</code> &amp; Cocos Creator 3.8 <code>Main.scene</code>.
-        </div>
-      </aside>
+    <div id="hd2d-frame">
+      <canvas id="hd2d-canvas" width="780" height="1688"></canvas>
     </div>
-    <script type="module" src="/preview/main.ts"></script>
+    <script>
+      if (new URLSearchParams(location.search).get('bare') === '1') {
+        document.body.classList.add('bare');
+      }
+    </script>
+    <script type="module" src="/assets/scripts/hd2d/hd2dEntry.ts"></script>
   </body>
 </html>

@@ -39,6 +39,7 @@ import {
   COUNCIL_SEATS,
   CRISIS_EVENTS,
   FORMATIONS,
+  formatNum,
   HEROIC_SPIRITS,
   HISTORICAL_BONDS,
   POLICY_CARDS,
@@ -49,6 +50,13 @@ import {
   WONDERS,
 } from '../assets/scripts/core/gameData';
 import { buildHeroicCard, createInitialState, GameEngine, getAgeMultiplier, getLifePhase, shardsNeededForLevel } from '../assets/scripts/core/gameEngine';
+import {
+  getGlobalLang,
+  normalizeLang,
+  setGlobalLang,
+  t as i18nT,
+  tr as i18nTr,
+} from '../assets/scripts/core/i18n';
 import {
   clearSavedGame,
   computeOfflineEarnings,
@@ -71,6 +79,7 @@ import {
   BiText,
   CouncilSeatId,
   FormationId,
+  Lang,
   PersonCard,
   PolicySlotType,
   SettlementId,
@@ -79,7 +88,23 @@ import {
   TechNodeDef,
 } from '../assets/scripts/core/types';
 import { renderWarCampaignMap, WAR_MAP_H, WAR_MAP_W, WAR_RIVAL_NODES } from '../assets/scripts/core/warMapRenderer';
-import { AdPlacement, showRewardedAd } from '../assets/scripts/cocos/TikTokMinisBridge';
+import {
+  AdPlacement,
+  checkDesktopShortcutStatus,
+  checkSidebarSupportAndStatus,
+  diffCalendarDays,
+  getLocalDateKey,
+  getSafeAreaMetrics,
+  hasReturnedFromSidebar,
+  initTikTokLifecycleListeners,
+  isTikTokMinisRuntime,
+  navigateToSidebarEntrance,
+  reportDesktopMissionGranted,
+  reportSidebarMissionGranted,
+  requestAddToDesktop,
+  showRewardedAd,
+  simulateWebSidebarReturn,
+} from '../assets/scripts/cocos/TikTokMinisBridge';
 
 type MainTab = 'realm' | 'council' | 'packs' | 'tech' | 'war';
 
@@ -102,6 +127,22 @@ const TECH_ICONS: Record<TechNodeDef['icon'], string> = {
   cannon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="16" r="4"/><path d="M7 12l11-5 2 4-11 5"/></svg>`,
   aqueduct: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7h20M4 7v13M12 7v13M20 7v13M4 13a4 4 0 018 0M12 13a4 4 0 018 0"/></svg>`,
   lighthouse: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21l2-13h4l2 13M9 8h6M10 4h4l1 4H9l1-4zM4 6h2M18 6h2"/></svg>`,
+  scroll: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4h11a2.5 2.5 0 010 5h-1v10H6a2.5 2.5 0 010-5h1V4zM10 9.5h4.5M10 13.5h4.5"/></svg>`,
+  spear: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20L17 7M14 4h6v6l-6-6z"/></svg>`,
+  irrigation: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5S6.5 10.5 6.5 14.5a5.5 5.5 0 0011 0c0-4-5.5-11-5.5-11z"/></svg>`,
+  archive: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-5 9 5H3zM4 20h16M6.5 9v11M12 9v11M17.5 9v11"/></svg>`,
+  fortress: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M4 20V6h4v4h8V6h4v14M10 20v-5a2 2 0 014 0v5"/></svg>`,
+  citadel: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18M5 20v-9h4V6l3-2.5L15 6v5h4v9M12 20v-5"/></svg>`,
+  phalanx: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg>`,
+  cavalry: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3l7 7-9 9-6 2 2-6 9-9zM14 6l4 4"/></svg>`,
+  archer: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20L20 4M14 4h6v6M4 10c4 0 10 6 10 10"/></svg>`,
+  compass: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M16.2 7.8L14 14l-6.2 2.2L10 10l6.2-2.2z"/></svg>`,
+  coin: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><path d="M12 9v6"/></svg>`,
+  crown: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l4 3 5-7 5 7 4-3-2 9H5l-2-9z"/></svg>`,
+  star: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.7 5.5 6 .9-4.4 4.2 1 6L12 16.8 6.7 19.6l1-6L3.3 9.4l6-.9L12 3z"/></svg>`,
+  sparkle: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2 2-7z"/></svg>`,
+  sci: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3.5h6M10 3.5v6L5.2 18.2a1 1 0 001 1.8h11.6a1 1 0 001-1.8L14 9.5v-6M7.5 15h9"/></svg>`,
+  army: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 5l14 14M19 5L5 19M14.5 17.5l3-3M9.5 17.5l-3-3"/></svg>`,
 };
 
 const FORMATION_CREST_SVG: Record<FormationId, string> = {
@@ -140,12 +181,11 @@ const citySprites: CitySpritePack = {
   sanctuary: loadSprite(townSanctuaryUrl),
 };
 
-const SEASONS: SeasonKey[] = ['spring', 'summer', 'autumn', 'winter'];
-const SEASON_META: Record<SeasonKey, { zh: string; en: string; icon: string }> = {
-  spring: { zh: '春', en: 'SPR', icon: '🌸' },
-  summer: { zh: '夏', en: 'SUM', icon: '☀️' },
-  autumn: { zh: '秋', en: 'AUT', icon: '🍁' },
-  winter: { zh: '冬', en: 'WIN', icon: '❄️' },
+const SEASON_ICONS: Record<SeasonKey, string> = {
+  spring: '🌸',
+  summer: '☀️',
+  autumn: '🍁',
+  winter: '❄️',
 };
 
 // Preload cache for SS Spirit Portrait HTMLImageElements used in Battle Cut-In!
@@ -163,6 +203,8 @@ function getPortraitImgElem(card: PersonCard | null): HTMLImageElement | null {
 
 const engine = new GameEngine();
 let userSettings: UserSettings = loadSettings();
+userSettings.lang = normalizeLang(userSettings.lang);
+setGlobalLang(userSettings.lang);
 sfx.setMuted(userSettings.muted);
 engine.state.timeScale = userSettings.timeScale;
 engine.state.lang = userSettings.lang;
@@ -173,6 +215,8 @@ let settingsModalOpen = false;
 let confirmResetArmed = false;
 let saveFeedbackMsg = '';
 let offlineReward: { elapsedSec: number; gold: number; science: number; pop: number } | null = null;
+let ttModalKind: 'desktop' | 'sidebar' | 'day2' | null = null;
+let ttModalNotice = '';
 let tutorialStep = -1; // -1 = inactive, 0..5 = active 6-step spotlight tutorial!
 let cardInspectGuideUid: string | null = null;
 let cardInspectTimer: number | null = null;
@@ -231,7 +275,7 @@ function persistGameNow(showFeedback = false): void {
       const hh = String(d.getHours()).padStart(2, '0');
       const mm = String(d.getMinutes()).padStart(2, '0');
       const ss = String(d.getSeconds()).padStart(2, '0');
-      saveFeedbackMsg = engine.state.lang === 'zh' ? `✓ 已保存于 ${hh}:${mm}:${ss}` : `✓ Saved at ${hh}:${mm}:${ss}`;
+      saveFeedbackMsg = ui('settings.saved_at', { time: `${hh}:${mm}:${ss}` });
     }
   }
 }
@@ -275,6 +319,7 @@ function isWorldTimeFlowing(): boolean {
     tutorialStep < 0 &&
     !settingsModalOpen &&
     !offlineReward &&
+    !ttModalKind &&
     !packModalOpen &&
     !policyModalOpen &&
     !detailCardUid &&
@@ -286,14 +331,58 @@ function isWorldTimeFlowing(): boolean {
   );
 }
 
-function t(bi: BiText): string {
-  return engine.state.lang === 'zh' ? bi.zh : bi.en;
+function t(bi: BiText | string): string {
+  return i18nT(bi, engine.state.lang);
+}
+
+function ui(key: string, params?: Record<string, string | number>): string {
+  return i18nTr(key, params, engine.state.lang);
+}
+
+function applySafeAreaMetrics(): void {
+  const host = document.getElementById('app');
+  if (!host) return;
+  const rect = host.getBoundingClientRect();
+  const metrics = getSafeAreaMetrics(rect.width || 396, rect.height || 736);
+  host.style.setProperty('--tt-safe-top', `${metrics.topSafePx}px`);
+  host.style.setProperty('--tt-capsule-right', `${metrics.rightCapsuleWidthPx}px`);
+  host.style.setProperty('--tt-capsule-bottom', `${metrics.capsuleBottomClearPx}px`);
+  host.style.setProperty('--tt-safe-bottom', `${metrics.bottomSafePx}px`);
+  if (metrics.capsuleRect) {
+    host.style.setProperty('--tt-cap-top', `${metrics.capsuleRect.top}px`);
+    host.style.setProperty('--tt-cap-w', `${metrics.capsuleRect.width}px`);
+    host.style.setProperty('--tt-cap-h', `${metrics.capsuleRect.height}px`);
+  }
+
+  const guide = document.getElementById('tt-capsule-guide');
+  if (guide) {
+    const showGuide = !isTikTokMinisRuntime() && userSettings.showCapsuleGuide;
+    guide.style.display = showGuide ? 'flex' : 'none';
+  }
+  const devCapBtn = document.getElementById('dev-toggle-capsule');
+  if (devCapBtn) {
+    devCapBtn.textContent = `TT Capsule Guide: ${userSettings.showCapsuleGuide ? 'ON' : 'OFF'}`;
+  }
+}
+
+function isDay2Unlocked(): boolean {
+  return diffCalendarDays(userSettings.firstLoginDate, getLocalDateKey()) >= 1;
+}
+
+function isSidebarClaimedToday(): boolean {
+  return userSettings.sidebarClaimedDate === getLocalDateKey();
+}
+
+function applyLanguage(lang: Lang): void {
+  const next = normalizeLang(lang);
+  userSettings.lang = next;
+  setGlobalLang(next);
+  persistSettings();
+  engine.setLang(next);
 }
 
 function fmtCompact(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(Math.round(n));
+  return formatNum(n);
 }
 
 function findCardAnywhere(uid: string): PersonCard | null {
@@ -457,7 +546,7 @@ function renderAgeCurveSvg(card: PersonCard): string {
 
   return `
     <svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}">
-      <text x="${peakCenter.toFixed(1)}" y="11" text-anchor="middle" font-size="8.5" fill="#b45309" font-weight="800">PEAK ${card.peakStart}–${card.peakEnd}y</text>
+      <text x="${peakCenter.toFixed(1)}" y="11" text-anchor="middle" font-size="8.5" fill="#b45309" font-weight="800">${ui('card.peak_curve_label', { start: card.peakStart, end: card.peakEnd })}</text>
       <rect x="${pX0.toFixed(1)}" y="16" width="${Math.max(4, pX1 - pX0).toFixed(1)}" height="42" fill="rgba(245,158,11,0.18)" rx="4"/>
       <line x1="${padL}" y1="58" x2="${w - padR}" y2="58" stroke="#cbd5e1" stroke-width="1"/>
       <polyline points="${samples.join(' ')}" fill="none" stroke="#d97706" stroke-width="2.3" stroke-linecap="round"/>
@@ -510,7 +599,7 @@ function showPowerSurge(delta: number, customText?: string): void {
   const host = document.getElementById('app')!;
   const el = document.createElement('div');
   el.className = 'power-surge-pop';
-  el.textContent = customText ?? (engine.state.lang === 'zh' ? `✦ 战力飙升 ▲ +${fmtCompact(delta)}` : `✦ POWER ▲ +${fmtCompact(delta)}`);
+  el.textContent = customText ?? ui('fx.power_surge', { delta: fmtCompact(delta) });
   host.appendChild(el);
   setTimeout(() => el.remove(), 1550);
 }
@@ -534,26 +623,35 @@ function focusSettlementOnMap(id: SettlementId, label: BiText): void {
   }
 }
 
-function triggerAd(placement: AdPlacement, onReward: () => void): void {
-  showRewardedAd(placement, onReward, (pl, done) => {
-    mockAdState = { placement: pl, secs: 2, done };
-    renderApp();
-    const timer = window.setInterval(() => {
-      if (!mockAdState) {
-        clearInterval(timer);
-        return;
+function triggerAd(placement: AdPlacement, onReward: () => void, onUnavailable?: () => void): void {
+  showRewardedAd(
+    placement,
+    onReward,
+    (pl, done) => {
+      mockAdState = { placement: pl, secs: 2, done };
+      renderApp();
+      const timer = window.setInterval(() => {
+        if (!mockAdState) {
+          clearInterval(timer);
+          return;
+        }
+        mockAdState.secs -= 1;
+        if (mockAdState.secs <= 0) {
+          clearInterval(timer);
+          const cb = mockAdState.done;
+          mockAdState = null;
+          cb();
+        } else {
+          renderApp();
+        }
+      }, 600);
+    },
+    (status) => {
+      if (status === 'error') {
+        onUnavailable?.();
       }
-      mockAdState.secs -= 1;
-      if (mockAdState.secs <= 0) {
-        clearInterval(timer);
-        const cb = mockAdState.done;
-        mockAdState = null;
-        cb();
-      } else {
-        renderApp();
-      }
-    }, 600);
-  });
+    }
+  );
 }
 
 /**
@@ -567,20 +665,19 @@ function renderTcgCardHtml(
   compact = false,
   justRevealed = false
 ): string {
-  const s = engine.state;
   const phase = getLifePhase(card);
   const tagText = card.isAscendedSpirit
-    ? `SS ${s.lang === 'zh' ? '英灵' : 'SPIRIT'}`
+    ? `SS ${ui('card.spirit')}`
     : card.isDuplicateShard
-    ? `${card.rarity} ${s.lang === 'zh' ? '碎片' : 'SHARD'}`
+    ? `${card.rarity} ${ui('card.shard')}`
     : `${card.rarity}${card.kind === 'hero' ? ` Lv.${card.level}` : ''}`;
 
   const ageBadge = card.isDuplicateShard
-    ? `<span class="tcg-age-pill shard">${s.lang === 'zh' ? '碎片+1' : 'SHARD+1'}</span>`
+    ? `<span class="tcg-age-pill shard">${ui('card.shard_plus')}</span>`
     : card.isAscendedSpirit
-    ? `<span class="tcg-age-pill peak">${s.lang === 'zh' ? '永恒' : 'ETERNAL'}</span>`
+    ? `<span class="tcg-age-pill peak">${ui('card.eternal')}</span>`
     : phase === 'peak'
-    ? `<span class="tcg-age-pill peak">${card.currentAge}y 巅峰</span>`
+    ? `<span class="tcg-age-pill peak">${ui('card.peak_age', { age: card.currentAge })}</span>`
     : `<span class="tcg-age-pill">${card.currentAge}/${card.lifespan}y</span>`;
 
   const statKeys: StatKey[] = ['leadership', 'might', 'intellect', 'craft', 'commerce', 'vitality'];
@@ -596,7 +693,7 @@ function renderTcgCardHtml(
         </div>
         <div class="tcg-hero-overlay-bot">
           <div class="tcg-name">${t(card.name)}</div>
-          <div class="tcg-sub">${card.isDuplicateShard ? (s.lang === 'zh' ? '自动转化为能力碎片' : 'Empowerment Shard') : t(card.title)}</div>
+          <div class="tcg-sub">${card.isDuplicateShard ? ui('card.dup_sub') : t(card.title)}</div>
         </div>
       </div>
       <div class="tcg-card-foot">
@@ -642,6 +739,12 @@ function ensureShell(): void {
     <div id="modal-root"></div>
     <div id="tutorial-root"></div>
     <div id="title-root"></div>
+    <div class="tt-capsule-guide" id="tt-capsule-guide" aria-hidden="true">
+      <span>•••</span>
+      <span class="cap-sep"></span>
+      <span>✕</span>
+      <span class="cap-tag">TT SAFE AREA</span>
+    </div>
   `;
 
   sandboxCanvas = document.getElementById('sandbox-canvas') as HTMLCanvasElement;
@@ -838,26 +941,50 @@ function renderHudAndNav(): void {
 
   const hud = document.getElementById('hud')!;
   const curSeason = getCurrentSeason();
-  const sMeta = SEASON_META[curSeason];
+  const seasonIcon = SEASON_ICONS[curSeason];
+  const seasonShort = ui(`season.${curSeason}`);
+  const showTtRail = activeTab === 'realm' && !packModalOpen;
+  const sideClaimed = isSidebarClaimedToday();
+  const sideReady = !sideClaimed && hasReturnedFromSidebar();
+  const day2Ready = !userSettings.day2Claimed && isDay2Unlocked();
+
+  const ttRailHtml = showTtRail
+    ? `<div class="tt-rewards-rail">
+         <button class="tt-reward-pill ${userSettings.desktopClaimed ? 'claimed' : 'ready'}" id="pill-tt-desktop">
+           ${userSettings.desktopClaimed ? '' : '<span class="tt-reward-dot"></span>'}
+           <span>${userSettings.desktopClaimed ? ui('tt.desktop_done') : ui('tt.desktop_pill', { packs: 2 })}</span>
+         </button>
+         <button class="tt-reward-pill ${sideClaimed ? 'claimed' : sideReady ? 'ready' : ''}" id="pill-tt-sidebar">
+           ${sideReady ? '<span class="tt-reward-dot"></span>' : ''}
+           <span>${sideClaimed ? ui('tt.sidebar_done') : sideReady ? ui('tt.sidebar_ready') : ui('tt.sidebar_pill', { packs: 2 })}</span>
+         </button>
+         <button class="tt-reward-pill ${userSettings.day2Claimed ? 'claimed' : day2Ready ? 'ready' : ''}" id="pill-tt-day2">
+           ${day2Ready ? '<span class="tt-reward-dot"></span>' : ''}
+           <span>${userSettings.day2Claimed ? ui('tt.day2_done') : day2Ready ? ui('tt.day2_ready') : ui('tt.day2_pill')}</span>
+         </button>
+       </div>`
+    : '';
+
   hud.innerHTML = `
     <div class="hud-row">
       <div class="era-chip">
         <span class="era-dot ${paused ? 'paused' : ''}"></span>
         <span>${t(age.name)}</span>
-        <span class="era-meta">· ${s.lang === 'zh' ? `${cityCount}城 · ${s.year}年` : `${cityCount}C · Y${s.year}`}</span>
-        <span class="era-meta">· ${sMeta.icon}${s.lang === 'zh' ? sMeta.zh : sMeta.en}</span>
+        <span class="era-meta">· ${ui('hud.city_year', { cities: cityCount, year: s.year })}</span>
+        <span class="era-meta">· ${seasonIcon}${seasonShort}</span>
         ${paused ? `<span class="pause-pill">⏸</span>` : ''}
       </div>
       <div class="hud-actions">
-        <button class="pill-ctrl" id="btn-open-settings" title="设置">⚙ ${s.lang === 'zh' ? '设置' : 'SET'}</button>
+        <button class="pill-ctrl" id="btn-open-settings" title="${ui('hud.settings_title')}">⚙ ${ui('hud.settings_short')}</button>
       </div>
     </div>
     <div class="res-strip">
-      <div class="res-pill pop"><span class="rk">${s.lang === 'zh' ? '人口' : 'POP'}</span><span class="rv">${fmtCompact(s.population)}</span></div>
-      <div class="res-pill gold"><span class="rk">${s.lang === 'zh' ? '金币' : 'GOLD'} +${fmtCompact(rates.goldPerSec)}</span><span class="rv">${fmtCompact(s.gold)}</span></div>
-      <div class="res-pill sci"><span class="rk">${s.lang === 'zh' ? '科技' : 'SCI'} +${fmtCompact(rates.sciPerSec)}</span><span class="rv">${fmtCompact(s.science)}</span></div>
-      <div class="res-pill pwr"><span class="rk">${s.lang === 'zh' ? '军力' : 'ARMY'}</span><span class="rv">${fmtCompact(pwr)}</span></div>
+      <div class="res-pill pop"><span class="rk">${ui('hud.pop')}</span><span class="rv">${fmtCompact(s.population)}</span></div>
+      <div class="res-pill gold"><span class="rk">${ui('hud.gold')} +${fmtCompact(rates.goldPerSec)}</span><span class="rv">${fmtCompact(s.gold)}</span></div>
+      <div class="res-pill sci"><span class="rk">${ui('hud.sci')} +${fmtCompact(rates.sciPerSec)}</span><span class="rv">${fmtCompact(s.science)}</span></div>
+      <div class="res-pill pwr"><span class="rk">${ui('hud.army')}</span><span class="rv">${fmtCompact(pwr)}</span></div>
     </div>
+    ${ttRailHtml}
   `;
   document.getElementById('btn-open-settings')!.onclick = () => {
     sfx.playClick();
@@ -867,14 +994,44 @@ function renderHudAndNav(): void {
     renderModal();
     renderHudAndNav();
   };
+  const deskPill = document.getElementById('pill-tt-desktop');
+  if (deskPill) {
+    deskPill.onclick = () => {
+      sfx.playClick();
+      ttModalNotice = '';
+      ttModalKind = 'desktop';
+      renderModal();
+      renderHudAndNav();
+    };
+  }
+  const sidePill = document.getElementById('pill-tt-sidebar');
+  if (sidePill) {
+    sidePill.onclick = () => {
+      sfx.playClick();
+      ttModalNotice = '';
+      ttModalKind = 'sidebar';
+      renderModal();
+      renderHudAndNav();
+    };
+  }
+  const day2Pill = document.getElementById('pill-tt-day2');
+  if (day2Pill) {
+    day2Pill.onclick = () => {
+      sfx.playClick();
+      ttModalNotice = '';
+      ttModalKind = 'day2';
+      renderModal();
+      renderHudAndNav();
+    };
+  }
 
   const dock = document.getElementById('city-dock')!;
   if (activeTab === 'realm' && !packModalOpen) {
     dock.style.display = 'flex';
     const isGolden = s.goldenAgeSec > 0;
     const eraScoreTxt = isGolden
-      ? `✦ 黄金时代 ${Math.ceil(s.goldenAgeSec)}s`
-      : `时代 ${s.eraScore}/${s.eraScoreTarget}`;
+      ? ui('dock.golden_age', { sec: Math.ceil(s.goldenAgeSec) })
+      : ui('dock.era_score', { score: s.eraScore, target: s.eraScoreTarget });
 
     const q = engine.getCurrentQuest();
     const qHtml = q
@@ -890,8 +1047,8 @@ function renderHudAndNav(): void {
               </div>
               ${
                 prog.done
-                  ? `<button class="quest-claim-btn" id="btn-claim-quest">+${q.rewardPacks}包 领奖</button>`
-                  : `<button class="dock-pill" id="btn-quest-go" style="padding:3px 8px;font-size:9.5px;">前往</button>`
+                  ? `<button class="quest-claim-btn" id="btn-claim-quest">${ui('dock.claim_quest', { packs: q.rewardPacks })}</button>`
+                  : `<button class="dock-pill" id="btn-quest-go" style="padding:3px 8px;font-size:9.5px;">${ui('dock.quest_go')}</button>`
               }
             </div>`;
         })()
@@ -901,7 +1058,7 @@ function renderHudAndNav(): void {
       ${qHtml}
       <div class="map-quick-bar">
         <button class="dock-pill ${isGolden ? 'golden-pill' : ''}" id="dock-tech-jump">${eraScoreTxt}</button>
-        <button class="dock-pill gold" id="dock-policy-btn">✦ 政体 3 槽</button>
+        <button class="dock-pill gold" id="dock-policy-btn">${ui('dock.policy_btn')}</button>
       </div>
     `;
     const claimBtn = document.getElementById('btn-claim-quest');
@@ -910,7 +1067,7 @@ function renderHudAndNav(): void {
         const res = engine.claimCurrentQuest();
         if (res) {
           sfx.playQuestClaim();
-          spawnPixelBurst(198, 560, '#4ade80', `+${res.rewardPacks}包 +${res.rewardGold}G`, 22);
+          spawnPixelBurst(198, 560, '#4ade80', ui('dock.quest_reward_pop', { packs: res.rewardPacks, gold: res.rewardGold }), 22);
         }
       };
     }
@@ -948,19 +1105,19 @@ function renderHudAndNav(): void {
   }
 
   const nav = document.getElementById('nav')!;
-  const tabs: { id: MainTab; label: BiText; badge?: string; center?: boolean }[] = [
-    { id: 'realm', label: { en: 'Realm', zh: '疆域' }, badge: s.activeCrisis ? '!' : undefined },
-    { id: 'council', label: { en: 'Council', zh: '朝堂' } },
-    { id: 'packs', label: { en: 'PACKS', zh: '抽卡' }, badge: s.packsAvailable > 0 ? String(s.packsAvailable) : undefined, center: true },
-    { id: 'tech', label: { en: 'Tech', zh: '科技' }, badge: s.eurekaTechIds.some((id) => !s.unlockedTechIds.includes(id)) ? '✦' : undefined },
-    { id: 'war', label: { en: 'War', zh: '征战' }, badge: s.warOrders > 0 ? `${s.warOrders}` : undefined },
+  const tabs: { id: MainTab; labelKey: string; badge?: string; center?: boolean }[] = [
+    { id: 'realm', labelKey: 'nav.realm', badge: s.activeCrisis ? '!' : undefined },
+    { id: 'council', labelKey: 'nav.council' },
+    { id: 'packs', labelKey: 'nav.packs', badge: s.packsAvailable > 0 ? String(s.packsAvailable) : undefined, center: true },
+    { id: 'tech', labelKey: 'nav.tech', badge: s.eurekaTechIds.some((id) => !s.unlockedTechIds.includes(id)) ? '✦' : undefined },
+    { id: 'war', labelKey: 'nav.war', badge: s.warOrders > 0 ? `${s.warOrders}` : undefined },
   ];
   nav.innerHTML = tabs
     .map(
       (tb) => `
       <button class="nav-btn ${tb.center ? 'center-cta' : ''} ${(tb.id === 'packs' ? packModalOpen : !packModalOpen && activeTab === tb.id) ? 'active' : ''}" data-tab="${tb.id}">
         ${NAV_ICONS[tb.id]}
-        <span>${t(tb.label)}</span>
+        <span>${ui(tb.labelKey)}</span>
         ${tb.badge ? `<span class="nav-badge">${tb.badge}</span>` : ''}
       </button>`
     )
@@ -1022,7 +1179,7 @@ function startPackOpenSequence(multiCount = 1): void {
         : packBurstRarity === 'A'
         ? '#22d3ee'
         : '#bae6fd';
-    spawnPixelBurst(198, 360, burstCol, engine.state.lastPackJackpot ? '✦ 金光暴击！' : undefined, engine.state.lastPackJackpot ? 34 : 24);
+    spawnPixelBurst(198, 360, burstCol, engine.state.lastPackJackpot ? ui('pack.jackpot') : undefined, engine.state.lastPackJackpot ? 34 : 24);
     const delta = engine.getArmyPower() - prevPower;
     if (delta > 0) setTimeout(() => showPowerSurge(delta), 350);
     setTimeout(() => {
@@ -1051,8 +1208,8 @@ function renderPackModal(): void {
       <div class="pack-modal-mask">
         <div class="pack-modal-head">
           <div class="pack-modal-title">
-            <span>✦ ${s.lang === 'zh' ? '正在撕开全人类卡包…' : 'OPENING HUMANITY PACK…'}</span>
-            <span class="pause-pill">⏸ ${s.lang === 'zh' ? '时间暂停' : 'PAUSED'}</span>
+            <span>✦ ${ui('pack.opening')}</span>
+            <span class="pause-pill">⏸ ${ui('pack.paused')}</span>
           </div>
         </div>
         <div class="pack-anim-stage">
@@ -1064,7 +1221,7 @@ function renderPackModal(): void {
                      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fffbeb" stroke-width="2">
                        <path d="M3 10l4 3 5-7 5 7 4-3-2 9H5l-2-9z"/>
                      </svg>
-                     <div style="font-size:11px;font-weight:900;letter-spacing:1.2px;margin-top:6px;">HUMANITY</div>
+                     <div style="font-size:11px;font-weight:900;letter-spacing:1.2px;margin-top:6px;">${ui('pack.foil_label')}</div>
                    </div>
                    <div class="pack-slit-beam"></div>
                  </div>`
@@ -1085,16 +1242,23 @@ function renderPackModal(): void {
       <div class="pack-modal-mask">
         <div class="pack-modal-head">
           <div class="pack-modal-title">
-            <span class="pause-pill">圣坛 Lv.${s.sanctumLevel}</span>
-            ${multiSum ? `<span style="font-size:11px;color:#fde68a;">${multiSum.packs}连 · ${multiSum.totalCards}张</span>` : ''}
+            <span class="pause-pill">${ui('pack.sanctum_lv', { level: s.sanctumLevel })}</span>
+            ${multiSum ? `<span style="font-size:11px;color:#fde68a;">${ui('pack.multi_badge', { packs: multiSum.packs, cards: multiSum.totalCards })}</span>` : ''}
           </div>
           <button class="sheet-close" id="btn-pack-close">✕</button>
         </div>
         ${
           s.lastPackJackpot || multiSum
             ? `<div class="${s.lastPackJackpot ? 'jackpot-ribbon' : 'multi-summary-bar'}">
-                 ${s.lastPackJackpot ? '✦ 金光暴击' : ''}${s.lastPackJackpot && multiSum ? ' · ' : ''}${
-                   multiSum ? `其余${multiSum.totalCards - 5}张入籍：人口+${fmtCompact(multiSum.popGain)} 兵+${fmtCompact(multiSum.soldierGain)} 金+${fmtCompact(multiSum.goldGain)}` : '史诗名臣爆率翻倍'
+                 ${s.lastPackJackpot ? ui('pack.jackpot_short') : ''}${s.lastPackJackpot && multiSum ? ' · ' : ''}${
+                   multiSum
+                     ? ui('pack.multi_settled', {
+                         count: multiSum.totalCards - 5,
+                         pop: fmtCompact(multiSum.popGain),
+                         soldiers: fmtCompact(multiSum.soldierGain),
+                         gold: fmtCompact(multiSum.goldGain),
+                       })
+                     : ui('pack.jackpot_sub')
                  }
                </div>`
             : ''
@@ -1112,8 +1276,8 @@ function renderPackModal(): void {
                       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/>
                       </svg>
-                      <div style="font-size:11px;font-weight:900;">${c.rarity === 'SS' ? (s.lang === 'zh' ? '传说 SS · 点击揭晓' : 'NEW SS · TAP!') : s.lang === 'zh' ? '历史名臣 S · 点击揭晓' : 'NEW S · TAP!'}</div>
-                      <div style="font-size:8.5px;opacity:0.85;">${s.lang === 'zh' ? '0 岁肉身降世' : 'Born Age 0'}</div>
+                      <div style="font-size:11px;font-weight:900;">${c.rarity === 'SS' ? ui('pack.new_ss_tap') : ui('pack.new_s_tap')}</div>
+                      <div style="font-size:8.5px;opacity:0.85;">${ui('pack.born_age0')}</div>
                     </div>
                   </div>`;
               }
@@ -1124,14 +1288,14 @@ function renderPackModal(): void {
         <div class="pack-footer-actions">
           ${
             hasUnflipped
-              ? `<button class="btn-primary" id="btn-flip-all">${s.lang === 'zh' ? '一键全部翻开 NEW S / SS' : 'REVEAL ALL NEW S / SS'}</button>`
+              ? `<button class="btn-primary" id="btn-flip-all">${ui('pack.reveal_all')}</button>`
               : `<div class="pack-btn-row-3">
-                   <button class="btn-ghost" id="btn-settle-close">${s.lang === 'zh' ? '收下返回' : 'Close'}</button>
+                   <button class="btn-ghost" id="btn-settle-close">${ui('pack.close')}</button>
                    <button class="btn-primary btn-green" id="btn-settle-again" ${s.packsAvailable <= 0 ? 'disabled' : ''}>
-                     ${s.packsAvailable > 0 ? (s.lang === 'zh' ? `再抽 1 包` : `1 Pack`) : s.lang === 'zh' ? '已用完' : 'Empty'}
+                     ${s.packsAvailable > 0 ? ui('pack.again_1') : ui('pack.empty')}
                    </button>
                    <button class="btn-primary btn-jackpot" id="btn-settle-multi" ${s.packsAvailable < 2 ? 'disabled' : ''}>
-                     ${s.packsAvailable >= 2 ? (s.lang === 'zh' ? `${multiBtnCount}连狂抽 ⚡` : `${multiBtnCount}× RIP ⚡`) : s.lang === 'zh' ? '不足2包' : 'Need 2+'}
+                     ${s.packsAvailable >= 2 ? ui('pack.multi_rip', { count: multiBtnCount }) : ui('pack.need_2')}
                    </button>
                  </div>`
           }
@@ -1240,13 +1404,13 @@ function renderPackModal(): void {
     <div class="pack-modal-mask">
       <div class="pack-modal-head">
         <div class="pack-modal-title">
-          <span class="pause-pill">圣坛 Lv.${s.sanctumLevel}</span>
+          <span class="pause-pill">${ui('pack.sanctum_lv', { level: s.sanctumLevel })}</span>
         </div>
         <button class="sheet-close" id="btn-pack-close">✕</button>
       </div>
       <div class="sanctum-box">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:800;color:#fef3c7;">
-          <span>✦ 抽卡圣坛 Lv.${s.sanctumLevel} · 爆率 ${Math.round(rates.heroChance * 100)}%</span>
+          <span>${ui('pack.sanctum_rate', { level: s.sanctumLevel, rate: Math.round(rates.heroChance * 100) })}</span>
           <span style="color:#fde047;">${s.sanctumLevel >= 15 ? 'MAX' : `${s.sanctumXp}/${xpNeed} XP`}</span>
         </div>
         <div class="pity-bar"><div class="pity-fill" style="width:${xpPct}%"></div></div>
@@ -1257,30 +1421,30 @@ function renderPackModal(): void {
             <path d="M3 10l4 3 5-7 5 7 4-3-2 9H5l-2-9z"/>
           </svg>
           <div style="font-size:24px;font-weight:900;margin-top:6px;">×${s.packsAvailable}</div>
-          <div style="font-size:9.5px;font-weight:800;letter-spacing:1.2px;opacity:0.92;margin-top:2px;">HUMANITY PACK</div>
+          <div style="font-size:9.5px;font-weight:800;letter-spacing:1.2px;opacity:0.92;margin-top:2px;">${ui('pack.foil_label')}</div>
         </div>
         <div style="width:100%;max-width:300px;display:flex;flex-direction:column;gap:5px;">
           <div style="font-size:11.5px;font-weight:800;color:#fef3c7;">
-            ${s.lang === 'zh' ? `收录 ${HEROIC_SPIRITS.length} 位真实历史名臣 · 6 抽必出保底 ${s.pityCounter}/6` : `${HEROIC_SPIRITS.length} Historical Figures · Pity ${s.pityCounter}/6`}
+            ${ui('pack.roster_pity', { count: HEROIC_SPIRITS.length, pity: s.pityCounter })}
           </div>
           <div class="pity-bar"><div class="pity-fill" style="width:${pityPct}%"></div></div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:8px;width:100%;max-width:320px;">
           <button class="btn-primary" style="padding:11px 8px;" id="btn-open-pack" ${s.packsAvailable <= 0 ? 'disabled' : ''}>
-            ${s.packsAvailable > 0 ? (s.lang === 'zh' ? '撕开 1 包 · 5张' : 'OPEN 1 PACK') : s.lang === 'zh' ? '暂无卡包' : 'NO PACKS'}
+            ${s.packsAvailable > 0 ? ui('pack.open_1') : ui('pack.no_packs')}
           </button>
           <button class="btn-primary btn-jackpot" style="padding:11px 8px;" id="btn-open-multi" ${s.packsAvailable < 2 ? 'disabled' : ''}>
-            ${s.packsAvailable >= 2 ? (s.lang === 'zh' ? `${multiRipCount}包连撕 · ${multiRipCount * 5}张 ⚡` : `${multiRipCount}× RAPID RIP ⚡`) : s.lang === 'zh' ? '2包起连撕' : 'NEED 2+ PACKS'}
+            ${s.packsAvailable >= 2 ? ui('pack.open_multi', { count: multiRipCount, cards: multiRipCount * 5 }) : ui('pack.need_2_multi')}
           </button>
         </div>
       </div>
       <div class="pack-footer-actions">
         <button class="btn-ad dark" id="btn-ad-packs" ${s.adPackUsesLeft <= 0 ? 'disabled' : ''}>
-          <span>${s.lang === 'zh' ? `TikTok 补给：+4 包全人类卡，剩 ${s.adPackUsesLeft} 次` : `Supply Drop: +4 Packs (${s.adPackUsesLeft} left)`}</span>
+          <span>${ui('pack.ad_supply', { left: s.adPackUsesLeft })}</span>
           <span class="ad-pill">▶ AD</span>
         </button>
         <button class="btn-ad dark" id="btn-ad-daily" ${s.dailyDoubled ? 'disabled' : ''}>
-          <span>${s.dailyDoubled ? (s.lang === 'zh' ? '每日签到翻倍已领' : 'Daily Bonus Claimed') : s.lang === 'zh' ? '每日签到翻倍 · 再领 +5 包卡' : 'Double Daily Check-in → +5 Packs'}</span>
+          <span>${s.dailyDoubled ? ui('pack.ad_daily_done') : ui('pack.ad_daily')}</span>
           <span class="ad-pill">2× AD</span>
         </button>
       </div>
@@ -1304,13 +1468,13 @@ function renderCouncilTab(body: HTMLElement): void {
   const segHtml = `
     <div class="seg-bar">
       <button class="seg-btn ${councilSubTab === 'seats' ? 'active' : ''}" id="seg-seats">
-        ${s.lang === 'zh' ? `朝堂名臣 (${s.livingRoster.length})` : `Living (${s.livingRoster.length})`}
+        ${ui('council.tab_living', { count: s.livingRoster.length })}
       </button>
       <button class="seg-btn ${councilSubTab === 'pantheon' ? 'active' : ''}" id="seg-pantheon">
-        ${s.lang === 'zh' ? `SS 英灵 (${s.heroicSpirits.length})` : `Spirits (${s.heroicSpirits.length})`}
+        ${ui('council.tab_spirits', { count: s.heroicSpirits.length })}
       </button>
       <button class="seg-btn ${councilSubTab === 'bonds' ? 'active' : ''}" id="seg-bonds">
-        ${s.lang === 'zh' ? `羁绊图鉴 (${activeBonds.length}/${HISTORICAL_BONDS.length})` : `Bonds (${activeBonds.length}/${HISTORICAL_BONDS.length})`}
+        ${ui('council.tab_bonds', { active: activeBonds.length, total: HISTORICAL_BONDS.length })}
       </button>
     </div>
   `;
@@ -1321,9 +1485,9 @@ function renderCouncilTab(body: HTMLElement): void {
     const canTrain = s.gold >= trainCost && c.level < 30;
     const upBtn =
       c.shards >= need
-        ? `<button class="mini-btn gold" style="flex:1;" data-up="${c.uid}">${s.lang === 'zh' ? '升星' : 'STAR'}</button>`
+        ? `<button class="mini-btn gold" style="flex:1;" data-up="${c.uid}">${ui('card.star_short')}</button>`
         : '';
-    const trainBtn = `<button class="mini-btn ${canTrain ? 'green' : ''}" style="flex:1;" data-train="${c.uid}" ${canTrain ? '' : 'disabled'}>${s.lang === 'zh' ? `历练 ${fmtCompact(trainCost)}G` : `Train ${fmtCompact(trainCost)}G`}</button>`;
+    const trainBtn = `<button class="mini-btn ${canTrain ? 'green' : ''}" style="flex:1;" data-train="${c.uid}" ${canTrain ? '' : 'disabled'}>${ui('card.train_btn', { cost: fmtCompact(trainCost) })}</button>`;
     return `<div style="display:flex;gap:3px;width:100%;margin-top:2px;">${upBtn}${trainBtn}</div>`;
   };
 
@@ -1337,7 +1501,7 @@ function renderCouncilTab(body: HTMLElement): void {
           <div style="min-width:0;flex:1;">
             <div style="font-size:9.5px;font-weight:800;color:#b4690e;">${t(seat.name)}</div>
             <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              ${card ? t(card.name) : s.lang === 'zh' ? '点击委任' : 'Tap Seat'}
+              ${card ? t(card.name) : ui('council.tap_seat')}
             </div>
             <div style="font-size:9.5px;color:#64748b;white-space:nowrap;">
               ${t(STAT_META[seat.stat].short)} <strong>${score}</strong>${card ? ` · ${card.currentAge}/${card.lifespan}y` : ''}
@@ -1356,17 +1520,17 @@ function renderCouncilTab(body: HTMLElement): void {
       ${segHtml}
       <div class="panel-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:linear-gradient(135deg,#fffbeb,#f6efe0);border-color:#e5c37a;padding:8px 10px;">
         <div style="min-width:0;">
-          <div style="font-size:9.5px;font-weight:900;color:#b45309;">✦ 政体政策</div>
+          <div style="font-size:9.5px;font-weight:900;color:#b45309;">${ui('council.policy_label')}</div>
           <div style="font-size:11px;font-weight:800;color:#18202f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${activePolNames}</div>
         </div>
-        <button class="mini-btn gold" id="btn-open-policies">换卡</button>
+        <button class="mini-btn gold" id="btn-open-policies">${ui('council.policy_swap')}</button>
       </div>
       <div class="section-title">
-        <span>六大官职</span>
-        <button class="mini-btn gold" id="btn-auto-seat">一键委任</button>
+        <span>${ui('council.six_seats')}</span>
+        <button class="mini-btn gold" id="btn-auto-seat">${ui('council.auto_seat')}</button>
       </div>
       <div class="council-grid">${seatsHtml}</div>
-      <div class="section-title"><span>在世人物 · 巅峰/当前</span></div>
+      <div class="section-title"><span>${ui('council.living_roster')}</span></div>
       <div class="tcg-grid">
         ${sortRosterByRarity(s.livingRoster).map((c) => renderTcgCardHtml(c, cardActionFoot(c))).join('')}
       </div>
@@ -1391,8 +1555,8 @@ function renderCouncilTab(body: HTMLElement): void {
       ${segHtml}
       <div class="panel-box" style="background:linear-gradient(135deg,#2b1e10,#181526);color:#fff8eb;border-color:#e5ab3c;padding:9px 11px;">
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:900;">
-          <span style="color:#fde047;">发展护佑 +${spCity}%</span>
-          <span style="color:#fca5a5;">战争护佑 +${spWar}%</span>
+          <span style="color:#fde047;">${ui('council.spirit_city', { pct: spCity })}</span>
+          <span style="color:#fca5a5;">${ui('council.spirit_war', { pct: spWar })}</span>
         </div>
       </div>
       <div class="tcg-grid">
@@ -1419,7 +1583,7 @@ function renderCouncilTab(body: HTMLElement): void {
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <strong style="font-size:12px;color:#18202f;">${t(b.name)}</strong>
             <span style="font-size:10px;font-weight:900;color:${isDone ? '#15803d' : '#b45309'};">
-              ${isDone ? (s.lang === 'zh' ? '✓ 已激活' : '✓ ACTIVE') : `${ownedMembers}/${b.memberIds.length}`}
+              ${isDone ? ui('council.bond_active') : `${ownedMembers}/${b.memberIds.length}`}
             </span>
           </div>
           <div style="font-size:10px;font-weight:800;color:#b45309;">✦ ${t(b.desc)}</div>
@@ -1432,7 +1596,7 @@ function renderCouncilTab(body: HTMLElement): void {
       ${segHtml}
       <div class="panel-box" style="background:linear-gradient(135deg,#1e293b,#0f172a);color:#f8fafc;border-color:#38bdf8;padding:9px 11px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-size:11px;font-weight:900;color:#7dd3fc;">✦ 历史名臣图鉴</span>
+          <span style="font-size:11px;font-weight:900;color:#7dd3fc;">${ui('council.codex_title')}</span>
           <strong style="font-size:12px;color:#fde047;">${codexCount} / ${codexTotal} (${codexPct}%)</strong>
         </div>
         <div class="micro-bar" style="margin-top:6px;"><div class="micro-fill gold" style="width:${codexPct}%"></div></div>
@@ -1463,7 +1627,7 @@ function renderCouncilTab(body: HTMLElement): void {
       if (engine.upgradeCard(btn.dataset.up!)) {
         sfx.playTrainUp();
         const diff = engine.getArmyPower() - before;
-        showPowerSurge(diff, diff > 0 ? undefined : '✦ 升星突破 · 全属性 +4');
+        showPowerSurge(diff, diff > 0 ? undefined : ui('fx.star_breakthrough'));
       }
     };
   });
@@ -1474,7 +1638,7 @@ function renderCouncilTab(body: HTMLElement): void {
       const rect = document.getElementById('app')!.getBoundingClientRect();
       if (engine.trainCard(btn.dataset.train!)) {
         sfx.playTrainUp();
-        spawnPixelBurst(e.clientX - rect.left, e.clientY - rect.top, '#fbbf24', 'Lv+1 全属性+2', 16);
+        spawnPixelBurst(e.clientX - rect.left, e.clientY - rect.top, '#fbbf24', ui('fx.train_pop'), 16);
         const diff = engine.getArmyPower() - before;
         if (diff > 0) showPowerSurge(diff);
       }
@@ -1486,10 +1650,10 @@ function renderCouncilTab(body: HTMLElement): void {
 function renderTechTab(body: HTMLElement): void {
   const s = engine.state;
   const lanes: TechLane[] = ['civic', 'science', 'military'];
-  const laneTitles: Record<TechLane, BiText> = {
-    civic: { en: 'Civic & Cities', zh: '民生扩城' },
-    science: { en: 'Science', zh: '科文奇观' },
-    military: { en: 'Military', zh: '军事要塞' },
+  const laneKeys: Record<TechLane, string> = {
+    civic: 'tech.lane_civic',
+    science: 'tech.lane_science',
+    military: 'tech.lane_military',
   };
 
   const bands = AGES.map((age, ageIdx) => {
@@ -1510,13 +1674,13 @@ function renderTechTab(body: HTMLElement): void {
         const cls = done ? 'unlocked' : canBuy ? 'available' : 'locked';
         return `
           <div class="tech-node ${cls}" data-tech="${n.id}">
-            ${hasEureka && !done ? `<span class="eureka-pill">✦ 尤里卡减费</span>` : ''}
+            ${hasEureka && !done ? `<span class="eureka-pill">${ui('tech.eureka_badge')}</span>` : ''}
             <div class="tech-icon-box">${TECH_ICONS[n.icon]}</div>
             <div style="font-size:10px;font-weight:800;line-height:1.2;">${t(n.name)}</div>
             <div style="font-size:8px;color:#2563eb;font-weight:700;line-height:1.2;">${t(n.mapUnlockLabel)}</div>
             ${!done && !hasEureka ? `<div style="font-size:7.5px;color:#b45309;line-height:1.2;">${t(n.eurekaHint)}</div>` : ''}
             <div style="font-size:8.5px;color:${done ? '#15803d' : hasEureka ? '#d97706' : '#64748b'};font-weight:800;white-space:nowrap;">
-              ${done ? (s.lang === 'zh' ? '✓ 已建于大陆' : '✓ BUILT') : `${sciCost}S · ${goldCost}G`}
+              ${done ? ui('tech.built') : `${fmtCompact(sciCost)}S · ${fmtCompact(goldCost)}G`}
             </div>
           </div>
         `;
@@ -1528,14 +1692,14 @@ function renderTechTab(body: HTMLElement): void {
       <div class="tech-age-band">
         <div class="tech-age-label">
           <span>${t(age.name)} · ${age.gridLabel}</span>
-          <span>${s.lang === 'zh' ? `需人口 ${fmtCompact(age.reqPop)} · 科技 ${age.reqTechCount}` : `Req ${fmtCompact(age.reqPop)} Pop · ${age.reqTechCount} Tech`}</span>
+          <span>${ui('tech.age_req', { pop: fmtCompact(age.reqPop), tech: age.reqTechCount })}</span>
         </div>
         <div class="tech-3col">${nodesHtml}</div>
       </div>
     `;
   }).join('');
 
-  body.innerHTML = `<div class="tech-lane-headers">${lanes.map((l) => `<div>${t(laneTitles[l])}</div>`).join('')}</div>${bands}`;
+  body.innerHTML = `<div class="tech-lane-headers">${lanes.map((l) => `<div>${ui(laneKeys[l])}</div>`).join('')}</div>${bands}`;
   body.querySelectorAll<HTMLElement>('[data-tech]').forEach((el) => {
     el.onclick = () => {
       if (engine.unlockTech(el.dataset.tech!)) renderModal();
@@ -1557,18 +1721,18 @@ function renderWarTab(body: HTMLElement): void {
     body.innerHTML = `
       <div class="panel-box" style="display:flex;flex-direction:column;gap:8px;">
         <div class="section-title">
-          <span>${s.lang === 'zh' ? '3D 微缩沙盘战场' : '3D DIORAMA BATTLEFIELD'}</span>
+          <span>${ui('war.battlefield_title')}</span>
           <span>${t(b.rival.name)}</span>
         </div>
         <canvas class="battle-canvas" id="battle-canvas" width="${DIORAMA_BATTLE_W}" height="${DIORAMA_BATTLE_H}"></canvas>
         <div class="hp-wrap">
           <div>
-            <div id="hp-ally-txt" style="font-size:10px;font-weight:800;color:#2563eb;white-space:nowrap;">${s.lang === 'zh' ? '我军' : 'ALLY'} ${Math.round(b.yourHp)}</div>
+            <div id="hp-ally-txt" style="font-size:10px;font-weight:800;color:#2563eb;white-space:nowrap;">${ui('war.ally')} ${Math.round(b.yourHp)}</div>
             <div class="hp-track"><div class="hp-fill-ally" style="width:${allyPct}%"></div></div>
           </div>
           <div style="font-size:11px;font-weight:900;color:#9a5d0a;">VS</div>
           <div>
-            <div id="hp-enemy-txt" style="font-size:10px;font-weight:800;color:#dc2626;text-align:right;white-space:nowrap;">${Math.round(b.enemyHp)} ${s.lang === 'zh' ? '敌军' : 'FOE'}</div>
+            <div id="hp-enemy-txt" style="font-size:10px;font-weight:800;color:#dc2626;text-align:right;white-space:nowrap;">${Math.round(b.enemyHp)} ${ui('war.foe')}</div>
             <div class="hp-track"><div class="hp-fill-enemy" style="width:${enemyPct}%"></div></div>
           </div>
         </div>
@@ -1579,8 +1743,8 @@ function renderWarTab(body: HTMLElement): void {
                    <span id="ult-status-txt">
                      ${
                        b.skillUsed
-                         ? `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${s.lang === 'zh' ? '已自动释放！' : 'AUTO-CAST!'}`
-                         : `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${s.lang === 'zh' ? '满格自动释放' : 'AUTO AT 100%'}`
+                         ? `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${ui('war.ult_fired')}`
+                         : `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${ui('war.ult_charging')}`
                      }
                    </span>
                    <span id="ult-pct-txt">${Math.round(b.skillCharge)}%</span>
@@ -1590,16 +1754,16 @@ function renderWarTab(body: HTMLElement): void {
                  </div>
                </div>`
             : `<div style="font-size:10.5px;text-align:center;color:#64748b;padding:4px;">
-                ${s.lang === 'zh' ? '当前由在世大将军率军冲阵！' : 'Living Strategos leads the clash!'}
+                ${ui('war.living_leads')}
               </div>`
         }
         ${
           b.finished
             ? `<div style="padding:8px;border-radius:10px;background:${b.won ? '#f0fdf4' : '#fff5f5'};border:1px solid ${b.won ? '#86efac' : '#fca5a5'};">
-                <div style="font-size:13px;font-weight:900;color:${b.won ? '#15803d' : '#b91c1c'};margin-bottom:4px;">${b.won ? (s.lang === 'zh' ? '远征大捷！' : 'VICTORY!') : s.lang === 'zh' ? '远征惜败' : 'DEFEAT'}</div>
+                <div style="font-size:13px;font-weight:900;color:${b.won ? '#15803d' : '#b91c1c'};margin-bottom:4px;">${b.won ? ui('war.victory') : ui('war.defeat')}</div>
                 ${b.lines.map((l) => `<div style="font-size:11px;color:#334155;">• ${t(l)}</div>`).join('')}
               </div>
-              <button class="btn-primary" id="btn-battle-close">${s.lang === 'zh' ? '返回周边战场' : 'RETURN'}</button>`
+              <button class="btn-primary" id="btn-battle-close">${ui('war.return')}</button>`
             : ''
         }
       </div>
@@ -1619,10 +1783,10 @@ function renderWarTab(body: HTMLElement): void {
       const effectiveMy = Math.round(myPower * (isWinCounter ? 1 + counterBonusPct / 100 : isLoseCounter ? 0.86 : 1));
       const barPct = Math.max(12, Math.min(92, Math.round((effectiveMy / Math.max(1, effectiveMy + r.power)) * 100)));
       const counterBadge = isWinCounter
-        ? `<span style="color:#15803d;font-weight:900;">▲ 克制 +${counterBonusPct}%</span>`
+        ? `<span style="color:#15803d;font-weight:900;">${ui('war.counter_win', { pct: counterBonusPct })}</span>`
         : isLoseCounter
-        ? `<span style="color:#dc2626;font-weight:900;">▼ 被克 -14%</span>`
-        : `<span style="color:#64748b;">• 均势</span>`;
+        ? `<span style="color:#dc2626;font-weight:900;">${ui('war.counter_lose')}</span>`
+        : `<span style="color:#64748b;">${ui('war.counter_even')}</span>`;
       return `
         <div class="rival-card-rich ${isWinCounter && !r.conquered ? 'counter-win' : ''} ${r.conquered ? 'conquered' : ''}">
           <div class="rival-crest ${r.tier}">${FORMATION_CREST_SVG[r.formation]}</div>
@@ -1631,12 +1795,12 @@ function renderWarTab(body: HTMLElement): void {
               <span style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${t(r.name)} ${r.conquered ? '<span style="color:#15803d;">✓</span>' : ''}</span>
               <span style="font-size:9.5px;white-space:nowrap;">${counterBadge}</span>
             </div>
-            <div style="font-size:10px;color:#64748b;white-space:nowrap;">${t(r.archetype)} · ${s.lang === 'zh' ? '敌方战力' : 'FOE'} <strong style="color:#dc2626">${fmtCompact(r.power)}</strong></div>
+            <div style="font-size:10px;color:#64748b;white-space:nowrap;">${t(r.archetype)} · ${ui('war.foe_power')} <strong style="color:#dc2626">${fmtCompact(r.power)}</strong></div>
             <div class="pwr-vs-bar"><div class="pwr-vs-fill" style="width:${barPct}%"></div></div>
-            <div style="font-size:9.5px;color:#b4690e;font-weight:700;margin-top:2px;white-space:nowrap;">+${r.rewardGold}G · +${r.rewardPacks}包 · +${r.rewardTributePerSec}G/s</div>
+            <div style="font-size:9.5px;color:#b4690e;font-weight:700;margin-top:2px;white-space:nowrap;">${ui('war.reward_line', { gold: r.rewardGold, packs: r.rewardPacks, tribute: r.rewardTributePerSec })}</div>
           </div>
           <button class="mini-btn ${r.conquered ? 'green' : 'red'}" data-attack="${r.id}" ${r.conquered || s.warOrders <= 0 ? 'disabled' : ''}>
-            ${r.conquered ? (s.lang === 'zh' ? '已征服' : 'DONE') : s.lang === 'zh' ? '出征' : 'FIGHT'}
+            ${r.conquered ? ui('war.conquered') : ui('war.fight')}
           </button>
         </div>`;
     })
@@ -1647,15 +1811,15 @@ function renderWarTab(body: HTMLElement): void {
 
     <div class="panel-box" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;">
       <div>
-        <div style="font-size:9.5px;color:#64748b;font-weight:700;">${s.lang === 'zh' ? '当前军力 · 主将与自动释放英灵技' : 'POWER · STRATEGOS & AUTO SS SKILL'}</div>
-        <div style="font-size:16px;font-weight:900;color:#c93333;white-space:nowrap;">${fmtCompact(myPower)} <span style="font-size:11px;color:#18202f;font-weight:700;">· ${strategos ? `${t(strategos.name)} ${strategos.currentAge}y` : s.lang === 'zh' ? '边防队长' : 'Militia'}</span></div>
+        <div style="font-size:9.5px;color:#64748b;font-weight:700;">${ui('war.power_head')}</div>
+        <div style="font-size:16px;font-weight:900;color:#c93333;white-space:nowrap;">${fmtCompact(myPower)} <span style="font-size:11px;color:#18202f;font-weight:700;">· ${strategos ? `${t(strategos.name)} ${strategos.currentAge}y` : ui('war.militia')}</span></div>
         <div style="font-size:9.5px;color:#7c3aed;font-weight:700;margin-top:1px;">
-          ${activeSpirit?.activeSkill ? `✦ ${t(activeSpirit.activeSkill.name)} · 自动释放` : s.lang === 'zh' ? '暂无 SS 主动英灵技' : 'Passive SS War Blessing'}
+          ${activeSpirit?.activeSkill ? `✦ ${t(activeSpirit.activeSkill.name)} · ${ui('war.auto_cast_tag')}` : ui('war.passive_blessing')}
         </div>
       </div>
       <div style="text-align:right;white-space:nowrap;">
-        <div style="font-size:11px;font-weight:900;color:#9a5d0a;">${s.lang === 'zh' ? `军令 ${s.warOrders}/${s.maxWarOrders}` : `Orders ${s.warOrders}/${s.maxWarOrders}`}</div>
-        <div style="font-size:9.5px;color:#64748b;">${s.warOrders < s.maxWarOrders ? `+1 in ${s.warOrderRegenSec}s` : s.lang === 'zh' ? '已满' : 'Full'}</div>
+        <div style="font-size:11px;font-weight:900;color:#9a5d0a;">${ui('war.orders', { cur: s.warOrders, max: s.maxWarOrders })}</div>
+        <div style="font-size:9.5px;color:#64748b;">${s.warOrders < s.maxWarOrders ? ui('war.orders_regen', { sec: s.warOrderRegenSec }) : ui('war.orders_full')}</div>
       </div>
     </div>
 
@@ -1664,14 +1828,14 @@ function renderWarTab(body: HTMLElement): void {
     </div>
 
     <div class="section-title">
-      <span>${s.lang === 'zh' ? '点击上方战区据点或下方敌邦直接出征' : 'TAP MAP STRONGHOLD OR CARD TO ATTACK'}</span>
-      <button class="mini-btn" id="btn-scout-free" ${s.scoutRefreshesFree <= 0 ? 'disabled' : ''}>${s.lang === 'zh' ? `侦察 (${s.scoutRefreshesFree})` : `Scout (${s.scoutRefreshesFree})`}</button>
+      <span>${ui('war.map_hint')}</span>
+      <button class="mini-btn" id="btn-scout-free" ${s.scoutRefreshesFree <= 0 ? 'disabled' : ''}>${ui('war.scout', { left: s.scoutRefreshesFree })}</button>
     </div>
     ${rivalsHtml}
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-      <button class="btn-ad" id="btn-ad-orders" ${s.adWarOrdersLeft <= 0 ? 'disabled' : ''}><span>${s.lang === 'zh' ? '+3 军令' : '+3 Orders'}</span><span class="ad-pill">▶ AD</span></button>
-      <button class="btn-ad" id="btn-ad-scout" ${s.adScoutRefreshLeft <= 0 ? 'disabled' : ''}><span>${s.lang === 'zh' ? '刷新敌邦' : 'Refresh'}</span><span class="ad-pill">▶ AD</span></button>
+      <button class="btn-ad" id="btn-ad-orders" ${s.adWarOrdersLeft <= 0 ? 'disabled' : ''}><span>${ui('war.ad_orders')}</span><span class="ad-pill">▶ AD</span></button>
+      <button class="btn-ad" id="btn-ad-scout" ${s.adScoutRefreshLeft <= 0 ? 'disabled' : ''}><span>${ui('war.ad_refresh')}</span><span class="ad-pill">▶ AD</span></button>
     </div>
   `;
 
@@ -1714,27 +1878,219 @@ function renderModal(): void {
   const s = engine.state;
 
   if (mockAdState) {
-    root.innerHTML = `<div class="modal-mask"><div class="modal-card" style="text-align:center;"><div style="font-size:10px;color:#2563eb;font-weight:800;">TIKTOK MINIS REWARDED AD</div><div style="font-size:15px;font-weight:900;margin:8px 0;">${s.lang === 'zh' ? `激励视频播放中 · ${mockAdState.secs}s` : `Playing Ad · ${mockAdState.secs}s`}</div></div></div>`;
+    root.innerHTML = `<div class="modal-mask"><div class="modal-card" style="text-align:center;"><div style="font-size:10px;color:#2563eb;font-weight:800;">${ui('tt.ad_title')}</div><div style="font-size:15px;font-weight:900;margin:8px 0;">${ui('tt.ad_playing', { secs: mockAdState.secs })}</div></div></div>`;
     return;
+  }
+
+  // TikTok Minis Retention Modals: Desktop Shortcut / Sidebar Revisit / Day-2 Return (with 2x Ad)
+  if (ttModalKind) {
+    const ageMul = AGES[s.ageIndex].popMultiplier;
+    if (ttModalKind === 'desktop') {
+      const packs = 2;
+      const gold = Math.round(250 * ageMul);
+      root.innerHTML = `
+        <div class="modal-mask">
+          <div class="modal-card" style="text-align:center;border-color:#f59e0b;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="tt-modal-badge">✦ TIKTOK MINIS</span>
+              <button class="sheet-close" id="btn-close-tt">✕</button>
+            </div>
+            <div style="font-size:16px;font-weight:900;margin-top:4px;">${ui('tt.desktop_title')}</div>
+            <div style="font-size:11px;color:#475569;line-height:1.45;">${ui('tt.desktop_desc', { packs, gold })}</div>
+            <div class="tt-reward-box">
+              <div class="tt-reward-item"><strong>+${packs}</strong><span>${ui('nav.packs')}</span></div>
+              <div class="tt-reward-item"><strong>+${fmtCompact(gold)}</strong><span>${ui('offline.gold')}</span></div>
+            </div>
+            ${ttModalNotice ? `<div style="font-size:10.5px;font-weight:800;color:#b45309;">${ttModalNotice}</div>` : ''}
+            <button class="btn-primary" id="btn-tt-desktop-action" ${userSettings.desktopClaimed ? 'disabled' : ''}>
+              ${userSettings.desktopClaimed ? ui('tt.desktop_done') : ui('tt.desktop_cta')}
+            </button>
+          </div>
+        </div>`;
+      document.getElementById('btn-close-tt')!.onclick = () => {
+        ttModalKind = null;
+        renderApp();
+      };
+      document.getElementById('btn-tt-desktop-action')!.onclick = () => {
+        if (userSettings.desktopClaimed) return;
+        sfx.playClick();
+        void requestAddToDesktop().then((res) => {
+          if (res.ok) {
+            userSettings.desktopClaimed = true;
+            persistSettings();
+            engine.claimDesktopReward();
+            reportDesktopMissionGranted();
+            sfx.playQuestClaim();
+            ttModalKind = null;
+            spawnPixelBurst(198, 320, '#fbbf24', ui('tt.desktop_claimed_toast'), 26);
+            renderApp();
+          } else {
+            ttModalNotice = res.cancelled ? ui('tt.desktop_cancel') : ui('tt.desktop_unsupported');
+            renderModal();
+          }
+        });
+      };
+      return;
+    }
+
+    if (ttModalKind === 'sidebar') {
+      const packs = 2;
+      const gold = Math.round(200 * ageMul);
+      const claimedToday = isSidebarClaimedToday();
+      const canClaimNow = !claimedToday && hasReturnedFromSidebar();
+      root.innerHTML = `
+        <div class="modal-mask">
+          <div class="modal-card" style="text-align:center;border-color:#f59e0b;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="tt-modal-badge">✦ TIKTOK SIDEBAR</span>
+              <button class="sheet-close" id="btn-close-tt">✕</button>
+            </div>
+            <div style="font-size:16px;font-weight:900;margin-top:4px;">${ui('tt.sidebar_title')}</div>
+            <div style="font-size:11px;color:#475569;line-height:1.45;">${ui('tt.sidebar_desc', { packs, gold })}</div>
+            <div class="tt-reward-box">
+              <div class="tt-reward-item"><strong>+${packs}</strong><span>${ui('nav.packs')}</span></div>
+              <div class="tt-reward-item"><strong>+${fmtCompact(gold)}</strong><span>${ui('offline.gold')}</span></div>
+            </div>
+            ${ttModalNotice ? `<div style="font-size:10.5px;font-weight:800;color:#b45309;">${ttModalNotice}</div>` : ''}
+            ${
+              claimedToday
+                ? `<button class="btn-primary" disabled>${ui('tt.sidebar_done')}</button>`
+                : canClaimNow
+                ? `<button class="btn-primary btn-green" id="btn-tt-sidebar-claim">${ui('tt.sidebar_claim')}</button>`
+                : `<button class="btn-primary" id="btn-tt-sidebar-go">${ui('tt.sidebar_go')}</button>`
+            }
+          </div>
+        </div>`;
+      document.getElementById('btn-close-tt')!.onclick = () => {
+        ttModalKind = null;
+        renderApp();
+      };
+      const goBtn = document.getElementById('btn-tt-sidebar-go');
+      if (goBtn) {
+        goBtn.onclick = () => {
+          sfx.playClick();
+          void navigateToSidebarEntrance().then((res) => {
+            if (res.ok) {
+              ttModalNotice = hasReturnedFromSidebar() ? '' : ui('tt.sidebar_hint');
+              renderApp();
+            } else {
+              ttModalNotice = ui('tt.sidebar_hint');
+              renderModal();
+            }
+          });
+        };
+      }
+      const claimBtn = document.getElementById('btn-tt-sidebar-claim');
+      if (claimBtn) {
+        claimBtn.onclick = () => {
+          userSettings.sidebarClaimedDate = getLocalDateKey();
+          persistSettings();
+          engine.claimSidebarReward();
+          reportSidebarMissionGranted();
+          sfx.playQuestClaim();
+          ttModalKind = null;
+          spawnPixelBurst(198, 320, '#4ade80', ui('tt.sidebar_claimed_toast'), 26);
+          renderApp();
+        };
+      }
+      return;
+    }
+
+    if (ttModalKind === 'day2') {
+      const packs = 3;
+      const gold = Math.round(350 * ageMul);
+      const unlocked = isDay2Unlocked();
+      root.innerHTML = `
+        <div class="modal-mask">
+          <div class="modal-card" style="text-align:center;border-color:#f59e0b;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="tt-modal-badge">✦ DAY-2 MILESTONE</span>
+              <button class="sheet-close" id="btn-close-tt">✕</button>
+            </div>
+            <div style="font-size:16px;font-weight:900;margin-top:4px;">${ui('tt.day2_title')}</div>
+            <div style="font-size:11px;color:#475569;line-height:1.45;">
+              ${unlocked ? ui('tt.day2_desc_ready', { packs, gold }) : ui('tt.day2_desc_locked', { packs, gold })}
+            </div>
+            <div class="tt-reward-box">
+              <div class="tt-reward-item"><strong>+${packs} / +${packs * 2}</strong><span>${ui('nav.packs')}</span></div>
+              <div class="tt-reward-item"><strong>+${fmtCompact(gold)} / +${fmtCompact(gold * 2)}</strong><span>${ui('offline.gold')}</span></div>
+            </div>
+            ${ttModalNotice ? `<div style="font-size:10.5px;font-weight:800;color:#b45309;">${ttModalNotice}</div>` : ''}
+            ${
+              userSettings.day2Claimed
+                ? `<button class="btn-primary" disabled>${ui('tt.day2_done')}</button>`
+                : unlocked
+                ? `<div style="display:flex;flex-direction:column;gap:6px;">
+                     <button class="btn-ad" id="btn-tt-day2-2x">
+                       <span>${ui('tt.day2_claim_2x', { packs: packs * 2 })}</span>
+                       <span class="ad-pill">2× AD</span>
+                     </button>
+                     <button class="btn-primary btn-green" id="btn-tt-day2-1x">
+                       ${ui('tt.day2_claim', { packs, gold: fmtCompact(gold) })}
+                     </button>
+                   </div>`
+                : `<button class="btn-primary" disabled>${ui('tt.day2_tomorrow')}</button>`
+            }
+          </div>
+        </div>`;
+      document.getElementById('btn-close-tt')!.onclick = () => {
+        ttModalKind = null;
+        renderApp();
+      };
+      const btn1x = document.getElementById('btn-tt-day2-1x');
+      if (btn1x) {
+        btn1x.onclick = () => {
+          userSettings.day2Claimed = true;
+          persistSettings();
+          engine.claimDay2Reward(false);
+          sfx.playQuestClaim();
+          ttModalKind = null;
+          spawnPixelBurst(198, 320, '#fbbf24', ui('tt.day2_claimed_toast'), 28);
+          renderApp();
+        };
+      }
+      const btn2x = document.getElementById('btn-tt-day2-2x');
+      if (btn2x) {
+        btn2x.onclick = () => {
+          triggerAd(
+            'day2_double',
+            () => {
+              userSettings.day2Claimed = true;
+              persistSettings();
+              engine.claimDay2Reward(true);
+              sfx.playEraUp();
+              ttModalKind = null;
+              spawnPixelBurst(198, 320, '#fde047', ui('tt.day2_claimed_toast'), 34);
+              renderApp();
+            },
+            () => {
+              ttModalNotice = ui('tt.ad_unavailable');
+              renderModal();
+            }
+          );
+        };
+      }
+      return;
+    }
   }
 
   // Offline Idle Earnings Welcome Back Modal
   if (offlineReward) {
     const rw = offlineReward;
     const mins = Math.max(1, Math.round(rw.elapsedSec / 60));
-    const durTxt = mins >= 60 ? `${Math.floor(mins / 60)}小时${mins % 60}分` : `${mins}分钟`;
+    const durTxt = mins >= 60 ? ui('offline.dur_hm', { h: Math.floor(mins / 60), m: mins % 60 }) : ui('offline.dur_m', { m: mins });
     root.innerHTML = `
       <div class="modal-mask">
         <div class="modal-card" style="text-align:center;border-color:#f59e0b;">
-          <div style="font-size:10px;font-weight:900;color:#b45309;">✦ 欢迎回到文明大陆</div>
-          <div style="font-size:18px;font-weight:900;">离线挂机收益已到账</div>
-          <div style="font-size:11px;color:#64748b;">离线时长 ${durTxt}，城邦持续发展</div>
+          <div style="font-size:10px;font-weight:900;color:#b45309;">${ui('offline.kicker')}</div>
+          <div style="font-size:18px;font-weight:900;">${ui('offline.title')}</div>
+          <div style="font-size:11px;color:#64748b;">${ui('offline.desc', { duration: durTxt })}</div>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0;">
-            <div class="panel-box" style="padding:8px 4px;"><div style="font-size:9px;color:#64748b;">金币</div><div style="font-size:14px;font-weight:900;color:#d97706;">+${fmtCompact(rw.gold)}</div></div>
-            <div class="panel-box" style="padding:8px 4px;"><div style="font-size:9px;color:#64748b;">科技</div><div style="font-size:14px;font-weight:900;color:#2563eb;">+${fmtCompact(rw.science)}</div></div>
-            <div class="panel-box" style="padding:8px 4px;"><div style="font-size:9px;color:#64748b;">人口</div><div style="font-size:14px;font-weight:900;color:#15803d;">+${fmtCompact(rw.pop)}</div></div>
+            <div class="panel-box" style="padding:8px 4px;"><div style="font-size:9px;color:#64748b;">${ui('offline.gold')}</div><div style="font-size:14px;font-weight:900;color:#d97706;">+${fmtCompact(rw.gold)}</div></div>
+            <div class="panel-box" style="padding:8px 4px;"><div style="font-size:9px;color:#64748b;">${ui('offline.science')}</div><div style="font-size:14px;font-weight:900;color:#2563eb;">+${fmtCompact(rw.science)}</div></div>
+            <div class="panel-box" style="padding:8px 4px;"><div style="font-size:9px;color:#64748b;">${ui('offline.pop')}</div><div style="font-size:14px;font-weight:900;color:#15803d;">+${fmtCompact(rw.pop)}</div></div>
           </div>
-          <button class="btn-primary" id="btn-claim-offline">收下收益</button>
+          <button class="btn-primary" id="btn-claim-offline">${ui('offline.claim')}</button>
         </div>
       </div>`;
     document.getElementById('btn-claim-offline')!.onclick = () => {
@@ -1750,7 +2106,7 @@ function renderModal(): void {
     return;
   }
 
-  // Unified Settings Modal (Audio / Speed / Map Zoom / Seasons / Language / Tutorial / Cross-Platform Save!)
+  // Unified Settings Modal (Audio / Speed / Map Zoom / Seasons / 3-Way Language EN-中文-ES / Capsule Guide / Save!)
   if (settingsModalOpen) {
     const platName = getPlatformDisplayName(s.lang);
     const savedTime = new Date(lastAutoSaveAt);
@@ -1760,82 +2116,94 @@ function renderModal(): void {
       <div class="modal-mask">
         <div class="modal-card pinned-head">
           <div class="modal-head-fixed">
-            <span style="font-size:14px;font-weight:900;">⚙ ${s.lang === 'zh' ? '游戏设置与存档' : 'SETTINGS & SAVE'}</span>
+            <span style="font-size:14px;font-weight:900;">⚙ ${ui('settings.title')}</span>
             <button class="sheet-close" id="btn-close-set">✕</button>
           </div>
           <div class="modal-scroll-body">
             <div class="settings-group">
-              <div class="settings-group-title">体验偏好</div>
+              <div class="settings-group-title">${ui('settings.group_pref')}</div>
               <div class="set-row">
-                <div><div class="set-label">游戏音效</div><div class="set-sub">抽卡、城建、战争与交互音效</div></div>
+                <div><div class="set-label">${ui('settings.sfx')}</div><div class="set-sub">${ui('settings.sfx_sub')}</div></div>
                 <div class="set-seg">
-                  <button class="${!userSettings.muted ? 'active' : ''}" id="set-sfx-on">开启</button>
-                  <button class="${userSettings.muted ? 'active' : ''}" id="set-sfx-off">静音</button>
+                  <button class="${!userSettings.muted ? 'active' : ''}" id="set-sfx-on">${ui('settings.on')}</button>
+                  <button class="${userSettings.muted ? 'active' : ''}" id="set-sfx-off">${ui('settings.off')}</button>
                 </div>
               </div>
               <div class="set-row">
-                <div><div class="set-label">时间流速</div><div class="set-sub">控制年份与人物成长速度</div></div>
+                <div><div class="set-label">${ui('settings.speed')}</div><div class="set-sub">${ui('settings.speed_sub')}</div></div>
                 <div class="set-seg">
                   <button class="${engine.state.timeScale === 1 ? 'active' : ''}" id="set-spd-1">1×</button>
                   <button class="${engine.state.timeScale === 2 ? 'active' : ''}" id="set-spd-2">2×</button>
                 </div>
               </div>
               <div class="set-row">
-                <div><div class="set-label">大陆视野</div><div class="set-sub">近景细看模型或全景纵览八城</div></div>
+                <div><div class="set-label">${ui('settings.zoom')}</div><div class="set-sub">${ui('settings.zoom_sub')}</div></div>
                 <div class="set-seg">
-                  <button class="${mapZoom >= 0.9 ? 'active' : ''}" id="set-zoom-near">近景</button>
-                  <button class="${mapZoom < 0.9 ? 'active' : ''}" id="set-zoom-far">全景</button>
+                  <button class="${mapZoom >= 0.9 ? 'active' : ''}" id="set-zoom-near">${ui('settings.zoom_near')}</button>
+                  <button class="${mapZoom < 0.9 ? 'active' : ''}" id="set-zoom-far">${ui('settings.zoom_far')}</button>
                 </div>
               </div>
               <div class="set-row" style="flex-direction:column;align-items:stretch;gap:5px;">
-                <div class="set-label">四季轮转</div>
+                <div class="set-label">${ui('settings.seasons')}</div>
                 <div class="set-seg" style="display:grid;grid-template-columns:repeat(5,1fr);">
-                  <button class="${sm === 'auto' ? 'active' : ''}" data-sm="auto">自动</button>
-                  <button class="${sm === 'spring' ? 'active' : ''}" data-sm="spring">🌸春</button>
-                  <button class="${sm === 'summer' ? 'active' : ''}" data-sm="summer">☀️夏</button>
-                  <button class="${sm === 'autumn' ? 'active' : ''}" data-sm="autumn">🍁秋</button>
-                  <button class="${sm === 'winter' ? 'active' : ''}" data-sm="winter">❄️冬</button>
+                  <button class="${sm === 'auto' ? 'active' : ''}" data-sm="auto">${ui('settings.season_auto')}</button>
+                  <button class="${sm === 'spring' ? 'active' : ''}" data-sm="spring">🌸${ui('season.spring')}</button>
+                  <button class="${sm === 'summer' ? 'active' : ''}" data-sm="summer">☀️${ui('season.summer')}</button>
+                  <button class="${sm === 'autumn' ? 'active' : ''}" data-sm="autumn">🍁${ui('season.autumn')}</button>
+                  <button class="${sm === 'winter' ? 'active' : ''}" data-sm="winter">❄️${ui('season.winter')}</button>
                 </div>
               </div>
               <div class="set-row">
-                <div><div class="set-label">界面语言</div></div>
+                <div><div class="set-label">${ui('settings.language')}</div></div>
                 <div class="set-seg">
-                  <button class="${s.lang === 'zh' ? 'active' : ''}" id="set-lang-zh">中文</button>
                   <button class="${s.lang === 'en' ? 'active' : ''}" id="set-lang-en">EN</button>
+                  <button class="${s.lang === 'zh' ? 'active' : ''}" id="set-lang-zh">中文</button>
+                  <button class="${s.lang === 'es' ? 'active' : ''}" id="set-lang-es">ES</button>
                 </div>
-              </div>
-            </div>
-
-            <div class="settings-group">
-              <div class="settings-group-title">数据存档 · ${platName}</div>
-              <div class="set-row">
-                <div>
-                  <div class="set-label">自动持久化存档</div>
-                  <div class="set-sub">${saveFeedbackMsg || `最近自动保存 ${savedStr}`}</div>
-                </div>
-                <button class="mini-btn green" id="set-save-now" ${screenMode !== 'game' ? 'disabled' : ''}>立即保存</button>
               </div>
               ${
-                screenMode === 'game'
-                  ? `<div style="display:flex;flex-direction:column;gap:5px;padding-top:4px;border-top:1px solid #f2ece0;">
-                       <div style="display:flex;gap:6px;">
-                         <button class="mini-btn" style="flex:1;" id="set-export-code">导出备份码</button>
-                         <button class="mini-btn gold" style="flex:1;" id="set-import-code">导入恢复</button>
+                !isTikTokMinisRuntime()
+                  ? `<div class="set-row">
+                       <div><div class="set-label">${ui('tt.capsule_guide_label')}</div><div class="set-sub">${ui('tt.capsule_guide_sub')}</div></div>
+                       <div class="set-seg">
+                         <button class="${userSettings.showCapsuleGuide ? 'active' : ''}" id="set-cap-on">${ui('settings.on')}</button>
+                         <button class="${!userSettings.showCapsuleGuide ? 'active' : ''}" id="set-cap-off">${ui('settings.off')}</button>
                        </div>
-                       <input class="save-code-input" id="save-code-box" placeholder="点击导出生成备份码，或粘贴 CP1:... 存档码恢复" />
                      </div>`
                   : ''
               }
             </div>
 
             <div class="settings-group">
-              <div class="settings-group-title">引导与进度</div>
+              <div class="settings-group-title">${ui('settings.group_save', { platform: platName })}</div>
+              <div class="set-row">
+                <div>
+                  <div class="set-label">${ui('settings.autosave')}</div>
+                  <div class="set-sub">${saveFeedbackMsg || ui('settings.last_saved', { time: savedStr })}</div>
+                </div>
+                <button class="mini-btn green" id="set-save-now" ${screenMode !== 'game' ? 'disabled' : ''}>${ui('settings.save_now')}</button>
+              </div>
+              ${
+                screenMode === 'game'
+                  ? `<div style="display:flex;flex-direction:column;gap:5px;padding-top:4px;border-top:1px solid #f2ece0;">
+                       <div style="display:flex;gap:6px;">
+                         <button class="mini-btn" style="flex:1;" id="set-export-code">${ui('settings.export_code')}</button>
+                         <button class="mini-btn gold" style="flex:1;" id="set-import-code">${ui('settings.import_code')}</button>
+                       </div>
+                       <input class="save-code-input" id="save-code-box" placeholder="${ui('settings.code_placeholder')}" />
+                     </div>`
+                  : ''
+              }
+            </div>
+
+            <div class="settings-group">
+              <div class="settings-group-title">${ui('settings.group_progress')}</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-                <button class="mini-btn gold" id="set-replay-tut" ${screenMode !== 'game' ? 'disabled' : ''}>重温新手引导</button>
-                <button class="mini-btn" id="set-go-title" ${screenMode !== 'game' ? 'disabled' : ''}>返回启动封面</button>
+                <button class="mini-btn gold" id="set-replay-tut" ${screenMode !== 'game' ? 'disabled' : ''}>${ui('settings.replay_tut')}</button>
+                <button class="mini-btn" id="set-go-title" ${screenMode !== 'game' ? 'disabled' : ''}>${ui('settings.go_title')}</button>
               </div>
               <button class="mini-btn red" style="width:100%;" id="set-reset-save">
-                ${confirmResetArmed ? '再次点击确认清空存档并重启' : '清空存档 · 开启新纪元'}
+                ${confirmResetArmed ? ui('settings.reset_confirm') : ui('settings.reset_save')}
               </button>
             </div>
           </div>
@@ -1903,18 +2271,38 @@ function renderModal(): void {
         renderModal();
       };
     });
-    document.getElementById('set-lang-zh')!.onclick = () => {
-      sfx.playClick();
-      userSettings.lang = 'zh';
-      persistSettings();
-      engine.setLang('zh');
-    };
     document.getElementById('set-lang-en')!.onclick = () => {
       sfx.playClick();
-      userSettings.lang = 'en';
-      persistSettings();
-      engine.setLang('en');
+      applyLanguage('en');
     };
+    document.getElementById('set-lang-zh')!.onclick = () => {
+      sfx.playClick();
+      applyLanguage('zh');
+    };
+    document.getElementById('set-lang-es')!.onclick = () => {
+      sfx.playClick();
+      applyLanguage('es');
+    };
+    const capOn = document.getElementById('set-cap-on');
+    const capOff = document.getElementById('set-cap-off');
+    if (capOn) {
+      capOn.onclick = () => {
+        sfx.playClick();
+        userSettings.showCapsuleGuide = true;
+        persistSettings();
+        applySafeAreaMetrics();
+        renderModal();
+      };
+    }
+    if (capOff) {
+      capOff.onclick = () => {
+        sfx.playClick();
+        userSettings.showCapsuleGuide = false;
+        persistSettings();
+        applySafeAreaMetrics();
+        renderModal();
+      };
+    }
     const saveNowBtn = document.getElementById('set-save-now');
     if (saveNowBtn) {
       saveNowBtn.onclick = () => {
@@ -1933,7 +2321,7 @@ function renderModal(): void {
         codeBox.value = code;
         codeBox.select();
         navigator.clipboard?.writeText(code).catch(() => {});
-        saveFeedbackMsg = '✓ 存档码已生成并复制';
+        saveFeedbackMsg = ui('settings.code_copied');
         renderModal();
         const freshBox = document.getElementById('save-code-box') as HTMLInputElement | null;
         if (freshBox) freshBox.value = code;
@@ -1945,13 +2333,15 @@ function renderModal(): void {
         if (imported) {
           sfx.playEraUp();
           engine.state = imported;
+          engine.state.lang = userSettings.lang;
+          setGlobalLang(userSettings.lang);
           engine.recomputeDerived();
           savedEnvelope = loadGameEnvelope(createInitialState());
-          saveFeedbackMsg = '✓ 存档导入恢复成功！';
+          saveFeedbackMsg = ui('settings.code_imported');
           settingsModalOpen = false;
           renderApp();
         } else {
-          saveFeedbackMsg = '✕ 存档码无效，请检查完整复制';
+          saveFeedbackMsg = ui('settings.code_invalid');
           renderModal();
         }
       };
@@ -1999,6 +2389,7 @@ function renderModal(): void {
       engine.state = createInitialState();
       engine.state.timeScale = userSettings.timeScale;
       engine.state.lang = userSettings.lang;
+      setGlobalLang(userSettings.lang);
       engine.recomputeDerived();
       activeTab = 'realm';
       packModalOpen = false;
@@ -2012,17 +2403,17 @@ function renderModal(): void {
 
   // Civ VI Government 3-Slot Policy Card Loadout Modal
   if (policyModalOpen) {
-    const slotMeta: { id: PolicySlotType; title: BiText; color: string }[] = [
-      { id: 'military', title: { en: 'Military Policy (Red)', zh: '军事政策槽 · 红卡' }, color: '#dc2626' },
-      { id: 'economic', title: { en: 'Economic Policy (Yellow)', zh: '经济政策槽 · 黄卡' }, color: '#ca8a04' },
-      { id: 'science', title: { en: 'Science & Spirit Policy (Blue)', zh: '科文政策槽 · 蓝卡' }, color: '#2563eb' },
+    const slotMeta: { id: PolicySlotType; titleKey: string; color: string }[] = [
+      { id: 'military', titleKey: 'policy.slot_military', color: '#dc2626' },
+      { id: 'economic', titleKey: 'policy.slot_economic', color: '#ca8a04' },
+      { id: 'science', titleKey: 'policy.slot_science', color: '#2563eb' },
     ];
     const sections = slotMeta
       .map((sl) => {
         const cards = POLICY_CARDS.filter((p) => p.slot === sl.id);
         return `
           <div style="display:flex;flex-direction:column;gap:5px;">
-            <div style="font-size:10.5px;font-weight:900;color:${sl.color};">${t(sl.title)}</div>
+            <div style="font-size:10.5px;font-weight:900;color:${sl.color};">${ui(sl.titleKey)}</div>
             ${cards
               .map((p) => {
                 const active = s.activePolicies[sl.id] === p.id;
@@ -2030,11 +2421,11 @@ function renderModal(): void {
                 return `
                   <div class="policy-card ${sl.id} ${active ? 'active' : ''} ${locked ? 'locked' : ''}" data-pol-slot="${sl.id}" data-pol-id="${p.id}">
                     <div style="min-width:0;">
-                      <div style="font-size:11.5px;font-weight:900;">${t(p.name)} ${active ? '<span style="color:#d97706;">✓ 生效中</span>' : ''}</div>
+                      <div style="font-size:11.5px;font-weight:900;">${t(p.name)} ${active ? `<span style="color:#d97706;">${ui('policy.active_tag')}</span>` : ''}</div>
                       <div style="font-size:10px;color:#475569;">${t(p.desc)}</div>
                     </div>
                     <span style="font-size:9px;font-weight:800;color:${locked ? '#94a3b8' : active ? '#b45309' : '#2563eb'};white-space:nowrap;">
-                      ${locked ? `第${p.unlockAge + 1}纪元解锁` : active ? '当前装配' : '点击换上'}
+                      ${locked ? ui('policy.unlock_age', { age: p.unlockAge + 1 }) : active ? ui('policy.equipped') : ui('policy.equip')}
                     </span>
                   </div>`;
               })
@@ -2047,7 +2438,7 @@ function renderModal(): void {
       <div class="modal-mask">
         <div class="modal-card pinned-head">
           <div class="modal-head-fixed">
-            <span style="font-size:14px;font-weight:900;">✦ ${s.lang === 'zh' ? '政体政策卡组 · 自由流派切换' : 'GOVERNMENT POLICY DECK'}</span>
+            <span style="font-size:14px;font-weight:900;">✦ ${ui('policy.modal_title')}</span>
             <button class="sheet-close" id="btn-close-pol">✕</button>
           </div>
           <div class="modal-scroll-body">
@@ -2073,11 +2464,11 @@ function renderModal(): void {
     root.innerHTML = `
       <div class="modal-mask">
         <div class="modal-card" style="text-align:center;border-color:#22c55e;">
-          <div style="font-size:10px;color:#15803d;font-weight:900;">✦ ${s.lang === 'zh' ? '科技突破 · 时代分 +4' : 'TECH DISCOVERY · +4 ERA SCORE'}</div>
+          <div style="font-size:10px;color:#15803d;font-weight:900;">✦ ${ui('tech.discovery_kicker')}</div>
           <div style="font-size:18px;font-weight:900;">${t(node.name)}</div>
           <div style="font-size:12px;color:#2563eb;font-weight:800;">${t(node.mapUnlockLabel)}</div>
           <div style="font-size:11px;color:#475569;">${t(node.desc)}</div>
-          <button class="btn-primary btn-green" id="btn-see-map">${s.lang === 'zh' ? '前往大陆地图观看特效' : 'VIEW ON CONTINENT MAP'}</button>
+          <button class="btn-primary btn-green" id="btn-see-map">${ui('tech.view_map')}</button>
         </div>
       </div>`;
     document.getElementById('btn-see-map')!.onclick = () => {
@@ -2109,7 +2500,7 @@ function renderModal(): void {
           <div class="modal-card pinned-head">
             <div class="modal-head-fixed">
               <span class="rarity-tag ${card.rarity}">
-                ${card.isAscendedSpirit ? `SS · ${s.lang === 'zh' ? '永久英灵' : 'ETERNAL SPIRIT'} Lv.${card.level}` : `${card.rarity} · Lv.${card.level} · ${card.currentAge}/${card.lifespan}y (${pctOfPeak}%)`}
+                ${card.isAscendedSpirit ? `SS · ${ui('card.eternal_spirit')} Lv.${card.level}` : `${card.rarity} · Lv.${card.level} · ${card.currentAge}/${card.lifespan}y (${pctOfPeak}%)`}
               </span>
               <button class="sheet-close" id="btn-close-detail">✕</button>
             </div>
@@ -2127,29 +2518,29 @@ function renderModal(): void {
                   <div style="font-size:10.5px;color:#9a5d0a;font-weight:800;margin-top:2px;">${t(card.trait.name)}</div>
                   <div style="font-size:9.5px;color:#475569;line-height:1.35;">${t(card.trait.desc)}</div>
                   <div class="bio-meta-grid" style="margin-top:3px;">
-                    <div class="bio-chip"><span>${s.lang === 'zh' ? '生卒年代' : 'ERA'}</span><strong>${t(card.eraLabel)}</strong></div>
-                    <div class="bio-chip"><span>${s.lang === 'zh' ? '真实寿数' : 'LIFESPAN'}</span><strong>${s.lang === 'zh' ? `享年 ${card.lifespan} 岁` : `${card.lifespan}y`}</strong></div>
-                    <div class="bio-chip"><span>${s.lang === 'zh' ? '文明圈' : 'ORIGIN'}</span><strong>${t(REGION_NAMES[card.region].label)}</strong></div>
-                    <div class="bio-chip"><span>${s.lang === 'zh' ? '成名巅峰' : 'PEAK'}</span><strong>${card.peakStart}–${card.peakEnd}${s.lang === 'zh' ? '岁' : 'y'}</strong></div>
+                    <div class="bio-chip"><span>${ui('card.era')}</span><strong>${t(card.eraLabel)}</strong></div>
+                    <div class="bio-chip"><span>${ui('card.lifespan')}</span><strong>${ui('card.lifespan_val', { years: card.lifespan })}</strong></div>
+                    <div class="bio-chip"><span>${ui('card.origin')}</span><strong>${t(REGION_NAMES[card.region].label)}</strong></div>
+                    <div class="bio-chip"><span>${ui('card.peak')}</span><strong>${ui('card.peak_range', { start: card.peakStart, end: card.peakEnd })}</strong></div>
                   </div>
                 </div>
               </div>
               ${
                 card.milestone
                   ? `<div class="milestone-box">
-                       <div style="font-size:9.5px;font-weight:900;color:#b45309;margin-bottom:2px;">✦ ${s.lang === 'zh' ? '人生高光时刻' : 'HISTORICAL MILESTONE'}</div>
+                       <div style="font-size:9.5px;font-weight:900;color:#b45309;margin-bottom:2px;">✦ ${ui('card.milestone')}</div>
                        ${t(card.milestone)}
                      </div>`
                   : ''
               }
               <div class="panel-box" style="font-size:11px;color:#334155;line-height:1.48;">
-                <div style="font-size:9.5px;font-weight:900;color:#64748b;margin-bottom:3px;">${s.lang === 'zh' ? '生平列传' : 'BIOGRAPHY'}</div>
+                <div style="font-size:9.5px;font-weight:900;color:#64748b;margin-bottom:3px;">${ui('card.biography')}</div>
                 ${t(card.bio)}
-                ${card.activeSkill ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5ded0;color:#b45309;font-weight:800;">✦ ${t(card.activeSkill.name)}：${t(card.activeSkill.desc)}</div>` : ''}
+                ${card.activeSkill ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5ded0;color:#b45309;font-weight:800;">✦ ${t(card.activeSkill.name)}: ${t(card.activeSkill.desc)}</div>` : ''}
               </div>
               <div class="chart-box">
                 <div style="font-size:9.5px;font-weight:800;color:#64748b;margin-bottom:2px;">
-                  ${s.lang === 'zh' ? '六维雷达 · 实线为主属性巅峰，灰虚线为当前岁数战力' : '6-STAT RADAR · Bright = Peak · Gray = Current'}
+                  ${ui('card.radar_legend')}
                 </div>
                 ${renderRadarSvg(card)}
               </div>
@@ -2165,17 +2556,17 @@ function renderModal(): void {
                       return `
                         <div class="panel-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f0fdf4;border-color:#86efac;">
                           <div style="flex:1;">
-                            <div style="font-size:11px;font-weight:900;color:#15803d;">${s.lang === 'zh' ? `金币历练升级 · Lv.${card.level} → Lv.${card.level + 1}` : `Gold Training · Lv.${card.level} → ${card.level + 1}`}</div>
-                            <div style="font-size:9.5px;color:#475569;">${s.lang === 'zh' ? '立即提升全部六维上限 +2，战力与产出立涨' : 'Instantly adds +2 to all 6 peak stats!'}</div>
+                            <div style="font-size:11px;font-weight:900;color:#15803d;">${ui('card.train_title', { cur: card.level, next: card.level + 1 })}</div>
+                            <div style="font-size:9.5px;color:#475569;">${ui('card.train_sub')}</div>
                           </div>
-                          <button class="mini-btn green" id="btn-detail-train" ${canTrain ? '' : 'disabled'}>${s.lang === 'zh' ? `历练 ${fmtCompact(trainCost)}G` : `${fmtCompact(trainCost)}G`}</button>
+                          <button class="mini-btn green" id="btn-detail-train" ${canTrain ? '' : 'disabled'}>${ui('card.train_btn', { cost: fmtCompact(trainCost) })}</button>
                         </div>
                         <div class="panel-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                           <div style="flex:1;">
-                            <div style="font-size:10.5px;font-weight:800;">${s.lang === 'zh' ? `碎片升星 · 强化碎片 ${card.shards}/${need}` : `Star Up · Shards ${card.shards}/${need}`}</div>
+                            <div style="font-size:10.5px;font-weight:800;">${ui('card.star_title', { cur: card.shards, need })}</div>
                             <div class="micro-bar"><div class="micro-fill gold" style="width:${Math.min(100, (card.shards / need) * 100)}%"></div></div>
                           </div>
-                          <button class="mini-btn gold" id="btn-detail-up" ${canUp ? '' : 'disabled'}>${s.lang === 'zh' ? '升星' : 'STAR UP'}</button>
+                          <button class="mini-btn gold" id="btn-detail-up" ${canUp ? '' : 'disabled'}>${ui('card.star_btn')}</button>
                         </div>`;
                     })()
                   : ''
@@ -2183,7 +2574,7 @@ function renderModal(): void {
               ${
                 !card.isAscendedSpirit && card.kind !== 'citizen' && !card.isDuplicateShard
                   ? `<button class="btn-ad" id="btn-extend-life" ${s.adExtendReignLeft <= 0 ? 'disabled' : ''}>
-                      <span>${s.lang === 'zh' ? `延年续命：寿命 +15 载，巅峰期 +10 载` : `Extend Lifespan +15y & Peak +10y`}</span>
+                      <span>${ui('card.extend_life')}</span>
                       <span class="ad-pill">▶ AD</span>
                     </button>`
                   : ''
@@ -2203,7 +2594,7 @@ function renderModal(): void {
           const before = engine.getArmyPower();
           if (engine.trainCard(card.uid)) {
             sfx.playTrainUp();
-            spawnPixelBurst(198, 280, '#4ade80', `Lv.${card.level} 全属性+2`, 20);
+            spawnPixelBurst(198, 280, '#4ade80', ui('fx.train_lv_pop', { level: card.level }), 20);
             const diff = engine.getArmyPower() - before;
             if (diff > 0) showPowerSurge(diff);
           }
@@ -2223,6 +2614,7 @@ function renderModal(): void {
 
   if (crisisModalOpen && s.activeCrisis) {
     const c = s.activeCrisis;
+    const isGood = c.type === 'opportunity' || c.type === 'discovery' || c.type === 'festival';
     const optHtml = c.choices
       .map((ch, idx) => {
         const seatMeta = COUNCIL_SEATS.find((x) => x.id === ch.seat)!;
@@ -2236,25 +2628,32 @@ function renderModal(): void {
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="font-size:12px;">${idx + 1}. ${t(ch.label)}</strong>
               <span style="font-size:10.5px;font-weight:900;color:${isStrong ? '#15803d' : '#dc2626'};">
-                ${s.lang === 'zh' ? `成功率 ${chance}%` : `${chance}% Chance`}
+                ${ui('crisis.chance', { chance })}
               </span>
             </div>
             <div style="font-size:10px;color:#475569;">
-              ${s.lang === 'zh'
-                ? `检定岗位：【${seatMeta.name.zh}】的【${STAT_META[seatMeta.stat].label.zh}】 · 当前：${seated ? `${seated.name.zh} ${curScore}` : `空缺 ${curScore}`} / 需达 ${req}`
-                : `Check: ${seatMeta.name.en} [${STAT_META[seatMeta.stat].label.en}] · Now ${curScore} / Need ${req}`}
+              ${ui('crisis.check_line', {
+                seat: t(seatMeta.name),
+                stat: t(STAT_META[seatMeta.stat].label),
+                holder: seated ? t(seated.name) : ui('crisis.vacant'),
+                score: curScore,
+                req,
+              })}
             </div>
             <div class="micro-bar"><div class="micro-fill ${isStrong ? '' : 'warn'}" style="width:${Math.min(100, (curScore / req) * 100)}%"></div></div>
             <div style="font-size:9.5px;color:#64748b;">
-              ${s.lang === 'zh'
-                ? `成功：+${Math.round(ch.rewardGold * AGES[s.ageIndex].popMultiplier)}G +${ch.rewardPacks}包 ｜ 失败：损失 ${Math.round(ch.failPopLossPct * 100)}% 人口与 ${Math.round(ch.failGoldLossPct * 100)}% 金币`
-                : `Win: +${Math.round(ch.rewardGold * AGES[s.ageIndex].popMultiplier)}G +${ch.rewardPacks}P | Fail: -${Math.round(ch.failPopLossPct * 100)}% Pop`}
+              ${ui('crisis.outcome_line', {
+                gold: Math.round(ch.rewardGold * AGES[s.ageIndex].popMultiplier),
+                packs: ch.rewardPacks,
+                pop: Math.round(ch.failPopLossPct * 100),
+                goldLoss: Math.round(ch.failGoldLossPct * 100),
+              })}
             </div>
             <div style="display:flex;gap:6px;margin-top:2px;">
               <button class="mini-btn ${isStrong ? 'green' : 'red'}" style="flex:1;" data-crisis-do="${idx}">
-                ${isStrong ? (s.lang === 'zh' ? '立即执行' : 'EXECUTE') : s.lang === 'zh' ? '强行执行 · 高风险' : 'RISK IT'}
+                ${isStrong ? ui('crisis.execute') : ui('crisis.risk_it')}
               </button>
-              ${!isStrong ? `<button class="mini-btn gold" data-swap-seat="${ch.seat}">${s.lang === 'zh' ? '先换官员' : 'Swap Official'}</button>` : ''}
+              ${!isStrong ? `<button class="mini-btn gold" data-swap-seat="${ch.seat}">${ui('crisis.swap_official')}</button>` : ''}
             </div>
           </div>
         `;
@@ -2263,9 +2662,9 @@ function renderModal(): void {
 
     root.innerHTML = `
       <div class="modal-mask">
-        <div class="modal-card pinned-head" style="border-color:#fca5a5;">
+        <div class="modal-card pinned-head" style="border-color:${isGood ? '#f59e0b' : '#fca5a5'};">
           <div class="modal-head-fixed">
-            <span style="font-size:11px;font-weight:900;color:#dc2626;">! ${s.lang === 'zh' ? '重大危机 · 请核对负责官职属性' : 'MAJOR CRISIS · CHECK SEAT'}</span>
+            <span style="font-size:11px;font-weight:900;color:${isGood ? '#b45309' : '#dc2626'};">${isGood ? '✦' : '!'} ${ui(isGood ? 'crisis.header_good' : 'crisis.header')}</span>
             <button class="sheet-close" id="btn-close-crisis">✕</button>
           </div>
           <div class="modal-scroll-body">
@@ -2273,7 +2672,7 @@ function renderModal(): void {
             <div style="font-size:11px;color:#475569;line-height:1.4;">${t(c.desc)}</div>
             ${optHtml}
             <button class="btn-ad" id="btn-c-ad">
-              <span>${s.lang === 'zh' ? '紧急援助：看广告 100% 平息并获赠 1 卡包' : 'Emergency Aid: 100% Resolve +1 Pack'}</span>
+              <span>${ui('crisis.ad_aid')}</span>
               <span class="ad-pill">▶ AD</span>
             </button>
           </div>
@@ -2332,8 +2731,8 @@ function renderModal(): void {
             </div>
             <div class="panel-box" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-color:#f59e0b;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;">
               <div style="min-width:0;">
-                <div style="font-size:11px;font-weight:900;color:#b45309;">▲ 重镇扩建 Lv.${upLv}${upLv < 10 ? ` → Lv.${upLv + 1}` : ''}</div>
-                <div style="font-size:9.5px;color:#475569;">规模扩大 · 产出跃升</div>
+                <div style="font-size:11px;font-weight:900;color:#b45309;">${ui('settlement.expand_title', { cur: upLv, arrow: upLv < 10 ? ` → Lv.${upLv + 1}` : '' })}</div>
+                <div style="font-size:9.5px;color:#475569;">${ui('settlement.expand_sub')}</div>
               </div>
               <button class="mini-btn gold" id="btn-expand-city" ${canExpand ? '' : 'disabled'}>
                 ${upLv >= 10 ? 'MAX' : `${fmtCompact(upCost)}G`}
@@ -2341,20 +2740,20 @@ function renderModal(): void {
             </div>
             <div class="panel-box" style="background:${wonderBuilt ? '#fffbeb' : '#ffffff'};border-color:${wonderBuilt ? '#f59e0b' : '#e2d8c5'};display:flex;justify-content:space-between;align-items:center;gap:8px;">
               <div style="min-width:0;">
-                <div style="font-size:10px;font-weight:900;color:#b45309;">★ ${s.lang === 'zh' ? '城市专属世界奇观' : 'CITY WORLD WONDER'}</div>
+                <div style="font-size:10px;font-weight:900;color:#b45309;">★ ${ui('settlement.wonder_kicker')}</div>
                 <div style="font-size:12px;font-weight:900;">${t(wonder.name)}</div>
                 <div style="font-size:9.5px;color:#475569;">${t(wonder.desc)}</div>
                 ${!wonderBuilt ? `<div style="font-size:9px;color:#64748b;margin-top:2px;">${fmtCompact(wonder.goldCost)}G · ${fmtCompact(wonder.sciCost)}S</div>` : ''}
               </div>
               <button class="mini-btn ${wonderBuilt ? 'green' : 'gold'}" id="btn-build-wonder" ${wonderBuilt || !canBuildWonder ? 'disabled' : ''}>
-                ${wonderBuilt ? (s.lang === 'zh' ? '已建成' : 'BUILT') : s.lang === 'zh' ? '建造奇观' : 'BUILD'}
+                ${wonderBuilt ? ui('settlement.wonder_built') : ui('settlement.wonder_build')}
               </button>
             </div>
             <div style="font-size:11px;font-weight:800;color:#9a5d0a;">${t(seat.name)} · ${t(STAT_META[seat.stat].label)} ${engine.getSeatScore(seat.id)}</div>
-            ${seated ? `<div style="max-width:170px;margin:0 auto;">${renderTcgCardHtml(seated, '', true)}</div>` : `<div class="panel-box" style="font-size:11px;color:#64748b;">${s.lang === 'zh' ? '该重镇主官空缺，建议委任处于巅峰期的官员。' : 'Seat currently vacant.'}</div>`}
+            ${seated ? `<div style="max-width:170px;margin:0 auto;">${renderTcgCardHtml(seated, '', true)}</div>` : `<div class="panel-box" style="font-size:11px;color:#64748b;">${ui('settlement.seat_vacant')}</div>`}
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-              <button class="btn-primary" id="btn-st-seat">${s.lang === 'zh' ? '委任主官' : 'Assign Seat'}</button>
-              <button class="mini-btn" id="btn-st-tech">${s.lang === 'zh' ? '查看科技树' : 'Tech Tree'}</button>
+              <button class="btn-primary" id="btn-st-seat">${ui('settlement.assign_seat')}</button>
+              <button class="mini-btn" id="btn-st-tech">${ui('settlement.tech_tree')}</button>
             </div>
           </div>
         </div>
@@ -2372,7 +2771,11 @@ function renderModal(): void {
           sfx.playBuild();
           const newLv = engine.getSettlementUpgradeLevel(curStId);
           settlementModalId = null;
-          focusSettlementOnMap(curStId, { en: `${meta.name.en} Expanded to Lv.${newLv}!`, zh: `${meta.name.zh} 扩建至 Lv.${newLv}！` });
+          focusSettlementOnMap(curStId, {
+            en: `${meta.name.en} Expanded to Lv.${newLv}!`,
+            zh: `${meta.name.zh} 扩建至 Lv.${newLv}！`,
+            es: `¡${i18nT(meta.name, 'es')} expandida a Nv.${newLv}!`,
+          });
           const diff = engine.getArmyPower() - before;
           if (diff > 0) showPowerSurge(diff);
         }
@@ -2383,7 +2786,11 @@ function renderModal(): void {
       wBtn.onclick = () => {
         if (engine.buildWonder(wonder.id)) {
           settlementModalId = null;
-          focusSettlementOnMap(curStId, { en: `Wonder Built: ${wonder.name.en}!`, zh: `世界奇观落成：${wonder.name.zh}！` });
+          focusSettlementOnMap(curStId, {
+            en: `Wonder Built: ${wonder.name.en}!`,
+            zh: `世界奇观落成：${wonder.name.zh}！`,
+            es: `¡Maravilla construida: ${i18nT(wonder.name, 'es')}!`,
+          });
         }
       };
     }
@@ -2408,13 +2815,13 @@ function renderModal(): void {
       <div class="modal-mask">
         <div class="modal-card pinned-head">
           <div class="modal-head-fixed">
-            <span style="font-size:13px;font-weight:900;">${s.lang === 'zh' ? `委任：${seat.name.zh} · 看重 ${STAT_META[seat.stat].label.zh}` : `Seat ${seat.name.en} · ${STAT_META[seat.stat].label.en}`}</span>
+            <span style="font-size:13px;font-weight:900;">${ui('council.pick_seat_title', { seat: t(seat.name), stat: t(STAT_META[seat.stat].label) })}</span>
             <button class="sheet-close" id="btn-close-pick">✕</button>
           </div>
           <div class="modal-scroll-body">
             <div class="tcg-grid">
               ${sorted
-                .map((c) => renderTcgCardHtml(c, `<button class="mini-btn gold" style="width:100%;margin-top:2px;" data-pick="${c.uid}">${s.lang === 'zh' ? '委任' : 'SEAT'}</button>`))
+                .map((c) => renderTcgCardHtml(c, `<button class="mini-btn gold" style="width:100%;margin-top:2px;" data-pick="${c.uid}">${ui('council.seat_btn')}</button>`))
                 .join('')}
             </div>
           </div>
@@ -2443,50 +2850,50 @@ function renderModal(): void {
 interface TutorialStepDef {
   selector: string;
   customRect?: { left: number; top: number; width: number; height: number };
-  title: string;
-  body: string;
+  titleKey: string;
+  bodyKey: string;
   cardPlacement: 'top' | 'bottom';
-  ctaLabel?: string;
+  ctaKey?: string;
 }
 
 const TUTORIAL_STEPS: TutorialStepDef[] = [
   {
     selector: '#map-stage',
     customRect: { left: 72, top: 215, width: 252, height: 210 },
-    title: '欢迎执掌微缩文明大陆',
-    body: '拖动屏幕可自由巡游 8 座风貌各异的 3D 城邦，轻点草地或气泡即可收获金币、人口与科技；点击城镇还可扩建规模与建造奇观。',
+    titleKey: 'tut.step1_title',
+    bodyKey: 'tut.step1_body',
     cardPlacement: 'bottom',
   },
   {
     selector: '[data-tab="packs"]',
-    title: '核心爽点 · 撕开全人类卡包',
-    body: '点击金色「抽卡」招募 226 位真实历史名臣与千万种乐高平民。支持 5 包连撕与随机金光暴击，每抽 1 张牌圣坛都会升级永久涨爆率！',
+    titleKey: 'tut.step2_title',
+    bodyKey: 'tut.step2_body',
     cardPlacement: 'top',
   },
   {
     selector: '[data-tab="council"]',
-    title: '朝堂委任、历练与历史羁绊',
-    body: '新抽出的历史人物 0 岁降生、随年份步入巅峰。在「朝堂」委任六大官职、花金币历练升级，点亮名臣羁绊还能永久强化帝国！',
+    titleKey: 'tut.step3_title',
+    bodyKey: 'tut.step3_body',
     cardPlacement: 'top',
   },
   {
     selector: '[data-tab="tech"]',
-    title: '三轨科技与城镇二阶进化',
-    body: '在「科技」点亮民生、科文、军事里程碑，达成尤里卡条件费用立减 40%，让西原风车、观星学城、北隘堡与海港进化为宏伟二阶建筑！',
+    titleKey: 'tut.step4_title',
+    bodyKey: 'tut.step4_body',
     cardPlacement: 'top',
   },
   {
     selector: '[data-tab="war"]',
-    title: '阵型克制与 3D 沙盘征战',
-    body: '在「征战」用重盾、铁骑、弓炮克制周边敌邦赢取卡包与永久贡赋；SS 传奇寿终化灵后，还会在战场满能自动释放全屏英灵大招！',
+    titleKey: 'tut.step5_title',
+    bodyKey: 'tut.step5_body',
     cardPlacement: 'top',
   },
   {
     selector: '#btn-open-settings',
-    title: '一切设置与跨端自动存档',
-    body: '地图下方连环目标随时送卡包；倍速、音效、四季切换、全景视野、重温引导与本地/小游戏存档都在右上角「⚙ 设置」里。',
+    titleKey: 'tut.step6_title',
+    bodyKey: 'tut.step6_body',
     cardPlacement: 'bottom',
-    ctaLabel: '领取 +2 卡包启程 ✦',
+    ctaKey: 'tut.step6_cta',
   },
 ];
 
@@ -2501,13 +2908,13 @@ function renderTitleScreen(): void {
   const hasSave = !!savedEnvelope;
   const sum = savedEnvelope?.summary;
   const savedAge = sum ? AGES[Math.min(AGES.length - 1, sum.ageIndex)] : AGES[0];
-  const platName = getPlatformDisplayName(userSettings.lang);
+  const platName = getPlatformDisplayName(getGlobalLang());
 
   const embersHtml = Array.from({ length: 14 }, (_, i) => {
     const left = 6 + ((i * 73) % 88);
     const dur = 5.5 + (i % 5) * 1.4;
     const del = (i % 7) * 0.85;
-    const dx = ((i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 9));
+    const dx = (i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 9);
     return `<span class="title-ember" style="left:${left}%;--dur:${dur}s;--del:${del}s;--dx:${dx}px;"></span>`;
   }).join('');
 
@@ -2518,15 +2925,15 @@ function renderTitleScreen(): void {
       <div class="title-embers">${embersHtml}</div>
 
       <div class="title-top-bar">
-        <span class="title-ver-pill">v1.0 · 正式版</span>
-        <button class="title-gear-btn" id="title-btn-settings">⚙ 设置</button>
+        <span class="title-ver-pill">${ui('app.version')}</span>
+        <button class="title-gear-btn" id="title-btn-settings">⚙ ${ui('title.settings')}</button>
       </div>
 
       <div class="title-crest-wrap">
-        <div class="title-kicker">CHRONICLE POLIS</div>
-        <div class="title-main">文明群星</div>
+        <div class="title-kicker">${ui('app.kicker')}</div>
+        <div class="title-main">${ui('app.title')}</div>
         <div class="title-divider">✦</div>
-        <div class="title-tagline">微缩大陆史诗 · 人类群星卡池</div>
+        <div class="title-tagline">${ui('app.tagline')}</div>
       </div>
 
       <div class="title-bottom-dock">
@@ -2534,16 +2941,16 @@ function renderTitleScreen(): void {
           hasSave && sum
             ? `<div class="save-preview-pill">
                  <div>
-                   <div style="font-size:11.5px;font-weight:900;color:#fde68a;">${savedAge.name.zh} · 第 ${sum.year} 年</div>
-                   <div style="font-size:9.5px;color:#cbd5e1;">${sum.cityCount} 座重镇 · 人口 ${fmtCompact(sum.population)} · 图鉴 ${sum.heroCount} 位</div>
+                   <div style="font-size:11.5px;font-weight:900;color:#fde68a;">${ui('title.save_meta', { age: t(savedAge.name), year: sum.year })}</div>
+                   <div style="font-size:9.5px;color:#cbd5e1;">${ui('title.save_detail', { cities: sum.cityCount, pop: fmtCompact(sum.population), heroes: sum.heroCount })}</div>
                  </div>
-                 <span style="font-size:9px;font-weight:800;color:#86efac;">● 存档就绪</span>
+                 <span style="font-size:9px;font-weight:800;color:#86efac;">${ui('title.save_ready')}</span>
                </div>
-               <button class="title-cta-primary" id="btn-continue-game">继 续 文 明</button>
-               <button class="title-cta-secondary" id="btn-new-game">开启新纪元</button>`
-            : `<button class="title-cta-primary" id="btn-start-game">开 启 文 明 之 旅</button>`
+               <button class="title-cta-primary" id="btn-continue-game">${ui('title.continue')}</button>
+               <button class="title-cta-secondary" id="btn-new-game">${ui('title.new_game')}</button>`
+            : `<button class="title-cta-primary" id="btn-start-game">${ui('title.start')}</button>`
         }
-        <div class="title-storage-note">${platName} · 自动保存进度</div>
+        <div class="title-storage-note">${ui('title.storage_note', { platform: platName })}</div>
       </div>
     </div>
   `;
@@ -2563,6 +2970,7 @@ function renderTitleScreen(): void {
     engine.state = createInitialState();
     engine.state.timeScale = userSettings.timeScale;
     engine.state.lang = userSettings.lang;
+    setGlobalLang(userSettings.lang);
     engine.recomputeDerived();
     activeTab = 'realm';
     packModalOpen = false;
@@ -2585,6 +2993,7 @@ function renderTitleScreen(): void {
       engine.state = savedEnvelope!.state;
       engine.state.timeScale = userSettings.timeScale;
       engine.state.lang = userSettings.lang;
+      setGlobalLang(userSettings.lang);
       engine.recomputeDerived();
       const off = computeOfflineEarnings(savedEnvelope!.savedAt, engine.getRates());
       activeTab = 'realm';
@@ -2618,12 +3027,12 @@ function renderTutorialOverlay(): void {
     const targetEl = document.querySelector<HTMLElement>(`#pack-modal-root [data-detail="${cardInspectGuideUid}"]`);
     if (targetCard && targetEl) {
       const appRect = document.getElementById('app')!.getBoundingClientRect();
-      const tr = targetEl.getBoundingClientRect();
+      const trRect = targetEl.getBoundingClientRect();
       const rect = {
-        left: Math.max(4, tr.left - appRect.left - 4),
-        top: Math.max(4, tr.top - appRect.top - 4),
-        width: tr.width + 8,
-        height: tr.height + 8,
+        left: Math.max(4, trRect.left - appRect.left - 4),
+        top: Math.max(4, trRect.top - appRect.top - 4),
+        width: trRect.width + 8,
+        height: trRect.height + 8,
       };
       const isLowerRow = rect.top > appRect.height * 0.42;
       const cardTop = isLowerRow ? Math.max(44, rect.top - 196) : Math.min(appRect.height - 220, rect.top + rect.height + 16);
@@ -2641,16 +3050,16 @@ function renderTutorialOverlay(): void {
             <div class="tut-head-row">
               <img class="tut-guide-avatar" src="${getHeadshotPortraitUrl(guideCard)}" alt="Guide" />
               <div style="min-width:0;flex:1;">
-                <span class="tut-step-badge">✦ 史官秘录 · 发现历史名臣</span>
-                <div class="tut-title">轻点查看【${t(targetCard.name)}】生平档案</div>
+                <span class="tut-step-badge">${ui('tut.dossier_badge')}</span>
+                <div class="tut-title">${ui('tut.dossier_title', { name: t(targetCard.name) })}</div>
               </div>
             </div>
             <div class="tut-body">
-              每位历史名臣与随机平民都藏有专属全身立绘、真实生卒年代、人生高光列传、六维雷达与成长巅峰曲线，直接点击高亮卡牌即可翻阅！
+              ${ui('tut.dossier_body')}
             </div>
             <div class="tut-foot">
-              <button class="tut-skip-btn" id="btn-card-tut-skip">稍后再看</button>
-              <button class="mini-btn gold" style="padding:7px 13px;" id="btn-card-tut-open">翻阅档案 →</button>
+              <button class="tut-skip-btn" id="btn-card-tut-skip">${ui('tut.dossier_skip')}</button>
+              <button class="mini-btn gold" style="padding:7px 13px;" id="btn-card-tut-open">${ui('tut.dossier_open')}</button>
             </div>
           </div>
         </div>
@@ -2691,12 +3100,12 @@ function renderTutorialOverlay(): void {
   if (!rect) {
     const targetEl = document.querySelector<HTMLElement>(step.selector);
     if (targetEl) {
-      const tr = targetEl.getBoundingClientRect();
+      const trRect = targetEl.getBoundingClientRect();
       rect = {
-        left: Math.max(4, tr.left - appRect.left - 5),
-        top: Math.max(4, tr.top - appRect.top - 5),
-        width: tr.width + 10,
-        height: tr.height + 10,
+        left: Math.max(4, trRect.left - appRect.left - 5),
+        top: Math.max(4, trRect.top - appRect.top - 5),
+        width: trRect.width + 10,
+        height: trRect.height + 10,
       };
     } else {
       rect = { left: 100, top: 260, width: 196, height: 120 };
@@ -2721,17 +3130,17 @@ function renderTutorialOverlay(): void {
         <div class="tut-head-row">
           <img class="tut-guide-avatar" src="${getHeadshotPortraitUrl(guideCard)}" alt="Guide" />
           <div style="min-width:0;flex:1;">
-            <span class="tut-step-badge">首席史官引导 · ${tutorialStep + 1} / ${TUTORIAL_STEPS.length}</span>
-            <div class="tut-title">${step.title}</div>
+            <span class="tut-step-badge">${ui('tut.badge', { step: tutorialStep + 1, total: TUTORIAL_STEPS.length })}</span>
+            <div class="tut-title">${ui(step.titleKey)}</div>
           </div>
         </div>
-        <div class="tut-body">${step.body}</div>
+        <div class="tut-body">${ui(step.bodyKey)}</div>
         <div class="tut-foot">
           <div class="tut-dots">${dotsHtml}</div>
           <div style="display:flex;align-items:center;gap:6px;">
-            <button class="tut-skip-btn" id="btn-tut-skip">跳过</button>
+            <button class="tut-skip-btn" id="btn-tut-skip">${ui('tut.skip')}</button>
             <button class="mini-btn gold" style="padding:7px 14px;" id="btn-tut-next">
-              ${step.ctaLabel ?? (isLast ? '开始征程' : '下一步 →')}
+              ${step.ctaKey ? ui(step.ctaKey) : isLast ? ui('tut.finish') : ui('tut.next')}
             </button>
           </div>
         </div>
@@ -2747,7 +3156,7 @@ function renderTutorialOverlay(): void {
     if (grantGift && firstTime) {
       sfx.playEraUp();
       engine.state.packsAvailable += 2;
-      spawnPixelBurst(198, 340, '#fde047', '+2 新手启程卡包！', 28);
+      spawnPixelBurst(198, 340, '#fde047', ui('tut.gift_pop'), 28);
     } else {
       sfx.playClick();
     }
@@ -2769,6 +3178,7 @@ function renderTutorialOverlay(): void {
 
 function renderApp(): void {
   ensureShell();
+  applySafeAreaMetrics();
   renderTitleScreen();
   renderHudAndNav();
   renderMapBubbles();
@@ -2807,7 +3217,12 @@ document.getElementById('dev-age-next')!.onclick = () => {
   });
   engine.scoutRefreshRivals(false);
   engine.state.scoutRefreshesFree = 3;
-  engine.triggerFx('era_up', { en: `ERA: ${a.name.en}`, zh: `切换预览：${a.name.zh}` }, a.subtitle, 'capital');
+  engine.triggerFx(
+    'era_up',
+    { en: `ERA: ${a.name.en}`, zh: `切换预览：${a.name.zh}`, es: `ERA: ${i18nT(a.name, 'es')}` },
+    a.subtitle,
+    'capital'
+  );
   engine.emit('full');
 };
 document.getElementById('dev-add-packs')!.onclick = () => {
@@ -2828,6 +3243,40 @@ document.getElementById('dev-add-res')!.onclick = () => {
   engine.advanceAllLivingAges(10);
   engine.emit('full');
 };
+const devCapBtn = document.getElementById('dev-toggle-capsule');
+if (devCapBtn) {
+  devCapBtn.onclick = () => {
+    userSettings.showCapsuleGuide = !userSettings.showCapsuleGuide;
+    persistSettings();
+    applySafeAreaMetrics();
+  };
+}
+const devDay2Btn = document.getElementById('dev-sim-day2');
+if (devDay2Btn) {
+  devDay2Btn.onclick = () => {
+    const yesterday = new Date(Date.now() - 86_400_000);
+    userSettings.firstLoginDate = getLocalDateKey(yesterday);
+    userSettings.day2Claimed = false;
+    persistSettings();
+    renderApp();
+  };
+}
+const devSideBtn = document.getElementById('dev-sim-sidebar');
+if (devSideBtn) {
+  devSideBtn.onclick = () => {
+    simulateWebSidebarReturn(true);
+    userSettings.sidebarClaimedDate = '';
+    persistSettings();
+    renderApp();
+  };
+}
+
+initTikTokLifecycleListeners(() => {
+  renderApp();
+});
+void checkDesktopShortcutStatus(userSettings.desktopClaimed);
+void checkSidebarSupportAndStatus().then(() => renderHudAndNav());
+window.addEventListener('resize', () => applySafeAreaMetrics());
 
 engine.subscribe((kind) => {
   if (kind === 'tick') {
@@ -2915,7 +3364,7 @@ function loop(now: number): void {
     if (bc) {
       const bctx = bc.getContext('2d')!;
       const spImg = getPortraitImgElem(b.activeSpiritCard);
-      renderDioramaBattlefield(bctx, battleArenaImg, b, engine.state.ageIndex, elapsed, spImg);
+      renderDioramaBattlefield(bctx, battleArenaImg, b, engine.state.ageIndex, elapsed, spImg, engine.state.lang);
     }
     const allyBar = document.querySelector<HTMLElement>('.hp-fill-ally');
     const enemyBar = document.querySelector<HTMLElement>('.hp-fill-enemy');
@@ -2923,8 +3372,8 @@ function loop(now: number): void {
     const enemyTxt = document.getElementById('hp-enemy-txt');
     if (allyBar) allyBar.style.width = `${Math.max(0, Math.round((b.yourHp / Math.max(1, b.yourMaxHp)) * 100))}%`;
     if (enemyBar) enemyBar.style.width = `${Math.max(0, Math.round((b.enemyHp / Math.max(1, b.enemyMaxHp)) * 100))}%`;
-    if (allyTxt) allyTxt.textContent = `${engine.state.lang === 'zh' ? '我军' : 'ALLY'} ${Math.round(b.yourHp)}`;
-    if (enemyTxt) enemyTxt.textContent = `${Math.round(b.enemyHp)} ${engine.state.lang === 'zh' ? '敌军' : 'FOE'}`;
+    if (allyTxt) allyTxt.textContent = `${ui('war.ally')} ${Math.round(b.yourHp)}`;
+    if (enemyTxt) enemyTxt.textContent = `${Math.round(b.enemyHp)} ${ui('war.foe')}`;
 
     const fill = document.getElementById('ult-energy-fill');
     const pctTxt = document.getElementById('ult-pct-txt');
@@ -2936,8 +3385,8 @@ function loop(now: number): void {
     if (pctTxt) pctTxt.textContent = `${Math.round(b.skillCharge)}%`;
     if (statusTxt && b.activeSpiritCard?.activeSkill) {
       statusTxt.textContent = b.skillUsed
-        ? `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${engine.state.lang === 'zh' ? '已自动释放！' : 'AUTO-CAST!'}`
-        : `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${engine.state.lang === 'zh' ? '满格自动释放' : 'AUTO AT 100%'}`;
+        ? `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${ui('war.ult_fired')}`
+        : `✦ ${t(b.activeSpiritCard.activeSkill.name)} · ${ui('war.ult_charging')}`;
     }
   } else {
     lastBattleUltPlayed = false;

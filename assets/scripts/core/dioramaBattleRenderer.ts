@@ -1,13 +1,313 @@
-import { FormationId, LiveBattleState } from './types';
+import { create2DCanvas, get2DContext, isDrawableImage } from './canvas2d';
+import { t, tr } from './i18n';
+import { FormationId, Lang, LiveBattleState, SkillVfxType } from './types';
+import { WarPixelSpriteMap } from './warMapRenderer';
 
 export const DIORAMA_BATTLE_W = 560;
 export const DIORAMA_BATTLE_H = 260;
 
+export interface BattleGeneralVisuals {
+  allyFullBody?: HTMLImageElement | HTMLCanvasElement | null;
+  enemyPortrait?: HTMLImageElement | HTMLCanvasElement | null;
+  enemyFullBody?: HTMLImageElement | HTMLCanvasElement | null;
+}
+
+type UnitSpriteKind = 'shield' | 'cavalry' | 'archer' | 'boss';
+
+const fallbackUnitCache: Partial<Record<`${UnitSpriteKind}_${'ally' | 'foe'}`, HTMLCanvasElement>> = {};
+const tintedEnemyCache = new WeakMap<HTMLImageElement | HTMLCanvasElement, HTMLCanvasElement>();
+
+function formationToUnitKind(formation: FormationId): UnitSpriteKind {
+  if (formation === 'cavalry') return 'cavalry';
+  if (formation === 'volley') return 'archer';
+  return 'shield';
+}
+
 /**
- * Renders a rich Blender-miniature 3D diorama battlefield over battle_arena.jpg:
- * - Animated depth-sorted regiments (Phalanx shield walls, galloping Cavalry, Archer/Cannon volleys)
- * - Billowing clash dust, gleaming sparks, curved projectile volleys, micro camera shake, floating damage numbers
- * - Dramatic SS Heroic Spirit Active Ultimate full-arena VFX!
+ * Generates an authentic 24×24 integer-grid Octopath pixel soldier sprite fallback
+ * (used only when `pixel_unit_*` PNGs have not finished loading yet).
+ */
+function getFallbackUnitSprite(kind: UnitSpriteKind, isAlly: boolean): HTMLCanvasElement {
+  const cacheKey = `${kind}_${isAlly ? 'ally' : 'foe'}` as const;
+  const cached = fallbackUnitCache[cacheKey];
+  if (cached) return cached;
+
+  const canvas = create2DCanvas(24, 24);
+  const ctx = get2DContext(canvas);
+  ctx.imageSmoothingEnabled = false;
+
+  const out = '#1a120b';
+  const skin = '#f2c49b';
+  const cloth = isAlly ? '#2563eb' : kind === 'boss' ? '#991b1b' : '#dc2626';
+  const clothHi = isAlly ? '#60a5fa' : kind === 'boss' ? '#f59e0b' : '#f87171';
+  const metal = kind === 'boss' ? '#475569' : '#e2e8f0';
+  const trim = isAlly ? '#fbbf24' : '#f59e0b';
+  const wood = '#78350f';
+
+  const px = (x: number, y: number, w: number, h: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(x, y, w, h);
+  };
+
+  if (kind === 'cavalry') {
+    const horse = isAlly ? '#8b5a2b' : '#3d281f';
+    const horseHi = isAlly ? '#b47b44' : '#5e4032';
+    px(4, 13, 13, 6, out);
+    px(5, 14, 11, 4, horse);
+    px(6, 14, 7, 2, horseHi);
+    px(5, 19, 2, 4, out);
+    px(8, 19, 2, 3, out);
+    px(13, 19, 2, 4, out);
+    px(15, 19, 2, 3, out);
+    px(15, 9, 4, 6, out);
+    px(16, 10, 2, 4, horse);
+    px(18, 10, 3, 3, out);
+    px(18, 11, 2, 1, horseHi);
+    px(7, 13, 7, 4, cloth);
+    px(8, 13, 5, 1, trim);
+    px(8, 7, 5, 6, out);
+    px(9, 8, 3, 4, cloth);
+    px(9, 8, 2, 2, clothHi);
+    px(9, 3, 4, 4, out);
+    px(10, 4, 2, 2, skin);
+    px(9, 2, 4, 2, metal);
+    px(8, 1, 3, 1, trim);
+    px(12, 9, 11, 2, out);
+    px(12, 9, 10, 1, trim);
+    px(17, 6, 4, 3, cloth);
+  } else {
+    const dy = kind === 'boss' ? -1 : 0;
+    if (kind === 'boss') {
+      px(3, 9 + dy, 5, 11, out);
+      px(4, 10 + dy, 3, 9, cloth);
+      px(4, 10 + dy, 2, 4, clothHi);
+    }
+    px(8, 18, 3, 4, out);
+    px(12, 18, 3, 4, out);
+    px(9, 19, 1, 2, '#334155');
+    px(13, 19, 1, 2, '#334155');
+    px(7, 10 + dy, 9, 9, out);
+    px(8, 11 + dy, 7, 7, cloth);
+    px(8, 11 + dy, 3, 5, clothHi);
+    px(8, 15 + dy, 7, 1, trim);
+    px(8, 5 + dy, 7, 6, out);
+    px(9, 7 + dy, 5, 3, skin);
+    px(8, 4 + dy, 7, 3, metal);
+    px(9, 3 + dy, 5, 1, kind === 'boss' ? '#fde047' : trim);
+    if (kind === 'boss') {
+      px(7, 2, 2, 2, '#fde047');
+      px(14, 2, 2, 2, '#fde047');
+      px(10, 1, 3, 2, '#ef4444');
+    }
+
+    if (kind === 'shield') {
+      px(14, 9, 5, 10, out);
+      px(15, 10, 3, 8, trim);
+      px(16, 11, 1, 6, cloth);
+      px(11, 9, 11, 2, out);
+      px(12, 9, 9, 1, metal);
+    } else if (kind === 'archer') {
+      px(16, 7, 2, 10, out);
+      px(17, 8, 1, 8, wood);
+      px(15, 7, 1, 1, wood);
+      px(15, 16, 1, 1, wood);
+      px(13, 11, 9, 2, out);
+      px(14, 11, 7, 1, '#fef08a');
+    } else {
+      px(16, 4, 3, 13, out);
+      px(17, 5, 1, 10, '#f8fafc');
+      px(15, 13, 5, 2, trim);
+    }
+  }
+
+  fallbackUnitCache[cacheKey] = canvas;
+  return canvas;
+}
+
+/**
+ * Produces a crimson/iron faction-shifted version of a loaded ally pixel unit sprite for enemy squads.
+ */
+function getEnemyTintedSprite(src: HTMLImageElement | HTMLCanvasElement): HTMLImageElement | HTMLCanvasElement {
+  const cached = tintedEnemyCache.get(src);
+  if (cached) return cached;
+
+  try {
+    const sw = (src as HTMLImageElement).naturalWidth || src.width || 0;
+    const sh = (src as HTMLImageElement).naturalHeight || src.height || 0;
+    if (sw <= 0 || sh <= 0) return src;
+    const off = create2DCanvas(sw, sh);
+    const octx = get2DContext(off);
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(src, 0, 0, sw, sh);
+    const imgData = octx.getImageData(0, 0, sw, sh);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3];
+      if (a < 24) continue;
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      if (b > r + 14 && b > 52) {
+        d[i] = Math.min(255, Math.round(b * 0.96 + 22));
+        d[i + 1] = Math.round(g * 0.44);
+        d[i + 2] = Math.round(r * 0.65 + 14);
+      }
+    }
+    octx.putImageData(imgData, 0, 0);
+    tintedEnemyCache.set(src, off);
+    return off;
+  } catch {
+    return src;
+  }
+}
+
+function resolveUnitSprite(
+  kind: UnitSpriteKind,
+  isAlly: boolean,
+  pixelSprites?: WarPixelSpriteMap
+): HTMLImageElement | HTMLCanvasElement {
+  if (pixelSprites) {
+    const key =
+      kind === 'shield'
+        ? 'pixel_unit_shield'
+        : kind === 'cavalry'
+        ? 'pixel_unit_cavalry'
+        : kind === 'archer'
+        ? 'pixel_unit_archer'
+        : 'pixel_unit_boss';
+    const raw = pixelSprites[key];
+    if (isDrawableImage(raw)) {
+      if (!isAlly && kind !== 'boss') {
+        return getEnemyTintedSprite(raw);
+      }
+      return raw;
+    }
+  }
+  return getFallbackUnitSprite(kind, isAlly);
+}
+
+/** Computes continuous lively general attack choreography (every 1.35s: windup -> dash lunge + slash -> crisp return hop) */
+function computeGeneralAnimState(
+  timeSec: number,
+  phaseOffset: number,
+  finished: boolean,
+  stunned: boolean,
+  castingUlt: boolean,
+  hitTimer: number
+): {
+  lungeX: number;
+  hopY: number;
+  leanRad: number;
+  scaleX: number;
+  scaleY: number;
+  attackSwingProg: number; // 0 when not swinging, (0..1] during active blade/orb strike
+  impactSparkProg: number; // (0..1] right on strike contact
+  hitFlash: boolean;
+} {
+  if (finished) {
+    return { lungeX: 0, hopY: 0, leanRad: 0, scaleX: 1, scaleY: 1, attackSwingProg: 0, impactSparkProg: 0, hitFlash: false };
+  }
+
+  // Ultimate Cast Pose: heroic forward leap & levitation!
+  if (castingUlt) {
+    const hover = Math.sin(timeSec * 14) * 2.5;
+    return {
+      lungeX: 24,
+      hopY: -15 + hover,
+      leanRad: 0.1,
+      scaleX: 1.07,
+      scaleY: 1.07,
+      attackSwingProg: 0,
+      impactSparkProg: 0,
+      hitFlash: false,
+    };
+  }
+
+  // Stunned shake
+  if (stunned) {
+    return {
+      lungeX: Math.round(Math.sin(timeSec * 42) * 3),
+      hopY: 0,
+      leanRad: -0.08,
+      scaleX: 0.96,
+      scaleY: 1.04,
+      attackSwingProg: 0,
+      impactSparkProg: 0,
+      hitFlash: false,
+    };
+  }
+
+  // Hit recoil hop + brief white flash!
+  if (hitTimer > 0) {
+    const hf = Math.min(1, hitTimer / 0.35);
+    return {
+      lungeX: -Math.round(hf * 11),
+      hopY: -Math.round(Math.sin(hf * Math.PI) * 7),
+      leanRad: -0.14 * hf,
+      scaleX: 0.92,
+      scaleY: 1.08,
+      attackSwingProg: 0,
+      impactSparkProg: 0,
+      hitFlash: hitTimer > 0.14,
+    };
+  }
+
+  // Rhythmic breathing + war-march bobbing + 1.35s active attack lunge cycle!
+  const breath = Math.sin(timeSec * 7 + phaseOffset);
+  const cyc = ((timeSec + phaseOffset) % 1.35) / 1.35;
+
+  let lungeX = 0;
+  let hopY = Math.round(breath * 2.5);
+  let leanRad = breath * 0.03;
+  let scaleX = 1 + breath * 0.025;
+  let scaleY = 1 - breath * 0.025;
+  let attackSwingProg = 0;
+  let impactSparkProg = 0;
+
+  if (cyc < 0.15) {
+    // Anticipation coil back
+    const p = cyc / 0.15;
+    lungeX = -Math.round(p * 7);
+    hopY = Math.round(p * 2);
+    leanRad = -0.1 * p;
+    scaleX = 1.05;
+    scaleY = 0.94;
+  } else if (cyc < 0.42) {
+    // Explosive forward dash (+28px) & active weapon slash / spirit orb strike!
+    const p = (cyc - 0.15) / 0.27;
+    const ease = Math.sin(p * Math.PI * 0.5);
+    lungeX = Math.round(-7 + ease * 35); // reaches +28px forward!
+    hopY = -Math.round(Math.sin(p * Math.PI) * 9);
+    leanRad = 0.16 * ease;
+    scaleX = 1.09;
+    scaleY = 0.93;
+    attackSwingProg = p;
+    if (p >= 0.45) {
+      impactSparkProg = (p - 0.45) / 0.55;
+    }
+  } else if (cyc < 0.64) {
+    // Crisp recoil hop back to vanguard stance
+    const p = (cyc - 0.42) / 0.22;
+    lungeX = Math.round(28 * (1 - p));
+    hopY = -Math.round(Math.sin(p * Math.PI) * 6);
+    leanRad = 0.08 * (1 - p);
+    scaleX = 0.97 + p * 0.03;
+    scaleY = 1.03 - p * 0.03;
+    if (p < 0.35) {
+      impactSparkProg = 1 - p / 0.35;
+    }
+  }
+
+  return { lungeX, hopY, leanRad, scaleX, scaleY, attackSwingProg, impactSparkProg, hitFlash: false };
+}
+
+/**
+ * Renders the Octopath Traveler HD-2D Pixel Art Diorama Battlefield:
+ * - Living animated Allied SS Spirit General & Great Empire Enemy General (breathing, cape flutter,
+ *   periodic +28px dash/lunge + crescent blade/orb strikes, hit recoil, Ultimate leap + rotating magic circles!)
+ * - 5 bespoke multi-element HD-2D Signature Skill VFX (`meteor_barrage`, `arrow_tempest`, `dragon_slash`,
+ *   `aegis_sanctuary`, `arcane_nova`) for BOTH Allied SS Spirit & Great Empire Enemy General!
+ * - Diagonal Octopath HD-2D Pixel Portrait Cut-In Banners (Gold for Ally Spirit, Crimson for Enemy General)!
  */
 export function renderDioramaBattlefield(
   ctx: CanvasRenderingContext2D,
@@ -15,481 +315,1460 @@ export function renderDioramaBattlefield(
   battle: LiveBattleState,
   ageIndex: number,
   timeSec: number,
-  spiritPortraitImg: HTMLImageElement | null = null
+  spiritPortraitImg: HTMLImageElement | HTMLCanvasElement | null = null,
+  lang: Lang = 'en',
+  pixelSprites?: WarPixelSpriteMap,
+  generalVisuals?: BattleGeneralVisuals
 ): void {
   const w = DIORAMA_BATTLE_W;
   const h = DIORAMA_BATTLE_H;
 
-  // Micro camera shake during active melee clash & intense shake during SS Ultimate!
+  // Dynamic camera shake (amplified during Ally/Enemy Ultimates, Strikes, and Perfect Counter!)
   let shakeX = 0;
   let shakeY = 0;
   if (!battle.finished) {
-    const ultAmp = battle.skillCutinTimer > 0.4 ? 4.5 : 0.9;
-    shakeX = Math.sin(timeSec * 42) * ultAmp;
-    shakeY = Math.cos(timeSec * 37) * ultAmp * 0.6;
+    const shakeAmp =
+      battle.shakeTimer > 0
+        ? 5.8 * Math.min(1, battle.shakeTimer * 2.2)
+        : battle.skillCutinTimer > 0.35 || battle.enemyUltFxTimer > 0.3
+        ? 4.2
+        : 0.7;
+    shakeX = Math.round(Math.sin(timeSec * 46) * shakeAmp);
+    shakeY = Math.round(Math.cos(timeSec * 39) * shakeAmp * 0.6);
   }
 
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   ctx.translate(shakeX, shakeY);
 
-  // 1. 3D Miniature Battlefield Backdrop (Blue Camp on Left -> Sunlit Road -> Crimson Castle on Right)
-  if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
-    ctx.drawImage(bgImg, -6, -6, w + 12, h + 12);
+  // 1. Crisp HD-2D Pixel Battlefield Vista (`pixel_battle_arena` -> `bgImg` fallback)
+  const arenaImg =
+    pixelSprites && isDrawableImage(pixelSprites.pixel_battle_arena)
+      ? pixelSprites.pixel_battle_arena
+      : bgImg;
+
+  if (isDrawableImage(arenaImg)) {
+    ctx.drawImage(arenaImg, -6, -6, w + 12, h + 12);
   } else {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#c8a97a');
-    g.addColorStop(1, '#8c6d45');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(0, 0, w, 72);
+    ctx.fillStyle = '#8b6f47';
+    ctx.fillRect(0, 72, w, 58);
+    ctx.fillStyle = '#b08b57';
+    ctx.fillRect(0, 130, w, h - 130);
   }
 
-  // Subtle warm atmospheric vignette for depth
-  const vig = ctx.createRadialGradient(w * 0.5, h * 0.52, 80, w * 0.5, h * 0.52, w * 0.65);
+  // Warm HD-2D diagonal sunlit god-rays & subtle depth vignette
+  const rayGrad = ctx.createLinearGradient(0, 0, w * 0.65, h * 0.85);
+  rayGrad.addColorStop(0, 'rgba(254, 240, 138, 0.20)');
+  rayGrad.addColorStop(0.55, 'rgba(254, 215, 130, 0.05)');
+  rayGrad.addColorStop(1, 'rgba(254, 215, 130, 0)');
+  ctx.fillStyle = rayGrad;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.06, 0);
+  ctx.lineTo(w * 0.44, 0);
+  ctx.lineTo(w * 0.76, h);
+  ctx.lineTo(w * 0.24, h);
+  ctx.closePath();
+  ctx.fill();
+
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.54, 86, w * 0.5, h * 0.54, w * 0.66);
   vig.addColorStop(0, 'rgba(255, 248, 225, 0)');
-  vig.addColorStop(1, 'rgba(26, 18, 10, 0.28)');
+  vig.addColorStop(1, 'rgba(20, 12, 8, 0.36)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Dynamic frontline position driven by HP momentum along the sandy battle road
+  // Wave 2 / Great Empire Atmospheric Surge Tint
+  if ((battle.wave === 2 || battle.isGreatEmpire) && !battle.finished) {
+    const surgeAlpha = (battle.wave === 2 ? 0.08 : 0.04) + Math.sin(timeSec * 5) * 0.025;
+    ctx.fillStyle = `rgba(185, 28, 28, ${surgeAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Darkened battlefield spotlight during Ally or Enemy Ultimate!
+  const allyUltActive = battle.skillCutinTimer > 0 && Boolean(battle.activeSpiritCard);
+  const enemyUltActive = battle.enemyUltFxTimer > 0 && battle.isGreatEmpire;
+  if (allyUltActive || enemyUltActive) {
+    const dimA = allyUltActive
+      ? Math.min(0.46, (battle.skillCutinTimer / 1.85) * 0.55)
+      : Math.min(0.46, (battle.enemyUltFxTimer / 1.6) * 0.55);
+    ctx.fillStyle = allyUltActive
+      ? `rgba(14, 16, 30, ${dimA.toFixed(2)})`
+      : `rgba(34, 8, 12, ${dimA.toFixed(2)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 2. Dynamic Frontline Position Driven by HP Momentum
   const yourPct = Math.max(0, battle.yourHp / Math.max(1, battle.yourMaxHp));
   const enemyPct = Math.max(0, battle.enemyHp / Math.max(1, battle.enemyMaxHp));
-  const push = (yourPct - enemyPct) * 98;
-  const frontX = Math.max(178, Math.min(390, Math.round(280 + push)));
+  const push = (yourPct - enemyPct) * 84;
+  const frontX = Math.max(182, Math.min(380, Math.round(280 + push)));
 
-  // 3. Kicked-up golden battlefield dust along the clash lane
+  // 3. Pixel-Grid Kicked-Up Battlefield Dust & Drifting Golden Embers
   if (!battle.finished) {
-    for (let i = 0; i < 9; i++) {
-      const p = (timeSec * 1.4 + i * 0.23) % 1;
-      const dx = frontX + Math.sin(i * 2.1) * 34 + (i % 2 === 0 ? -1 : 1) * p * 26;
-      const dy = 132 + (i % 4) * 14 - p * 18;
-      ctx.fillStyle = `rgba(229, 202, 152, ${((1 - p) * 0.42).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(dx, dy, 7 + p * 12, 0, Math.PI * 2);
-      ctx.fill();
+    for (let i = 0; i < 10; i++) {
+      const p = (timeSec * 1.2 + i * 0.19) % 1;
+      const dx = Math.round((frontX + Math.sin(i * 2.3) * 44 + (i % 2 === 0 ? -1 : 1) * p * 28) / 2) * 2;
+      const dy = Math.round((142 + (i % 4) * 16 - p * 22) / 2) * 2;
+      const sz = p < 0.5 ? 6 : 4;
+      ctx.fillStyle = `rgba(232, 206, 158, ${((1 - p) * 0.45).toFixed(2)})`;
+      ctx.fillRect(dx, dy, sz, sz);
+    }
+    for (let i = 0; i < 8; i++) {
+      const ep = (timeSec * 0.55 + i * 0.17) % 1;
+      const ex = Math.round(((i * 73 + timeSec * 18) % w) / 2) * 2;
+      const ey = Math.round((h - 24 - ep * (h - 50)) / 2) * 2;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(254, 240, 138, 0.72)' : 'rgba(251, 146, 60, 0.65)';
+      ctx.fillRect(ex, ey, 2, 2);
     }
   }
 
-  // 4. Depth-sorted Miniature Armies (Ally Blue/Gold vs Enemy Crimson/Iron)
+  // 4. Depth-Sorted HD-2D Pixel Soldier Squads + Animated Allied SS Spirit General & Enemy General!
   interface UnitDraw {
     y: number;
     draw: () => void;
   }
   const units: UnitDraw[] = [];
 
-  const allyCount = Math.max(1, Math.ceil(yourPct * 12));
-  for (let i = 0; i < allyCount; i++) {
+  const allyKind = formationToUnitKind(battle.formation);
+  const allySprite = resolveUnitSprite(allyKind, true, pixelSprites);
+  const hasAllySpirit = Boolean(battle.activeSpiritCard);
+  const allySoldierCount = Math.max(1, Math.min(8, Math.ceil(yourPct * 8)));
+
+  for (let i = 0; i < allySoldierCount; i++) {
     const row = i % 3;
     const col = Math.floor(i / 3);
-    const step = Math.sin(timeSec * 11 + i * 1.4) * (battle.finished ? 0 : 2.5);
-    const lunge = !battle.finished && col === 0 ? Math.max(0, Math.sin(timeSec * 8 + i)) * 6 : 0;
-    const ux = frontX - 24 - col * 28 - (row === 1 ? 8 : 0) + lunge;
-    const uy = 122 + row * 24 + step * 0.35;
+    const stride = battle.finished ? 0 : Math.round(Math.sin(timeSec * 11 + i * 1.3) * 2);
+    const lunge = !battle.finished && col === 0 ? Math.round(Math.max(0, Math.sin(timeSec * 8.5 + i)) * 6) : 0;
+    const offsetBack = hasAllySpirit ? 48 : 28;
+    const ux = Math.round(frontX - offsetBack - col * 36 - (row === 1 ? 10 : 0) + lunge);
+    const uy = Math.round(138 + row * 28 + stride * 0.5);
+    const isSoldierLead = !hasAllySpirit && i === 0;
     units.push({
       y: uy,
-      draw: () => drawMiniatureUnit(ctx, ux, uy, true, i === 0, battle.formation, ageIndex, timeSec + i),
+      draw: () =>
+        drawPixelSoldier(ctx, {
+          sprite: allySprite,
+          x: ux,
+          y: uy,
+          isAlly: true,
+          isCommander: isSoldierLead,
+          size: isSoldierLead ? 50 : 40,
+          counterGlow: battle.counterState === 'advantage',
+        }),
     });
   }
 
-  const enemyCount = Math.max(0, Math.ceil(enemyPct * 12));
-  for (let i = 0; i < enemyCount; i++) {
+  // Allied SS Eternal Spirit Battle General (Left Vanguard — ONLY when ascended SS Spirit is deployed!)
+  const allyGenBaseX = frontX - 52;
+  const allyGenBaseY = 172;
+  const allyAnim = computeGeneralAnimState(
+    timeSec,
+    0.1,
+    battle.finished,
+    false,
+    allyUltActive,
+    battle.allyGeneralHitTimer
+  );
+  if (hasAllySpirit && battle.activeSpiritCard) {
+    const agx = Math.round(allyGenBaseX + allyAnim.lungeX);
+    const agy = Math.round(allyGenBaseY + allyAnim.hopY);
+    const allyGenSprite =
+      generalVisuals?.allyFullBody && isDrawableImage(generalVisuals.allyFullBody)
+        ? generalVisuals.allyFullBody
+        : allySprite;
+    const isModularFull = Boolean(generalVisuals?.allyFullBody && isDrawableImage(generalVisuals.allyFullBody));
+    units.push({
+      y: allyGenBaseY + 6,
+      draw: () =>
+        drawAnimatedBattleGeneral(ctx, {
+          sprite: allyGenSprite,
+          isModularFull,
+          x: agx,
+          y: agy,
+          baseY: allyGenBaseY,
+          isAlly: true,
+          isGreatEmpire: false,
+          timeSec,
+          anim: allyAnim,
+          windupFrac: 0,
+          stunned: false,
+          castingUlt: allyUltActive,
+          nameLabel: t(battle.activeSpiritCard!.name, lang),
+        }),
+    });
+  }
+
+  const enemyForm = battle.enemyFormation ?? battle.rival.formation;
+  const enemyKind = formationToUnitKind(enemyForm);
+  const enemySprite = resolveUnitSprite(enemyKind, false, pixelSprites);
+  const bossSprite = resolveUnitSprite('boss', false, pixelSprites);
+  const enemySoldierCount = Math.max(0, Math.min(8, Math.ceil(enemyPct * 8)));
+
+  for (let i = 0; i < enemySoldierCount; i++) {
     const row = i % 3;
     const col = Math.floor(i / 3);
-    const step = Math.sin(timeSec * 11 + i * 1.6 + 1) * (battle.finished ? 0 : 2.5);
-    const lunge = !battle.finished && col === 0 ? Math.max(0, Math.sin(timeSec * 8 + i + 2)) * 6 : 0;
-    const ux = frontX + 24 + col * 28 + (row === 1 ? 8 : 0) - lunge;
-    const uy = 122 + row * 24 + step * 0.35;
+    const stunShake = battle.enemyStunTimer > 0 ? Math.round(Math.sin(timeSec * 36) * 2) : 0;
+    const stride =
+      battle.finished || battle.enemyStunTimer > 0
+        ? 0
+        : Math.round(Math.sin(timeSec * 11 + i * 1.5 + 1) * 2);
+    const lunge =
+      !battle.finished && battle.enemyStunTimer <= 0 && col === 0
+        ? Math.round(Math.max(0, Math.sin(timeSec * 8.5 + i + 2)) * 6)
+        : 0;
+    const ux = Math.round(frontX + 54 + col * 36 + (row === 1 ? 10 : 0) - lunge + stunShake);
+    const uy = Math.round(138 + row * 28 + stride * 0.5);
     units.push({
       y: uy,
-      draw: () => drawMiniatureUnit(ctx, ux, uy, false, i === 0, battle.rival.formation, ageIndex, timeSec + i),
+      draw: () =>
+        drawPixelSoldier(ctx, {
+          sprite: enemySprite,
+          x: ux,
+          y: uy,
+          isAlly: false,
+          isCommander: false,
+          size: 40,
+          counterGlow: false,
+        }),
+    });
+  }
+
+  // Animated Enemy General (Right Vanguard — Modular Full-Body Hero for Great Empires, Animated Boss for regular rivals!)
+  const windupFrac =
+    battle.enemyWindupTimer > 0 && battle.enemyWindupMax > 0
+      ? Math.max(0, Math.min(1, 1 - battle.enemyWindupTimer / battle.enemyWindupMax))
+      : 0;
+  const enemyGenBaseX = frontX + 54;
+  const enemyGenBaseY = 172;
+  const enemyAnim = computeGeneralAnimState(
+    timeSec,
+    0.68,
+    battle.finished,
+    battle.enemyStunTimer > 0,
+    enemyUltActive,
+    battle.enemyGeneralHitTimer
+  );
+  if (enemyPct > 0 || battle.finished) {
+    const egx = Math.round(enemyGenBaseX - enemyAnim.lungeX);
+    const egy = Math.round(enemyGenBaseY + enemyAnim.hopY);
+    const useModularEnemy = Boolean(
+      battle.isGreatEmpire &&
+        generalVisuals?.enemyFullBody &&
+        isDrawableImage(generalVisuals.enemyFullBody)
+    );
+    const enemyGenSprite = useModularEnemy ? generalVisuals!.enemyFullBody! : bossSprite;
+    const enemyGenName = battle.rival.enemyGeneralName
+      ? t(battle.rival.enemyGeneralName, lang)
+      : battle.enemyGeneralCard
+      ? t(battle.enemyGeneralCard.name, lang)
+      : '';
+    units.push({
+      y: enemyGenBaseY + 6,
+      draw: () =>
+        drawAnimatedBattleGeneral(ctx, {
+          sprite: enemyGenSprite,
+          isModularFull: useModularEnemy,
+          x: egx,
+          y: egy,
+          baseY: enemyGenBaseY,
+          isAlly: false,
+          isGreatEmpire: battle.isGreatEmpire,
+          timeSec,
+          anim: enemyAnim,
+          windupFrac,
+          stunned: battle.enemyStunTimer > 0,
+          castingUlt: enemyUltActive,
+          nameLabel: enemyGenName,
+        }),
     });
   }
 
   units.sort((a, b) => a.y - b.y);
   for (const u of units) u.draw();
 
-  // 5. Curved Projectile Volleys, Weapon Clash Sparks & Floating Damage Numbers
+  // 5. Pixel Projectiles, Steel Clash Sparks & Counter / Strike Slash Bursts
   if (!battle.finished) {
-    // Glowing arched arrows / fiery cannonballs
-    const projCount = battle.formation === 'volley' || battle.rival.formation === 'volley' ? 7 : 4;
+    const projCount = battle.formation === 'volley' || enemyForm === 'volley' ? 7 : 4;
     for (let i = 0; i < projCount; i++) {
-      const t = (timeSec * 1.65 + i * (1 / projCount)) % 1;
+      const tp = (timeSec * 1.55 + i * (1 / projCount)) % 1;
       const fromAlly = i % 2 === 0;
-      const sx = fromAlly ? frontX - 115 : frontX + 115;
-      const ex = fromAlly ? frontX + 46 + (i % 3) * 14 : frontX - 46 - (i % 3) * 14;
-      const px = sx + (ex - sx) * t;
-      const py = 134 + (i % 3) * 14 - Math.sin(t * Math.PI) * 58;
-      const prevT = Math.max(0, t - 0.08);
-      const ppx = sx + (ex - sx) * prevT;
-      const ppy = 134 + (i % 3) * 14 - Math.sin(prevT * Math.PI) * 58;
+      const sx = fromAlly ? frontX - 122 : frontX + 122;
+      const ex = fromAlly ? frontX + 46 + (i % 3) * 16 : frontX - 46 - (i % 3) * 16;
+      const px = Math.round((sx + (ex - sx) * tp) / 2) * 2;
+      const py = Math.round((136 + (i % 3) * 18 - Math.sin(tp * Math.PI) * 56) / 2) * 2;
 
-      ctx.strokeStyle = fromAlly ? 'rgba(254, 240, 138, 0.92)' : 'rgba(252, 165, 165, 0.9)';
-      ctx.lineWidth = ageIndex >= 4 ? 3 : 2;
-      ctx.beginPath();
-      ctx.moveTo(ppx, ppy);
-      ctx.lineTo(px, py);
-      ctx.stroke();
-
+      ctx.fillStyle = '#1c120a';
+      ctx.fillRect(px - (fromAlly ? 6 : 2), py - 2, 10, 4);
+      ctx.fillStyle = fromAlly ? '#fef08a' : '#fca5a5';
+      ctx.fillRect(px - (fromAlly ? 5 : 1), py - 1, 8, 2);
       if (ageIndex >= 4) {
         ctx.fillStyle = '#f97316';
-        ctx.beginPath();
-        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(px - 2, py - 2, 4, 4);
       }
     }
 
-    // Bright steel clash bursts right at frontline
+    // Crisp pixel steel clash sparks at frontline
     for (let i = 0; i < 3; i++) {
-      const cyc = (timeSec * 3.4 + i * 0.37) % 1;
+      const cyc = (timeSec * 3.6 + i * 0.37) % 1;
       if (cyc < 0.32) {
-        const sx = frontX + (i - 1) * 10;
-        const sy = 122 + i * 20;
-        const a = 1 - cyc / 0.32;
-        ctx.strokeStyle = `rgba(255, 253, 224, ${a.toFixed(2)})`;
-        ctx.lineWidth = 2.4;
-        const r = 6 + cyc * 24;
-        ctx.beginPath();
-        ctx.moveTo(sx - r, sy - r * 0.6);
-        ctx.lineTo(sx + r, sy + r * 0.6);
-        ctx.moveTo(sx + r, sy - r * 0.6);
-        ctx.lineTo(sx - r, sy + r * 0.6);
-        ctx.stroke();
+        const sx = Math.round(frontX + (i - 1) * 10);
+        const sy = Math.round(138 + i * 24);
+        const r = Math.round(6 + cyc * 20);
+        ctx.fillStyle = '#fef9c3';
+        ctx.fillRect(sx - r, sy - 1, r * 2, 2);
+        ctx.fillRect(sx - 1, sy - r, 2, r * 2);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(sx - Math.round(r * 0.6), sy - Math.round(r * 0.6), 4, 4);
+        ctx.fillRect(sx + Math.round(r * 0.6) - 4, sy + Math.round(r * 0.6) - 4, 4, 4);
       }
     }
-
-    // Crisp Floating Combat Damage Numbers!
-    ctx.font = '900 13px Inter, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    for (let i = 0; i < 2; i++) {
-      const p = (timeSec * 1.15 + i * 0.5) % 1;
-      const dmg = Math.max(12, Math.round((battle.yourPower * 0.085) * (0.85 + i * 0.3)));
-      const fx = frontX + 36 + i * 28;
-      const fy = 112 - p * 34;
-      ctx.globalAlpha = Math.max(0, 1 - p * 1.1);
-      ctx.fillStyle = '#18181b';
-      ctx.fillText(`-${dmg}`, fx + 1, fy + 1);
-      ctx.fillStyle = battle.counterState === 'advantage' ? '#fde047' : '#ffffff';
-      ctx.fillText(`-${dmg}`, fx, fy);
-    }
-    ctx.globalAlpha = 1;
   }
 
-  // 6. Dramatic AUTOMATIC SS Heroic Spirit Ultimate Cut-In & Full-Arena VFX!
-  if (battle.skillCutinTimer > 0 && battle.activeSpiritCard?.activeSkill) {
-    const vfx = battle.activeSpiritCard.activeSkill.vfxType;
-    const prog = 1 - battle.skillCutinTimer / 1.95;
-    const alpha = Math.max(0, 1 - Math.pow(prog, 2.2));
-
-    // Initial bright golden flash shock on auto-trigger
-    if (prog < 0.16) {
-      ctx.fillStyle = `rgba(255, 251, 214, ${((1 - prog / 0.16) * 0.72).toFixed(2)})`;
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    // Cinematic dim backdrop so ultimate glows pop dramatically
-    ctx.fillStyle = `rgba(12, 18, 34, ${(alpha * 0.34).toFixed(2)})`;
+  // Golden Pixel Slash Explosion on Tactical Counter / Perfect Counter!
+  if (battle.counterFlashTimer > 0) {
+    const cf = Math.min(1, battle.counterFlashTimer);
+    ctx.save();
+    ctx.fillStyle = `rgba(254, 240, 138, ${(cf * 0.24).toFixed(2)})`;
     ctx.fillRect(0, 0, w, h);
-
-    if (vfx === 'cavalry_charge') {
-      const waveX = 30 + prog * 510;
-      const g = ctx.createLinearGradient(waveX - 140, 0, waveX + 26, 0);
-      g.addColorStop(0, 'rgba(251, 191, 36, 0)');
-      g.addColorStop(0.65, `rgba(251, 191, 36, ${(alpha * 0.78).toFixed(2)})`);
-      g.addColorStop(1, `rgba(255, 255, 232, ${(alpha * 0.98).toFixed(2)})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(waveX - 140, 86, 166, 124);
-      for (let i = 0; i < 16; i++) {
-        ctx.fillStyle = '#fef9c3';
-        ctx.fillRect(waveX - 18 - (i * 11) % 115, 96 + (i * 17) % 104, 22, 3.5);
-      }
-    } else if (vfx === 'solar_beam') {
-      const bx = frontX + 46;
-      const g = ctx.createLinearGradient(bx - 52, 0, bx + 52, 0);
-      g.addColorStop(0, 'rgba(249, 115, 22, 0)');
-      g.addColorStop(0.28, `rgba(249, 115, 22, ${(alpha * 0.82).toFixed(2)})`);
-      g.addColorStop(0.5, `rgba(255, 255, 230, ${(alpha * 0.98).toFixed(2)})`);
-      g.addColorStop(0.72, `rgba(249, 115, 22, ${(alpha * 0.82).toFixed(2)})`);
-      g.addColorStop(1, 'rgba(249, 115, 22, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(bx - 52, 0, 104, 194);
-      ctx.strokeStyle = `rgba(254, 240, 138, ${alpha.toFixed(2)})`;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.ellipse(bx, 170, 32 + prog * 95, 16 + prog * 44, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (vfx === 'shield_wall') {
-      const sx = frontX - 10;
-      const g = ctx.createRadialGradient(sx - 20, 145, 10, sx - 20, 145, 125);
-      g.addColorStop(0, `rgba(254, 240, 138, ${(alpha * 0.68).toFixed(2)})`);
-      g.addColorStop(0.55, `rgba(59, 130, 246, ${(alpha * 0.42).toFixed(2)})`);
-      g.addColorStop(1, 'rgba(59, 130, 246, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(sx - 20, 145, 125, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = `rgba(254, 240, 138, ${(alpha * 0.98).toFixed(2)})`;
-      ctx.lineWidth = 8;
-      ctx.beginPath();
-      ctx.arc(sx - 24, 145, 76, -Math.PI * 0.44, Math.PI * 0.44);
-      ctx.stroke();
-      // Rising green-gold healing cross particles over allies
-      for (let i = 0; i < 8; i++) {
-        const hx = sx - 110 + i * 16;
-        const hy = 165 - prog * 55 - (i % 3) * 14;
-        ctx.fillStyle = `rgba(134, 239, 172, ${alpha.toFixed(2)})`;
-        ctx.fillRect(hx - 1.5, hy - 5, 3, 10);
-        ctx.fillRect(hx - 5, hy - 1.5, 10, 3);
-      }
-    } else if (vfx === 'radium_wave') {
-      const r = 28 + prog * 260;
-      ctx.strokeStyle = `rgba(34, 211, 238, ${(alpha * 0.95).toFixed(2)})`;
-      ctx.lineWidth = 9 * alpha + 2;
-      ctx.beginPath();
-      ctx.ellipse(frontX + 18, 148, r, r * 0.58, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(207, 250, 254, ${(alpha * 0.9).toFixed(2)})`;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.ellipse(frontX + 18, 148, r * 0.72, r * 0.4, 0, 0, Math.PI * 2);
-      ctx.stroke();
+    const cx = frontX + 46;
+    const cy = 148;
+    const span = Math.round(36 + (1 - cf) * 44);
+    for (let k = -span; k <= span; k += 4) {
+      ctx.fillStyle = `rgba(254, 249, 195, ${(cf * 0.95).toFixed(2)})`;
+      ctx.fillRect(cx + k, cy + Math.round(k * 0.55), 6, 4);
+      ctx.fillRect(cx + k, cy - Math.round(k * 0.55), 6, 4);
     }
-
-    // Sliding Full-Body SS Heroic Spirit Cut-In Banner across Top-Left!
-    const slideIn = Math.min(1, prog / 0.18);
-    const cutY = 12;
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, alpha * 1.45);
-    const barG = ctx.createLinearGradient(0, cutY, w, cutY);
-    barG.addColorStop(0, 'rgba(180, 83, 9, 0.95)');
-    barG.addColorStop(0.55, 'rgba(30, 22, 12, 0.92)');
-    barG.addColorStop(1, 'rgba(30, 22, 12, 0)');
-    ctx.fillStyle = barG;
-    ctx.fillRect(0, cutY, w * slideIn, 56);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, cutY);
-    ctx.lineTo(w * slideIn, cutY);
-    ctx.moveTo(0, cutY + 56);
-    ctx.lineTo(w * slideIn, cutY + 56);
-    ctx.stroke();
-
-    // Draw actual deterministic 2D Full-Body Portrait of the SS Heroic Spirit!
-    if (spiritPortraitImg && spiritPortraitImg.complete && spiritPortraitImg.naturalWidth > 0) {
-      const px = -40 + slideIn * 52;
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(px, cutY + 3, 44, 50, 7);
-      ctx.clip();
-      ctx.drawImage(spiritPortraitImg, px, cutY + 2, 44, 56);
-      ctx.restore();
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(px, cutY + 3, 44, 50, 7);
-      ctx.stroke();
-    }
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '900 15px Inter, -apple-system, sans-serif';
-    ctx.fillText(`✦ ${battle.activeSpiritCard.name.zh} · 自动释放英灵绝技！`, 68, cutY + 24);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '800 12px Inter, -apple-system, sans-serif';
-    ctx.fillText(battle.activeSpiritCard.activeSkill.name.zh, 68, cutY + 44);
     ctx.restore();
+  }
 
-    // Massive Floating Ultimate Damage & Heal Impact Numbers!
+  // Red Enemy Special Strike Cleave Flash (for non-Great-Empire standard boss hits)
+  if (battle.enemyStrikeFlashTimer > 0 && !enemyUltActive) {
+    const ef = Math.min(1, battle.enemyStrikeFlashTimer / 0.55);
     ctx.save();
-    ctx.globalAlpha = Math.min(1, alpha * 1.4);
+    ctx.fillStyle = `rgba(220, 38, 38, ${(ef * 0.34).toFixed(2)})`;
+    ctx.fillRect(0, 0, w, h);
+    const cx = frontX - 44;
+    const cy = 152;
+    for (let k = -36; k <= 36; k += 4) {
+      ctx.fillStyle = `rgba(254, 202, 202, ${(ef * 0.95).toFixed(2)})`;
+      ctx.fillRect(cx + k, cy - Math.round(k * 0.6), 6, 4);
+    }
+    ctx.restore();
+  }
+
+  // 6. Full-Arena Bespoke 5-Element HD-2D Signature Skill VFX (Enemy General OR Allied SS Spirit!)
+  if (enemyUltActive) {
+    const prog = Math.max(0, Math.min(1, 1 - battle.enemyUltFxTimer / 1.6));
+    const alpha = Math.max(0, 1 - Math.pow(prog, 2.3));
+    renderSignatureSkillVfx(
+      ctx,
+      battle.enemySkillVfxType,
+      prog,
+      alpha,
+      false,
+      frontX,
+      enemyGenBaseX - 24,
+      enemyGenBaseY - 14,
+      generalVisuals?.enemyFullBody ?? bossSprite
+    );
+  }
+
+  if (allyUltActive) {
+    const prog = Math.max(0, Math.min(1, 1 - battle.skillCutinTimer / 1.85));
+    const alpha = Math.max(0, 1 - Math.pow(prog, 2.3));
+    renderSignatureSkillVfx(
+      ctx,
+      battle.allySkillVfxType,
+      prog,
+      alpha,
+      true,
+      frontX,
+      allyGenBaseX + 24,
+      allyGenBaseY - 14,
+      generalVisuals?.allyFullBody ?? allySprite
+    );
+  }
+
+  // 7. Floating Crisp Pixel Damage & Counter Popups
+  if (battle.popups && battle.popups.length > 0) {
+    ctx.save();
     ctx.textAlign = 'center';
-    if (battle.skillDamageDealt > 0) {
-      const dy = 118 - prog * 36;
-      ctx.font = '900 22px Inter, -apple-system, sans-serif';
-      ctx.fillStyle = '#450a0a';
-      ctx.fillText(`-${battle.skillDamageDealt}!`, frontX + 62, dy + 2);
-      ctx.fillStyle = '#fde047';
-      ctx.fillText(`-${battle.skillDamageDealt}!`, frontX + 60, dy);
-    }
-    if (battle.skillHealDone > 0) {
-      const hy = 122 - prog * 30;
-      ctx.font = '900 18px Inter, -apple-system, sans-serif';
-      ctx.fillStyle = '#052e16';
-      ctx.fillText(`+${battle.skillHealDone}`, frontX - 68, hy + 2);
-      ctx.fillStyle = '#4ade80';
-      ctx.fillText(`+${battle.skillHealDone}`, frontX - 70, hy);
+    ctx.textBaseline = 'middle';
+    for (const pop of battle.popups) {
+      const p = Math.min(1, pop.age / Math.max(0.01, pop.maxAge));
+      const alpha = Math.max(0, 1 - Math.pow(p, 1.8));
+      const px = Math.round(pop.x);
+      const py = Math.round(pop.y - p * 34);
+      const sz = Math.round(13 * pop.scale);
+      ctx.globalAlpha = alpha;
+      ctx.font = `900 ${sz}px Inter, -apple-system, sans-serif`;
+      ctx.fillStyle = '#18100a';
+      ctx.fillText(pop.text, px + 2, py + 2);
+      ctx.fillText(pop.text, px - 1, py);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, px, py);
     }
     ctx.restore();
+  }
+
+  // 8. Top Tactical HUD Badges (Wave Pill on Left, Live Counter Pill on Right)
+  drawBattleHudPills(ctx, battle, lang);
+
+  // 9. Center-Top Mid-Battle Tactical Alert Banner (Wave 2 Shift / Enemy Charge / Counter!)
+  if (battle.bannerText && battle.bannerTimer > 0 && !allyUltActive && !enemyUltActive) {
+    drawTacticalAlertBanner(ctx, t(battle.bannerText, lang), battle.bannerTone, battle.bannerTimer);
+  }
+
+  // 10. Dramatic Octopath HD-2D Diagonal Pixel Portrait Cut-In Banners!
+  if (enemyUltActive && !allyUltActive) {
+    drawEnemyUltimateCutinBanner(
+      ctx,
+      battle,
+      frontX,
+      generalVisuals?.enemyPortrait ?? null,
+      lang
+    );
+  }
+  if (allyUltActive) {
+    drawHeroUltimateCutinBanner(ctx, battle, frontX, spiritPortraitImg, lang);
   }
 
   ctx.restore();
 }
 
-function drawMiniatureUnit(
+// ============================================================================
+// Animated Battle General Renderer (ZERO Frozen Sprites!)
+// ============================================================================
+
+function drawPixelSoldier(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  isAlly: boolean,
-  isCommander: boolean,
-  formation: FormationId,
-  ageIndex: number,
-  phase: number
+  opts: {
+    sprite: HTMLImageElement | HTMLCanvasElement;
+    x: number;
+    y: number;
+    isAlly: boolean;
+    isCommander: boolean;
+    size: number;
+    counterGlow: boolean;
+  }
 ): void {
-  const dir = isAlly ? 1 : -1;
-  const primary = isAlly ? '#2563eb' : '#dc2626';
-  const hi = isAlly ? '#60a5fa' : '#f87171';
-  const trim = isAlly ? '#fbbf24' : '#e2e8f0';
-  const scale = isCommander ? 1.2 : 1.0;
+  const { sprite, x, y, isAlly, isCommander, size, counterGlow } = opts;
 
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   ctx.translate(x, y);
-  ctx.scale(scale, scale);
 
-  // Soft 3D ground contact shadow
-  ctx.fillStyle = 'rgba(24, 18, 10, 0.36)';
-  ctx.beginPath();
-  ctx.ellipse(0, 8, formation === 'cavalry' ? 14 : 9, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const sw = Math.round(size * 0.56);
+  ctx.fillStyle = 'rgba(18, 12, 8, 0.45)';
+  ctx.fillRect(-Math.round(sw * 0.5), 4, sw, 6);
 
-  if (isCommander) {
-    ctx.strokeStyle = isAlly ? 'rgba(251, 191, 36, 0.85)' : 'rgba(248, 113, 113, 0.8)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, 8, 14, 6, 0, 0, Math.PI * 2);
-    ctx.stroke();
+  if (isCommander || counterGlow) {
+    const auraCol = counterGlow ? '#fde047' : '#60a5fa';
+    const aw = Math.round(size * 0.72);
+    ctx.fillStyle = auraCol;
+    ctx.fillRect(-Math.round(aw * 0.5), 7, aw, 2);
   }
 
-  let riderDy = 0;
+  ctx.save();
+  if (!isAlly) ctx.scale(-1, 1);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, -Math.round(size * 0.5), -size + 10, size, size);
+  ctx.restore();
 
-  if (formation === 'cavalry') {
-    riderDy = -11;
-    const gallop = Math.sin(phase * 14) * 3;
-    // Miniature armored warhorse
-    ctx.fillStyle = isAlly ? '#7c4a21' : '#3f2a1d';
-    ctx.beginPath();
-    ctx.roundRect(-11, -3 + gallop * 0.25, 22, 9, 4);
-    ctx.fill();
-    // Horse neck & head
-    ctx.beginPath();
-    ctx.moveTo(dir * 7, -2);
-    ctx.lineTo(dir * 13, -11);
-    ctx.lineTo(dir * 16, -7);
-    ctx.lineTo(dir * 11, 2);
-    ctx.closePath();
-    ctx.fill();
-    // Animated legs
-    ctx.strokeStyle = '#3b2210';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(-6, 5);
-    ctx.lineTo(-8 - gallop, 10);
-    ctx.moveTo(6, 5);
-    ctx.lineTo(8 + gallop, 10);
-    ctx.stroke();
-    // Caparison armor cloth
-    ctx.fillStyle = primary;
-    ctx.fillRect(-7, -2, 14, 5);
-  } else if (formation === 'volley' && ageIndex >= 3) {
-    // Wheeled field artillery cannon beside gunner!
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(dir * 4, -2, dir * 11, 4);
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(dir * 5, 4, 4.5, 0, Math.PI * 2);
-    ctx.stroke();
+  ctx.restore();
+}
+
+function drawAnimatedBattleGeneral(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    sprite: HTMLImageElement | HTMLCanvasElement;
+    isModularFull: boolean;
+    x: number;
+    y: number;
+    baseY: number;
+    isAlly: boolean;
+    isGreatEmpire: boolean;
+    timeSec: number;
+    anim: ReturnType<typeof computeGeneralAnimState>;
+    windupFrac: number;
+    stunned: boolean;
+    castingUlt: boolean;
+    nameLabel: string;
   }
+): void {
+  const {
+    sprite,
+    isModularFull,
+    x,
+    y,
+    baseY,
+    isAlly,
+    isGreatEmpire,
+    timeSec,
+    anim,
+    windupFrac,
+    stunned,
+    castingUlt,
+    nameLabel,
+  } = opts;
 
-  // Flowing Commander Cape
-  if (isCommander) {
-    const wave = Math.sin(phase * 10) * 3;
-    ctx.fillStyle = isAlly ? '#f59e0b' : '#991b1b';
-    ctx.beginPath();
-    ctx.moveTo(-dir * 3, -9 + riderDy);
-    ctx.lineTo(-dir * 14, 2 + riderDy + wave);
-    ctx.lineTo(-dir * 6, 4 + riderDy);
-    ctx.closePath();
-    ctx.fill();
-  }
+  const dir = isAlly ? 1 : -1;
+  const drawW = isModularFull ? 78 : isGreatEmpire ? 70 : 64;
+  const drawH = isModularFull ? 88 : isGreatEmpire ? 70 : 64;
 
-  // Legs (for foot soldiers)
-  if (formation !== 'cavalry') {
-    const stride = Math.sin(phase * 12) * 2.5;
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(-2, 1);
-    ctx.lineTo(-3 - stride, 8);
-    ctx.moveTo(2, 1);
-    ctx.lineTo(3 + stride, 8);
-    ctx.stroke();
-  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
 
-  // Armored Torso
-  ctx.fillStyle = primary;
-  ctx.beginPath();
-  ctx.roundRect(-5, -10 + riderDy, 10, 12, 3);
-  ctx.fill();
-  ctx.fillStyle = hi;
-  ctx.fillRect(-4, -9 + riderDy, 4, 9);
+  // 1. Ground Shadow (stays on ground plane `baseY` while general hops!)
+  const shadowW = Math.round(drawW * 0.62);
+  ctx.fillStyle = 'rgba(14, 9, 6, 0.55)';
+  ctx.fillRect(x - Math.round(shadowW * 0.5), baseY + 2, shadowW, 8);
 
-  // Head & Sunlit Metallic Helmet
-  ctx.fillStyle = '#f4cca4';
-  ctx.beginPath();
-  ctx.arc(0, -14 + riderDy, 4.4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = ageIndex >= 2 ? '#e2e8f0' : '#d97706';
-  ctx.beginPath();
-  ctx.arc(0, -15.5 + riderDy, 4.8, Math.PI, 0);
-  ctx.fill();
-
-  if (isCommander || formation === 'phalanx') {
-    // Plumed crest
-    ctx.fillStyle = isCommander ? '#fde047' : primary;
-    ctx.beginPath();
-    ctx.ellipse(-dir * 1, -20.5 + riderDy, 4.5, 2.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Distinct Formation Weapons & Shields
-  if (formation === 'phalanx') {
-    // Gleaming curved tower shield
-    ctx.fillStyle = trim;
-    ctx.beginPath();
-    ctx.roundRect(dir * 4 - (dir < 0 ? 5 : 0), -11 + riderDy, 5, 14, 2);
-    ctx.fill();
-    ctx.fillStyle = primary;
-    ctx.fillRect(dir * 5 - (dir < 0 ? 3 : 0), -9 + riderDy, 3, 10);
-    // Long steel spear
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -5 + riderDy);
-    ctx.lineTo(dir * 19, -11 + riderDy);
-    ctx.stroke();
-  } else if (formation === 'cavalry') {
-    // Couched cavalry lance + fluttering pennant
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(dir * 2, -6 + riderDy);
-    ctx.lineTo(dir * 22, -9 + riderDy);
-    ctx.stroke();
-    ctx.fillStyle = primary;
-    ctx.beginPath();
-    ctx.moveTo(dir * 16, -8 + riderDy);
-    ctx.lineTo(dir * 10, -13 + riderDy);
-    ctx.lineTo(dir * 12, -7 + riderDy);
-    ctx.closePath();
-    ctx.fill();
+  // 2. Rotating Golden (Ally SS Spirit) or Crimson (Enemy General) Magic Circle beneath feet during Ultimate!
+  if (castingUlt) {
+    drawRotatingPixelMagicCircle(ctx, x, baseY + 4, 46, timeSec * (isAlly ? 4.2 : -4.2), isAlly);
   } else {
-    // Curved bow
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 2;
+    // Continuous radiant ground aura beneath Battle General
+    const pulse = 0.72 + Math.sin(timeSec * 6 + (isAlly ? 0 : 2)) * 0.28;
+    const auraGrad = ctx.createRadialGradient(x, baseY + 3, 4, x, baseY + 3, 38);
+    if (isAlly) {
+      auraGrad.addColorStop(0, `rgba(254, 240, 138, ${(0.58 * pulse).toFixed(2)})`);
+      auraGrad.addColorStop(0.55, `rgba(245, 158, 11, ${(0.28 * pulse).toFixed(2)})`);
+      auraGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    } else if (isGreatEmpire) {
+      auraGrad.addColorStop(0, `rgba(239, 68, 68, ${(0.56 * pulse).toFixed(2)})`);
+      auraGrad.addColorStop(0.55, `rgba(245, 158, 11, ${(0.26 * pulse).toFixed(2)})`);
+      auraGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    } else {
+      auraGrad.addColorStop(0, `rgba(192, 132, 252, ${(0.45 * pulse).toFixed(2)})`);
+      auraGrad.addColorStop(1, 'rgba(147, 51, 234, 0)');
+    }
+    ctx.fillStyle = auraGrad;
     ctx.beginPath();
-    ctx.arc(dir * 5, -7 + riderDy, 6, dir > 0 ? -1.1 : Math.PI - 1.1, dir > 0 ? 1.1 : Math.PI + 1.1);
+    ctx.ellipse(x, baseY + 3, 38, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Enemy 2.2s Red Telegraphed Windup Ring!
+  if (!isAlly && windupFrac > 0) {
+    const pulseR = Math.round(48 - windupFrac * 18);
+    ctx.save();
+    ctx.fillStyle = `rgba(220, 38, 38, ${(0.24 + windupFrac * 0.28).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, baseY - 12, pulseR, Math.round(pulseR * 0.56), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = windupFrac > 0.65 ? '#fef08a' : '#ef4444';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(x, baseY - 12, pulseR, Math.round(pulseR * 0.56), 0, 0, Math.PI * 2);
     ctx.stroke();
+    // Swirling converging crimson energy particles during charge
+    for (let k = 0; k < 6; k++) {
+      const ang = timeSec * 8 + (k * Math.PI) / 3;
+      const rad = (1 - windupFrac) * 44 + 10;
+      const px = Math.round(x + Math.cos(ang) * rad);
+      const py = Math.round(y - 30 + Math.sin(ang) * rad * 0.6);
+      ctx.fillStyle = k % 2 === 0 ? '#fef08a' : '#ef4444';
+      ctx.fillRect(px - 2, py - 2, 4, 4);
+    }
+    ctx.restore();
+  }
+
+  // 4. Fluttering Glowing Spirit Cape / Imperial Cloak Wisps trailing behind the General!
+  const capeBaseX = x - dir * 14;
+  const capeBaseY = y - Math.round(drawH * 0.52);
+  for (let c = 0; c < 4; c++) {
+    const wave = Math.round(Math.sin(timeSec * 12 - c * 0.9) * (3 + c));
+    const cx = Math.round(capeBaseX - dir * (c * 6));
+    const cy = Math.round(capeBaseY + c * 5 + wave);
+    ctx.fillStyle = isAlly
+      ? c % 2 === 0
+        ? 'rgba(253, 224, 71, 0.72)'
+        : 'rgba(245, 158, 11, 0.52)'
+      : isGreatEmpire
+      ? c % 2 === 0
+        ? 'rgba(220, 38, 38, 0.78)'
+        : 'rgba(251, 191, 36, 0.55)'
+      : 'rgba(168, 85, 247, 0.62)';
+    ctx.fillRect(cx - 3, cy, 8 - c, 6);
+  }
+
+  // Orbiting glowing spirit wisps around Allied SS Spirit or Great Empire General
+  for (let wIdx = 0; wIdx < 3; wIdx++) {
+    const a = timeSec * 4.5 + (wIdx * Math.PI * 2) / 3;
+    const wx = Math.round(x + Math.cos(a) * 26);
+    const wy = Math.round(y - 32 + Math.sin(a * 1.4) * 16);
+    ctx.fillStyle = isAlly ? '#fef9c3' : isGreatEmpire ? '#fca5a5' : '#e9d5ff';
+    ctx.fillRect(wx - 2, wy - 2, 4, 4);
+    ctx.fillStyle = isAlly ? '#f59e0b' : isGreatEmpire ? '#ef4444' : '#a855f7';
+    ctx.fillRect(wx - 1, wy - 4, 2, 2);
+  }
+
+  // 5. Draw Animated General Sprite (with squash/stretch, lean, lunge, and facing flip!)
+  ctx.save();
+  ctx.translate(x, y + 6);
+  ctx.rotate(dir * anim.leanRad);
+  ctx.scale(dir * anim.scaleX, anim.scaleY);
+  if (stunned) ctx.globalAlpha = 0.78;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
+
+  // Brief white hit-flash highlight overlay when struck!
+  if (anim.hitFlash) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(-Math.round(drawW * 0.5), -drawH, drawW, drawH);
+  }
+  ctx.restore();
+
+  // 6. Active Periodic Attack Choreography: Bright Pixel Crescent Blade Slash / Spirit Orb Strike!
+  if (anim.attackSwingProg > 0) {
+    const sp = anim.attackSwingProg;
+    const slashCx = x + dir * Math.round(20 + sp * 22);
+    const slashCy = y - 34;
+    const arcR = 26;
+
+    // Stepped pixel crescent wave arc
+    ctx.save();
+    for (let step = -4; step <= 4; step++) {
+      const ang = (step / 4) * 1.15 - (1 - sp) * 0.5;
+      const sx = Math.round(slashCx + dir * Math.cos(ang) * arcR);
+      const sy = Math.round(slashCy + Math.sin(ang) * arcR * 1.15);
+      const thick = 6 - Math.abs(step);
+      ctx.fillStyle = isAlly ? '#fef9c3' : '#fecaca';
+      ctx.fillRect(sx - 2, sy - 2, thick + 2, thick + 2);
+      ctx.fillStyle = isAlly ? '#f59e0b' : '#ef4444';
+      ctx.fillRect(sx - dir * 4, sy - 1, thick, thick);
+    }
+
+    // Glowing spirit orb / spear bolt streaking ahead on ranged/mid swing
+    const orbX = Math.round(slashCx + dir * (16 + sp * 46));
+    const orbY = Math.round(slashCy + Math.sin(sp * Math.PI) * -6);
+    ctx.fillStyle = isAlly ? '#f59e0b' : '#dc2626';
+    ctx.fillRect(orbX - 5, orbY - 5, 10, 10);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(orbX - 3, orbY - 3, 6, 6);
+    // Trail pixels
+    ctx.fillStyle = isAlly ? '#fde047' : '#fca5a5';
+    ctx.fillRect(orbX - dir * 10, orbY - 2, 8, 4);
+    ctx.fillRect(orbX - dir * 18, orbY - 1, 6, 2);
+    ctx.restore();
+  }
+
+  // Impact sparks on opposing frontline during strike contact
+  if (anim.impactSparkProg > 0) {
+    const ip = anim.impactSparkProg;
+    const ix = x + dir * 56;
+    const iy = y - 30;
+    const rad = Math.round(6 + ip * 18);
+    ctx.fillStyle = isAlly ? '#fef08a' : '#fca5a5';
+    ctx.fillRect(ix - rad, iy - 1, rad * 2, 2);
+    ctx.fillRect(ix - 1, iy - rad, 2, rad * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ix - 3, iy - 3, 6, 6);
+  }
+
+  // 7. Overhead Status / Crown / Nameplate Badge
+  const topY = y - drawH + 4;
+  if (!isAlly && stunned) {
+    for (let s = 0; s < 3; s++) {
+      const ang = timeSec * 7 + (s * Math.PI * 2) / 3;
+      const sx = Math.round(x + Math.cos(ang) * 18);
+      const sy = Math.round(topY - 4 + Math.sin(ang) * 5);
+      ctx.fillStyle = '#1c120a';
+      ctx.fillRect(sx - 3, sy - 3, 6, 6);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+    ctx.fillStyle = '#1c120a';
+    ctx.fillRect(x - 19, topY - 19, 38, 12);
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 8px Inter, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('STUN!', x, topY - 13);
+  } else if (!isAlly && windupFrac > 0) {
+    const flash = Math.floor(timeSec * 12) % 2 === 0;
+    ctx.fillStyle = '#1c0a0a';
+    ctx.fillRect(x - 24, topY - 17, 48, 12);
+    ctx.fillStyle = flash ? '#ef4444' : '#fde047';
+    ctx.fillRect(x - 23, topY - 16, 46, 10);
+    ctx.fillStyle = '#1c0a0a';
+    ctx.font = '900 8.5px Inter, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('⚠ ULT!', x, topY - 11);
+
+    ctx.fillStyle = '#1c0a0a';
+    ctx.fillRect(x - 24, topY - 3, 48, 5);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x - 23, topY - 2, Math.round(46 * windupFrac), 3);
+  } else if (isAlly || isGreatEmpire) {
+    // Crisp mini crown + general nameplate pill
+    ctx.fillStyle = '#1c1008';
+    ctx.fillRect(x - 6, topY - 12, 12, 6);
+    ctx.fillStyle = isAlly ? '#fde047' : '#f59e0b';
+    ctx.fillRect(x - 5, topY - 9, 10, 2);
+    ctx.fillRect(x - 5, topY - 11, 2, 2);
+    ctx.fillRect(x - 1, topY - 12, 2, 3);
+    ctx.fillRect(x + 3, topY - 11, 2, 2);
+  }
+
+  // Ground General Name Tag (crisp compact ribbon beneath feet)
+  if (nameLabel) {
+    ctx.font = '900 8.5px Inter, -apple-system, sans-serif';
+    const labelStr = nameLabel.length > 10 ? `${nameLabel.slice(0, 9)}…` : nameLabel;
+    const nw = Math.round(ctx.measureText(labelStr).width + 10);
+    const ny = baseY + 12;
+    ctx.fillStyle = '#140c06';
+    ctx.fillRect(x - Math.round(nw * 0.5) - 1, ny - 1, nw + 2, 13);
+    ctx.fillStyle = isAlly ? '#78350f' : isGreatEmpire ? '#7f1d1d' : '#3b0764';
+    ctx.fillRect(x - Math.round(nw * 0.5), ny, nw, 11);
+    ctx.fillStyle = isAlly ? '#fef08a' : '#fecaca';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labelStr, x, ny + 5.8);
   }
 
   ctx.restore();
+}
+
+function drawRotatingPixelMagicCircle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  angle: number,
+  isAlly: boolean
+): void {
+  ctx.save();
+  const mainCol = isAlly ? '#fde047' : '#ef4444';
+  const hiCol = isAlly ? '#ffffff' : '#fde047';
+  const fillCol = isAlly ? 'rgba(251, 191, 36, 0.24)' : 'rgba(220, 38, 38, 0.28)';
+
+  ctx.fillStyle = fillCol;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, radius, radius * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = mainCol;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, radius, radius * 0.34, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = hiCol;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, radius * 0.7, radius * 0.23, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 8 rotating pixel runes around the ellipse
+  for (let i = 0; i < 8; i++) {
+    const a = angle + (i * Math.PI) / 4;
+    const rx = Math.round(cx + Math.cos(a) * radius * 0.86);
+    const ry = Math.round(cy + Math.sin(a) * radius * 0.29);
+    ctx.fillStyle = i % 2 === 0 ? hiCol : mainCol;
+    ctx.fillRect(rx - 2, ry - 2, 4, 4);
+  }
+
+  // Rising light ring rays
+  for (let i = 0; i < 4; i++) {
+    const a = angle * 1.3 + (i * Math.PI) / 2;
+    const rx = Math.round(cx + Math.cos(a) * radius * 0.65);
+    ctx.fillStyle = isAlly ? 'rgba(254, 240, 138, 0.48)' : 'rgba(252, 165, 165, 0.48)';
+    ctx.fillRect(rx - 1, cy - 58, 2, 58);
+  }
+  ctx.restore();
+}
+
+// ============================================================================
+// 5 Bespoke Cinematic Multi-Element HD-2D Skill VFX
+// ============================================================================
+
+function renderSignatureSkillVfx(
+  ctx: CanvasRenderingContext2D,
+  vfxType: SkillVfxType,
+  prog: number,
+  alpha: number,
+  isAlly: boolean,
+  frontX: number,
+  casterX: number,
+  casterY: number,
+  casterSprite: HTMLImageElement | HTMLCanvasElement | null
+): void {
+  const w = DIORAMA_BATTLE_W;
+  const h = DIORAMA_BATTLE_H;
+  const dir = isAlly ? 1 : -1;
+  const targetCenterX = isAlly ? Math.min(w - 90, frontX + 86) : Math.max(90, frontX - 86);
+  const allyCenterX = isAlly ? Math.max(90, frontX - 74) : Math.min(w - 90, frontX + 74);
+
+  const pal = isAlly
+    ? {
+        core: '#ffffff',
+        bright: '#fef08a',
+        main: '#f59e0b',
+        deep: '#ea580c',
+        accent: '#38bdf8',
+        flash: 'rgba(255, 251, 214,',
+      }
+    : {
+        core: '#ffffff',
+        bright: '#fde047',
+        main: '#ef4444',
+        deep: '#991b1b',
+        accent: '#f97316',
+        flash: 'rgba(254, 202, 202,',
+      };
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  // Initial cinematic impact flash
+  if (prog < 0.14) {
+    ctx.fillStyle = `${pal.flash} ${((1 - prog / 0.14) * 0.62).toFixed(2)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  if (vfxType === 'meteor_barrage') {
+    // 1. METEOR BARRAGE: 6 diagonal blazing pixel meteors / siege cannonballs streaking down
+    //    with glowing fire tails, impact craters, rising smoke & explosive rings!
+    const meteors = [
+      { tx: targetCenterX - 56, ty: 158, delay: 0.0 },
+      { tx: targetCenterX - 18, ty: 184, delay: 0.08 },
+      { tx: targetCenterX + 26, ty: 150, delay: 0.14 },
+      { tx: targetCenterX + 60, ty: 178, delay: 0.2 },
+      { tx: targetCenterX - 34, ty: 204, delay: 0.26 },
+      { tx: targetCenterX + 12, ty: 196, delay: 0.32 },
+    ];
+    for (let i = 0; i < meteors.length; i++) {
+      const m = meteors[i];
+      const mp = (prog - m.delay) / 0.56;
+      if (mp < 0) continue;
+
+      if (mp < 0.52) {
+        // Streaking blazing meteor from upper diagonal sky
+        const fp = mp / 0.52;
+        const startX = m.tx - dir * 135;
+        const startY = m.ty - 175;
+        const mx = Math.round(startX + (m.tx - startX) * fp);
+        const my = Math.round(startY + (m.ty - startY) * fp);
+
+        // Stepped fiery tail pixels
+        for (let tStep = 1; tStep <= 9; tStep++) {
+          const tx = Math.round(mx - dir * tStep * 7);
+          const ty = Math.round(my - tStep * 9);
+          const sz = Math.max(4, 16 - tStep);
+          ctx.fillStyle = tStep < 3 ? pal.bright : tStep < 6 ? pal.main : pal.deep;
+          ctx.globalAlpha = Math.max(0.15, alpha * (1 - tStep * 0.09));
+          ctx.fillRect(tx - Math.round(sz / 2), ty - Math.round(sz / 2), sz, sz);
+        }
+        // Meteor core rock + white-hot front
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#1c0e08';
+        ctx.fillRect(mx - 10, my - 10, 20, 20);
+        ctx.fillStyle = pal.main;
+        ctx.fillRect(mx - 8, my - 8, 16, 16);
+        ctx.fillStyle = pal.bright;
+        ctx.fillRect(mx - 5, my - 5, 10, 10);
+        ctx.fillStyle = pal.core;
+        ctx.fillRect(mx - 2, my - 2, 5, 5);
+      } else {
+        // Ground crater explosion + expanding shock ring + rising smoke & embers!
+        const ep = Math.min(1, (mp - 0.52) / 0.48);
+        const eAlpha = Math.max(0, (1 - ep) * alpha);
+        const ringR = Math.round(14 + ep * 48);
+
+        // Scorched pixel crater
+        ctx.globalAlpha = eAlpha * 0.7;
+        ctx.fillStyle = '#1c0c08';
+        ctx.fillRect(m.tx - 18, m.ty - 4, 36, 10);
+
+        // Expanding explosive ring
+        ctx.globalAlpha = eAlpha;
+        ctx.strokeStyle = ep < 0.35 ? pal.core : pal.bright;
+        ctx.lineWidth = Math.max(2, 6 * (1 - ep));
+        ctx.beginPath();
+        ctx.ellipse(m.tx, m.ty, ringR, Math.round(ringR * 0.42), 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Fireball eruption column + rising pixel smoke
+        const colH = Math.round((1 - ep * 0.5) * 44);
+        ctx.fillStyle = pal.deep;
+        ctx.fillRect(m.tx - 12, m.ty - colH, 24, colH);
+        ctx.fillStyle = pal.main;
+        ctx.fillRect(m.tx - 8, m.ty - Math.round(colH * 0.8), 16, Math.round(colH * 0.8));
+        ctx.fillStyle = pal.core;
+        ctx.fillRect(m.tx - 4, m.ty - Math.round(colH * 0.5), 8, Math.round(colH * 0.5));
+
+        // Flying smoke & ember pixels
+        for (let k = 0; k < 5; k++) {
+          const sx = Math.round(m.tx + Math.sin(k * 2.1 + i) * (12 + ep * 32));
+          const sy = Math.round(m.ty - 8 - ep * (34 + k * 8));
+          ctx.fillStyle = k % 2 === 0 ? pal.bright : '#57534e';
+          ctx.fillRect(sx - 3, sy - 3, 6, 6);
+        }
+      }
+    }
+  } else if (vfxType === 'arrow_tempest') {
+    // 2. ARROW TEMPEST: Fan of 24 radiant pixel light-spears / flaming arrows launching upward
+    //    and piercing diagonally across the entire target army with vertical light impact spikes!
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      const delay = (i % 8) * 0.045;
+      const ap = (prog - delay) / 0.65;
+      if (ap < 0 || ap > 1.15) continue;
+
+      const laneX = targetCenterX - 78 + (i % 8) * 22 + Math.floor(i / 8) * 5;
+      const laneY = 140 + Math.floor(i / 8) * 26;
+
+      if (ap < 0.34) {
+        // Phase A: Fanning launch streaks shooting skyward from caster side!
+        const lp = ap / 0.34;
+        const spread = ((i % 8) - 3.5) * 9;
+        const lx = Math.round(casterX + dir * (16 + lp * 70) + spread * lp);
+        const ly = Math.round(casterY - 12 - lp * 135);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pal.main;
+        ctx.fillRect(lx - 2, ly - 10, 4, 22);
+        ctx.fillStyle = pal.core;
+        ctx.fillRect(lx - 1, ly - 12, 2, 16);
+      } else if (ap < 0.72) {
+        // Phase B: Diagonal piercing rain of 24 radiant pixel light-spears!
+        const rp = (ap - 0.34) / 0.38;
+        const sx = laneX - dir * 75;
+        const sy = laneY - 140;
+        const ax = Math.round(sx + (laneX - sx) * rp);
+        const ay = Math.round(sy + (laneY - sy) * rp);
+
+        ctx.globalAlpha = alpha;
+        // Glowing spear shaft (diagonal stepped pixels)
+        for (let seg = 0; seg < 6; seg++) {
+          const px = Math.round(ax - dir * seg * 4);
+          const py = Math.round(ay - seg * 7);
+          ctx.fillStyle = seg === 0 ? pal.core : seg < 3 ? pal.bright : pal.main;
+          ctx.fillRect(px - 2, py - 2, 4, 5);
+        }
+        // Bright spear tip flare
+        ctx.fillStyle = pal.core;
+        ctx.fillRect(ax - 3, ay - 3, 6, 6);
+      } else {
+        // Phase C: Tall vertical light impact spikes + shock dust!
+        const ip = Math.min(1, (ap - 0.72) / 0.35);
+        const iAlpha = Math.max(0, (1 - ip) * alpha);
+        const spikeH = Math.round((1 - ip * 0.45) * 52);
+        ctx.globalAlpha = iAlpha;
+        ctx.fillStyle = pal.main;
+        ctx.fillRect(laneX - 4, laneY - spikeH, 8, spikeH);
+        ctx.fillStyle = pal.core;
+        ctx.fillRect(laneX - 2, laneY - Math.round(spikeH * 0.85), 4, Math.round(spikeH * 0.85));
+        ctx.fillStyle = pal.bright;
+        const ringW = Math.round(10 + ip * 22);
+        ctx.fillRect(laneX - Math.round(ringW / 2), laneY - 2, ringW, 4);
+      }
+    }
+  } else if (vfxType === 'dragon_slash') {
+    // 3. DRAGON SLASH: 3 glowing translucent afterimages dashing through the battlefield
+    //    + 3 colossal criss-crossing crescent blade waves + shattering vertical lightning pillar + pixel debris!
+    // Afterimages dashing across battlefield
+    if (prog < 0.65 && casterSprite && isDrawableImage(casterSprite)) {
+      const dashProg = Math.min(1, prog / 0.42);
+      for (let g = 0; g < 3; g++) {
+        const gp = Math.max(0, dashProg - g * 0.16);
+        const gx = Math.round(casterX + (targetCenterX - casterX) * gp);
+        const gy = Math.round(casterY - Math.sin(gp * Math.PI) * 18);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (0.52 - g * 0.14) * alpha);
+        ctx.translate(gx, gy + 16);
+        ctx.scale(dir, 1);
+        ctx.drawImage(casterSprite, -34, -78, 68, 78);
+        ctx.restore();
+        // Horizontal golden/crimson speed streak behind afterimage
+        ctx.globalAlpha = alpha * 0.75;
+        ctx.fillStyle = g === 0 ? pal.core : pal.bright;
+        ctx.fillRect(Math.min(casterX, gx), gy - 20 + g * 10, Math.abs(gx - casterX), 3);
+      }
+    }
+
+    // 3 colossal criss-crossing crescent blade waves!
+    const slashes = [
+      { cx: targetCenterX - 18, cy: 146, angle: -0.45, delay: 0.12 },
+      { cx: targetCenterX + 16, cy: 162, angle: 0.48, delay: 0.24 },
+      { cx: targetCenterX, cy: 152, angle: -0.12, delay: 0.36 },
+    ];
+    for (let s = 0; s < slashes.length; s++) {
+      const sl = slashes[s];
+      const sp = Math.max(0, Math.min(1, (prog - sl.delay) / 0.48));
+      if (sp <= 0) continue;
+      const sAlpha = Math.max(0, (1 - Math.pow(sp, 2)) * alpha);
+      const halfSpan = Math.round(45 + sp * 78);
+
+      ctx.save();
+      ctx.globalAlpha = sAlpha;
+      ctx.translate(sl.cx, sl.cy);
+      ctx.rotate(sl.angle * dir);
+      // Outer fiery crescent aura
+      ctx.fillStyle = pal.deep;
+      ctx.fillRect(-halfSpan, -9, halfSpan * 2, 18);
+      ctx.fillStyle = pal.main;
+      ctx.fillRect(-halfSpan + 6, -6, (halfSpan - 6) * 2, 12);
+      ctx.fillStyle = pal.bright;
+      ctx.fillRect(-halfSpan + 12, -3, (halfSpan - 12) * 2, 6);
+      ctx.fillStyle = pal.core;
+      ctx.fillRect(-halfSpan + 16, -1, (halfSpan - 16) * 2, 3);
+      ctx.restore();
+    }
+
+    // Shattering vertical golden/crimson lightning pillar + flying pixel debris!
+    if (prog > 0.22) {
+      const lp = Math.min(1, (prog - 0.22) / 0.65);
+      const lAlpha = Math.max(0, (1 - lp * 0.85) * alpha);
+      const pillarW = Math.round(58 * (1 - lp * 0.55));
+      ctx.globalAlpha = lAlpha;
+      ctx.fillStyle = pal.deep;
+      ctx.fillRect(targetCenterX - pillarW, 0, pillarW * 2, 206);
+      ctx.fillStyle = pal.main;
+      ctx.fillRect(targetCenterX - Math.round(pillarW * 0.65), 0, Math.round(pillarW * 1.3), 206);
+      ctx.fillStyle = pal.core;
+      ctx.fillRect(targetCenterX - Math.round(pillarW * 0.28), 0, Math.round(pillarW * 0.56), 206);
+
+      // Jagged pixel lightning bolt down center
+      for (let ly = 10; ly < 200; ly += 14) {
+        const zig = ((Math.floor(ly / 14 + prog * 18) % 3) - 1) * 14;
+        ctx.fillStyle = pal.bright;
+        ctx.fillRect(targetCenterX + zig - 3, ly, 6, 14);
+      }
+
+      // Flying pixel debris & sparks
+      for (let d = 0; d < 14; d++) {
+        const ang = (d / 14) * Math.PI * 2;
+        const dist = 16 + lp * 96;
+        const dx = Math.round(targetCenterX + Math.cos(ang) * dist);
+        const dy = Math.round(176 + Math.sin(ang) * dist * 0.6 - lp * 28);
+        ctx.fillStyle = d % 3 === 0 ? pal.core : d % 2 === 0 ? pal.bright : pal.main;
+        ctx.fillRect(dx - 3, dy - 3, 6, 6);
+      }
+    }
+  } else if (vfxType === 'aegis_sanctuary') {
+    // 4. AEGIS SANCTUARY: Expanding geometric golden hex/octagon shield dome over caster's allies (+HP shimmer)
+    //    + twin vertical heavenly judgment beams blasting enemy lines!
+    const domeR = Math.round(42 + Math.min(1, prog * 1.6) * 76);
+    const domeCx = allyCenterX;
+    const domeCy = 166;
+
+    // Translucent radiant sanctuary dome fill
+    ctx.globalAlpha = alpha * 0.42;
+    const g = ctx.createRadialGradient(domeCx, domeCy, 8, domeCx, domeCy, domeR);
+    g.addColorStop(0, pal.bright);
+    g.addColorStop(0.55, isAlly ? '#3b82f6' : '#dc2626');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(domeCx, domeCy, domeR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Geometric pixel octagon shield frame + inner hex lattice!
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.strokeStyle = pal.bright;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    for (let v = 0; v <= 8; v++) {
+      const a = (v / 8) * Math.PI * 2 + prog * 0.6;
+      const vx = Math.round(domeCx + Math.cos(a) * domeR);
+      const vy = Math.round(domeCy + Math.sin(a) * domeR * 0.72);
+      if (v === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = pal.core;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let v = 0; v <= 6; v++) {
+      const a = (v / 6) * Math.PI * 2 - prog * 0.9;
+      const vx = Math.round(domeCx + Math.cos(a) * domeR * 0.66);
+      const vy = Math.round(domeCy + Math.sin(a) * domeR * 0.48);
+      if (v === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.stroke();
+
+    // Floating +HP healing shimmer pixel crosses over allies
+    for (let i = 0; i < 8; i++) {
+      const hx = Math.round(domeCx - 64 + i * 18);
+      const hy = Math.round(186 - prog * 68 - (i % 3) * 16);
+      ctx.fillStyle = isAlly ? '#4ade80' : '#fde047';
+      ctx.fillRect(hx - 2, hy - 6, 4, 12);
+      ctx.fillRect(hx - 6, hy - 2, 12, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(hx - 1, hy - 1, 2, 2);
+    }
+
+    // Twin towering heavenly judgment beams blasting opposing lines!
+    const beamOffsets = [-34, 34];
+    for (const bo of beamOffsets) {
+      const bx = targetCenterX + bo;
+      const bw = Math.round(28 * (1 - prog * 0.35));
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.fillStyle = pal.deep;
+      ctx.fillRect(bx - bw, 0, bw * 2, 198);
+      ctx.fillStyle = pal.bright;
+      ctx.fillRect(bx - Math.round(bw * 0.62), 0, Math.round(bw * 1.24), 198);
+      ctx.fillStyle = pal.core;
+      ctx.fillRect(bx - Math.round(bw * 0.28), 0, Math.round(bw * 0.56), 198);
+      // Ground blast ring
+      const ringW = Math.round(24 + prog * 54);
+      ctx.fillStyle = pal.bright;
+      ctx.fillRect(bx - ringW, 192, ringW * 2, 5);
+      ctx.fillStyle = pal.core;
+      ctx.fillRect(bx - Math.round(ringW * 0.6), 194, Math.round(ringW * 1.2), 2);
+    }
+  } else {
+    // 5. ARCANE NOVA: Spinning luminous pixel rune circles under enemy troops
+    //    erupting into 5 rising arcane fire/starlight pillars and swirling vortex sparks!
+    const runeCol = isAlly ? '#22d3ee' : '#f97316';
+    const runeCore = isAlly ? '#e0f2fe' : '#fef08a';
+    const runeDeep = isAlly ? '#1d4ed8' : '#b91c1c';
+
+    // Master spinning rune circle under enemy army
+    ctx.globalAlpha = alpha;
+    const mainR = Math.round(48 + Math.min(1, prog * 1.8) * 58);
+    ctx.fillStyle = isAlly ? 'rgba(34, 211, 238, 0.22)' : 'rgba(239, 68, 68, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(targetCenterX, 182, mainR, Math.round(mainR * 0.34), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = runeCol;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(targetCenterX, 182, mainR, Math.round(mainR * 0.34), 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 5 erupting arcane fire / starlight pillars!
+    const pillars = [-64, -32, 0, 32, 64];
+    for (let i = 0; i < pillars.length; i++) {
+      const px = targetCenterX + pillars[i];
+      const py = 186 - Math.abs(pillars[i]) * 0.16;
+      const pDelay = Math.abs(i - 2) * 0.06;
+      const pp = Math.max(0, Math.min(1, (prog - pDelay) / 0.72));
+      if (pp <= 0) continue;
+
+      const pH = Math.round(Math.sin(Math.min(1, pp * 1.4) * Math.PI * 0.5) * 186);
+      const pw = Math.round((16 - Math.abs(i - 2) * 2) * (1 - pp * 0.35));
+
+      ctx.globalAlpha = alpha * (1 - pp * 0.35);
+      ctx.fillStyle = runeDeep;
+      ctx.fillRect(px - pw, py - pH, pw * 2, pH);
+      ctx.fillStyle = runeCol;
+      ctx.fillRect(px - Math.round(pw * 0.65), py - pH, Math.round(pw * 1.3), pH);
+      ctx.fillStyle = runeCore;
+      ctx.fillRect(px - Math.round(pw * 0.28), py - pH, Math.round(pw * 0.56), pH);
+      // Base rune ring per pillar
+      ctx.fillStyle = runeCore;
+      ctx.fillRect(px - pw - 4, py - 2, (pw + 4) * 2, 4);
+    }
+
+    // Swirling vortex sparks rising skyward
+    for (let s = 0; s < 18; s++) {
+      const ang = prog * 11 + (s * Math.PI * 2) / 18;
+      const r = 18 + (s % 5) * 18;
+      const sx = Math.round(targetCenterX + Math.cos(ang) * r);
+      const sy = Math.round(190 - ((prog * 1.5 + s * 0.08) % 1) * 170);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s % 2 === 0 ? runeCore : runeCol;
+      ctx.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+  }
+
+  ctx.restore();
+}
+
+// ============================================================================
+// HUD Pills, Tactical Alert Banners & Octopath Diagonal Cut-In Banners
+// ============================================================================
+
+function drawBattleHudPills(
+  ctx: CanvasRenderingContext2D,
+  battle: LiveBattleState,
+  lang: Lang
+): void {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  // Top-left Wave / Great Empire Badge
+  const waveTxt = battle.isGreatEmpire
+    ? `👑 ${tr('war.great_empire_tag', undefined, lang)} · ${battle.wave === 2 ? 'II' : 'I'}`
+    : battle.wave === 2
+    ? tr('war.wave_2', undefined, lang)
+    : tr('war.wave_1', undefined, lang);
+  ctx.font = '900 9.5px Inter, -apple-system, sans-serif';
+  const ww = Math.round(ctx.measureText(waveTxt).width + 16);
+  ctx.fillStyle = '#1a120a';
+  ctx.fillRect(10, 8, ww, 18);
+  ctx.fillStyle = battle.isGreatEmpire ? '#fde047' : battle.wave === 2 ? '#ef4444' : '#d97706';
+  ctx.fillRect(11, 9, ww - 2, 1);
+  ctx.fillRect(11, 24, ww - 2, 1);
+  ctx.fillStyle = battle.isGreatEmpire ? '#5c1116' : battle.wave === 2 ? '#450a0a' : '#1e1b2e';
+  ctx.fillRect(11, 10, ww - 2, 14);
+  ctx.fillStyle = battle.isGreatEmpire ? '#fef08a' : battle.wave === 2 ? '#fecaca' : '#fef08a';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(waveTxt, 18, 17.5);
+
+  // Top-right Live Formation Counter Badge
+  const cTxt =
+    battle.counterState === 'advantage'
+      ? tr('war.counter_win', { pct: 35 }, lang)
+      : battle.counterState === 'disadvantage'
+      ? tr('war.counter_lose', undefined, lang)
+      : tr('war.counter_even', undefined, lang);
+  const cw = Math.round(ctx.measureText(cTxt).width + 16);
+  const cx = DIORAMA_BATTLE_W - 10 - cw;
+  ctx.fillStyle = '#1a120a';
+  ctx.fillRect(cx, 8, cw, 18);
+  ctx.fillStyle =
+    battle.counterState === 'advantage'
+      ? '#eab308'
+      : battle.counterState === 'disadvantage'
+      ? '#ef4444'
+      : '#64748b';
+  ctx.fillRect(cx + 1, 9, cw - 2, 1);
+  ctx.fillRect(cx + 1, 24, cw - 2, 1);
+  ctx.fillStyle =
+    battle.counterState === 'advantage'
+      ? '#14532d'
+      : battle.counterState === 'disadvantage'
+      ? '#450a0a'
+      : '#1e293b';
+  ctx.fillRect(cx + 1, 10, cw - 2, 14);
+  ctx.fillStyle =
+    battle.counterState === 'advantage'
+      ? '#fef08a'
+      : battle.counterState === 'disadvantage'
+      ? '#fecaca'
+      : '#e2e8f0';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(cTxt, cx + cw * 0.5, 17.5);
+
+  ctx.restore();
+}
+
+function drawTacticalAlertBanner(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  tone: 'gold' | 'crimson' | 'cyan',
+  timer: number
+): void {
+  const alpha = Math.min(1, timer * 3);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = alpha;
+  ctx.font = '900 11.5px Inter, -apple-system, sans-serif';
+  const tw = Math.min(DIORAMA_BATTLE_W - 32, Math.round(ctx.measureText(text).width + 28));
+  const bx = Math.round((DIORAMA_BATTLE_W - tw) * 0.5);
+  const by = 34;
+  const bh = 26;
+
+  const rim = tone === 'gold' ? '#fde047' : tone === 'crimson' ? '#f87171' : '#38bdf8';
+  const fill = tone === 'gold' ? '#422006' : tone === 'crimson' ? '#450a0a' : '#0c2340';
+
+  ctx.fillStyle = '#120a06';
+  ctx.fillRect(bx - 2, by - 2, tw + 4, bh + 4);
+  ctx.fillStyle = rim;
+  ctx.fillRect(bx, by, tw, bh);
+  ctx.fillStyle = fill;
+  ctx.fillRect(bx + 2, by + 2, tw - 4, bh - 4);
+
+  ctx.fillStyle = '#fffbeb';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, DIORAMA_BATTLE_W * 0.5, by + bh * 0.5 + 0.5);
+  ctx.restore();
+}
+
+/** Octopath-Style Golden Diagonal Cut-In Banner for Allied SS Eternal Spirit Ultimate! */
+function drawHeroUltimateCutinBanner(
+  ctx: CanvasRenderingContext2D,
+  battle: LiveBattleState,
+  frontX: number,
+  spiritPortraitImg: HTMLImageElement | HTMLCanvasElement | null,
+  lang: Lang
+): void {
+  if (!battle.activeSpiritCard) return;
+  const w = DIORAMA_BATTLE_W;
+  const prog = Math.max(0, Math.min(1, 1 - battle.skillCutinTimer / 1.85));
+  const alpha = Math.max(0, 1 - Math.pow(prog, 2.3));
+  const slideIn = Math.min(1, prog / 0.14);
+  const cutY = 30;
+  const heroName = t(battle.activeSpiritCard.name, lang);
+  const skillName = battle.activeSpiritCard.activeSkill
+    ? t(battle.activeSpiritCard.activeSkill.name, lang)
+    : tr('war.ult_fired', undefined, lang);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = Math.min(1, alpha * 1.45);
+  const barW = Math.round(w * slideIn);
+
+  // Diagonal Octopath slanted golden banner ribbon
+  const barG = ctx.createLinearGradient(0, cutY, w, cutY);
+  barG.addColorStop(0, battle.lastSkillWasPerfect ? 'rgba(202, 138, 4, 0.97)' : 'rgba(146, 64, 14, 0.96)');
+  barG.addColorStop(0.62, 'rgba(24, 18, 12, 0.94)');
+  barG.addColorStop(1, 'rgba(24, 18, 12, 0)');
+  ctx.fillStyle = barG;
+  ctx.beginPath();
+  ctx.moveTo(0, cutY);
+  ctx.lineTo(barW, cutY);
+  ctx.lineTo(Math.max(0, barW - 24), cutY + 58);
+  ctx.lineTo(0, cutY + 58);
+  ctx.closePath();
+  ctx.fill();
+
+  // Horizontal golden speed lines inside cut-in
+  for (let i = 0; i < 6; i++) {
+    const lx = Math.round(((prog * 420 + i * 87) % Math.max(40, barW - 20)));
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+    ctx.fillRect(lx, cutY + 8 + i * 8, 46, 2);
+  }
+
+  ctx.fillStyle = '#1c1208';
+  ctx.fillRect(0, cutY - 2, barW, 2);
+  ctx.fillRect(0, cutY + 58, Math.max(0, barW - 22), 2);
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(0, cutY, barW, 2);
+  ctx.fillRect(0, cutY + 56, Math.max(0, barW - 22), 2);
+
+  if (isDrawableImage(spiritPortraitImg)) {
+    const px = Math.round(-46 + slideIn * 58);
+    ctx.fillStyle = '#1c1208';
+    ctx.fillRect(px - 2, cutY + 2, 52, 54);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(px - 1, cutY + 3, 50, 52);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(spiritPortraitImg, px + 1, cutY + 5, 46, 48);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '900 14px Inter, -apple-system, sans-serif';
+  const titleBadge = battle.lastSkillWasPerfect
+    ? tr('war.perfect_counter_tag', undefined, lang)
+    : tr('war.ult_fired', undefined, lang);
+  ctx.fillText(`✦ ${heroName} · ${titleBadge}`, 72, cutY + 21);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 12px Inter, -apple-system, sans-serif';
+  ctx.fillText(skillName, 72, cutY + 42);
+  ctx.restore();
+
+  // Giant Impact Damage & Heal Callouts
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha * 1.4);
+  ctx.textAlign = 'center';
+  if (battle.skillDamageDealt > 0) {
+    const dy = Math.round(122 - prog * 34);
+    ctx.font = `900 ${battle.lastSkillWasPerfect ? 26 : 22}px Inter, -apple-system, sans-serif`;
+    ctx.fillStyle = '#290707';
+    ctx.fillText(`-${battle.skillDamageDealt}!`, frontX + 64, dy + 2);
+    ctx.fillStyle = battle.lastSkillWasPerfect ? '#fef08a' : '#fde047';
+    ctx.fillText(`-${battle.skillDamageDealt}!`, frontX + 62, dy);
+  }
+  if (battle.skillHealDone > 0) {
+    const hy = Math.round(128 - prog * 28);
+    ctx.font = '900 18px Inter, -apple-system, sans-serif';
+    ctx.fillStyle = '#052e16';
+    ctx.fillText(`+${battle.skillHealDone}`, frontX - 68, hy + 2);
+    ctx.fillStyle = '#4ade80';
+    ctx.fillText(`+${battle.skillHealDone}`, frontX - 70, hy);
+  }
+  ctx.restore();
+}
+
+/** Octopath-Style Crimson Diagonal Cut-In Banner for Great Empire Enemy General Ultimate! */
+function drawEnemyUltimateCutinBanner(
+  ctx: CanvasRenderingContext2D,
+  battle: LiveBattleState,
+  frontX: number,
+  enemyPortraitImg: HTMLImageElement | HTMLCanvasElement | null,
+  lang: Lang
+): void {
+  const w = DIORAMA_BATTLE_W;
+  const prog = Math.max(0, Math.min(1, 1 - battle.enemyUltFxTimer / 1.6));
+  const alpha = Math.max(0, 1 - Math.pow(prog, 2.3));
+  const slideIn = Math.min(1, prog / 0.14);
+  const cutY = 30;
+  const genName = battle.rival.enemyGeneralName
+    ? t(battle.rival.enemyGeneralName, lang)
+    : t(battle.rival.name, lang);
+  const skillName = battle.rival.enemySkillName
+    ? t(battle.rival.enemySkillName, lang)
+    : tr('war.enemy_ult_fired', undefined, lang);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = Math.min(1, alpha * 1.45);
+  const barW = Math.round(w * slideIn);
+  const startX = w - barW;
+
+  const barG = ctx.createLinearGradient(w, cutY, 0, cutY);
+  barG.addColorStop(0, 'rgba(153, 27, 27, 0.97)');
+  barG.addColorStop(0.62, 'rgba(28, 10, 14, 0.94)');
+  barG.addColorStop(1, 'rgba(28, 10, 14, 0)');
+  ctx.fillStyle = barG;
+  ctx.beginPath();
+  ctx.moveTo(w, cutY);
+  ctx.lineTo(startX, cutY);
+  ctx.lineTo(Math.min(w, startX + 24), cutY + 58);
+  ctx.lineTo(w, cutY + 58);
+  ctx.closePath();
+  ctx.fill();
+
+  for (let i = 0; i < 6; i++) {
+    const lx = Math.round(w - ((prog * 420 + i * 87) % Math.max(40, barW - 20)) - 46);
+    ctx.fillStyle = 'rgba(252, 165, 165, 0.35)';
+    ctx.fillRect(lx, cutY + 8 + i * 8, 46, 2);
+  }
+
+  ctx.fillStyle = '#1c070a';
+  ctx.fillRect(startX, cutY - 2, barW, 2);
+  ctx.fillRect(Math.min(w, startX + 22), cutY + 58, Math.max(0, barW - 22), 2);
+  ctx.fillStyle = '#f87171';
+  ctx.fillRect(startX, cutY, barW, 2);
+  ctx.fillRect(Math.min(w, startX + 22), cutY + 56, Math.max(0, barW - 22), 2);
+
+  if (isDrawableImage(enemyPortraitImg)) {
+    const px = Math.round(w - slideIn * 58);
+    ctx.fillStyle = '#1c070a';
+    ctx.fillRect(px - 2, cutY + 2, 52, 54);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(px - 1, cutY + 3, 50, 52);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(enemyPortraitImg, px + 1, cutY + 5, 46, 48);
+  }
+
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fca5a5';
+  ctx.font = '900 14px Inter, -apple-system, sans-serif';
+  ctx.fillText(`👑 ${genName} · ${tr('war.enemy_ult_fired', undefined, lang)}`, w - 72, cutY + 21);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '800 12px Inter, -apple-system, sans-serif';
+  ctx.fillText(skillName, w - 72, cutY + 42);
+  ctx.restore();
+
+  if (battle.enemyUltDamageDealt > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, alpha * 1.4);
+    ctx.textAlign = 'center';
+    const dy = Math.round(122 - prog * 34);
+    ctx.font = '900 24px Inter, -apple-system, sans-serif';
+    ctx.fillStyle = '#1c070a';
+    ctx.fillText(`-${battle.enemyUltDamageDealt}!`, frontX - 62, dy + 2);
+    ctx.fillStyle = '#f87171';
+    ctx.fillText(`-${battle.enemyUltDamageDealt}!`, frontX - 64, dy);
+    ctx.restore();
+  }
 }

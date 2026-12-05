@@ -7,5 +7,12 @@
       "fitWidth": true,
       "fitHeight": false
     }
+  },
+  "splashScreen": {
+    "displayRatio": 0,
+    "totalTime": 0,
+    "logo": {
+      "type": "none"
+    }
   }
 }

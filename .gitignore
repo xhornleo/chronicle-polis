@@ -10,5 +10,11 @@ library/
 temp/
 local/
 
+# Local secrets & deploy overrides (NEVER commit)
+.env
+.env.local
+.env.*.local
+deploy.local.json
+
 # OS & editor files
 .DS_Store
