@@ -2,7 +2,6 @@ import {
   addDesktopShortcut,
   getLocalDateKey,
   hasReturnedFromSidebar,
-  openSidebarMission,
   reportDesktopMissionGranted,
   reportSidebarMissionGranted,
 } from '../../cocos/TikTokMinisBridge';
@@ -951,8 +950,84 @@ export function triggerDesktopPerkAction(
 }
 
 /**
- * Shared direct action for the top-level Sidebar Revisit perk (called from Title Screen,
+ * Shared reward granter for the Daily Sidebar Revisit bonus (works identically on Title Screen,
+ * with or without an existing save, and In-Game).
+ */
+export function grantSidebarPerkReward(
+  app: NativeAppContext,
+  onFeedback?: (msg: string) => void
+): boolean {
+  const set = app.settings;
+  const today = getLocalDateKey();
+  if (set.sidebarClaimedDate === today || set.sidebarRewardedDate === today) {
+    const msg = app.tr('tt.sidebar_done');
+    app.showToast(msg, 'rgba(74, 222, 128, 0.88)');
+    onFeedback?.(msg);
+    return false;
+  }
+
+  set.sidebarClaimedDate = today;
+  set.sidebarRewardedDate = today;
+  set.sidebarClicked = true;
+  app.persistSettings();
+
+  let grantedGold = 250;
+  if (app.screenMode === 'game') {
+    const res = app.engine.claimSidebarReward();
+    grantedGold = res.gold;
+    app.saveNow(false);
+  } else if (app.savedEnvelope?.state) {
+    const savedAge = AGES[Math.min(AGES.length - 1, app.savedEnvelope.state.ageIndex)] ?? AGES[0];
+    grantedGold = Math.round(250 * savedAge.popMultiplier);
+    app.savedEnvelope.state.packsAvailable += 2;
+    app.savedEnvelope.state.gold += grantedGold;
+    const updated = saveGameState(app.savedEnvelope.state);
+    if (updated) app.savedEnvelope = updated;
+  } else {
+    queuePendingTitleRewards(2, 250);
+  }
+
+  reportSidebarMissionGranted();
+  app.audio.playQuestClaim();
+  const msg = app.tr('tt.sidebar_claimed_toast');
+  app.showToast(msg, 'rgba(74, 222, 128, 0.94)');
+  app.spawnParticles(
+    app.viewport.width * 0.5,
+    app.viewport.height * 0.34,
+    24,
+    ['#4ade80', '#38bdf8', '#fde047'],
+    165
+  );
+  app.spawnFloatText(
+    app.viewport.width * 0.5,
+    app.viewport.height * 0.32,
+    `+2P · +${fmtCompact(grantedGold)}G`,
+    '#86efac',
+    1.15
+  );
+  if (app.activeModal?.kind === 'ttRetention' && app.activeModal.retentionKind === 'sidebar') {
+    app.closeModal();
+  }
+  if (app.screenMode === 'title' && !app.activeModal) {
+    app.openModal({
+      kind: 'ad_result',
+      status: 'success',
+      placement: 'extra_packs',
+      title: app.tr('perk_guide.sidebar_title'),
+      subtitle: msg,
+      rewardBadges: [app.tr('perk.sidebar_badge', { packs: 2 }), `+${fmtCompact(grantedGold)}G`],
+    });
+  }
+  onFeedback?.(msg);
+  app.markDirty();
+  return true;
+}
+
+/**
+ * Shared action for the top-level Sidebar Revisit perk (called from Title Screen,
  * Daily Perk Spotlight Guide, and Settings so all entry points stay 100% synced).
+ * Always opens the guided Sidebar Revisit bottom sheet before navigating out of the game,
+ * unless the player has already returned from the Sidebar and can claim immediately.
  */
 export function triggerSidebarPerkAction(
   app: NativeAppContext,
@@ -963,76 +1038,16 @@ export function triggerSidebarPerkAction(
   const sideClaimed = set.sidebarClaimedDate === today || set.sidebarRewardedDate === today;
   const sideReady = !sideClaimed && hasReturnedFromSidebar();
 
-  if (!set.sidebarClicked) {
-    set.sidebarClicked = true;
-    app.persistSettings();
-    app.markDirty();
-  }
-
-  if (sideClaimed) {
-    const msg = app.tr('tt.sidebar_done');
-    app.showToast(msg, 'rgba(74, 222, 128, 0.88)');
-    onFeedback?.(msg);
-    return;
-  }
-
-  const grantSidebar = () => {
-    set.sidebarClaimedDate = today;
-    set.sidebarRewardedDate = today;
-    set.sidebarClicked = true;
-    app.persistSettings();
-    if (app.screenMode === 'game') {
-      app.engine.claimSidebarReward();
-      app.saveNow(false);
-    } else if (app.savedEnvelope?.state) {
-      app.savedEnvelope.state.packsAvailable += 2;
-      app.savedEnvelope.state.gold += 250;
-      const updated = saveGameState(app.savedEnvelope.state);
-      if (updated) app.savedEnvelope = updated;
-    } else {
-      queuePendingTitleRewards(2, 250);
-    }
-    reportSidebarMissionGranted();
-    app.audio.playQuestClaim();
-    const msg = app.tr('tt.sidebar_claimed_toast');
-    app.showToast(msg, 'rgba(74, 222, 128, 0.94)');
-    app.spawnParticles(
-      app.viewport.width * 0.5,
-      app.viewport.height * 0.34,
-      24,
-      ['#4ade80', '#38bdf8', '#fde047'],
-      165
-    );
-    app.spawnFloatText(app.viewport.width * 0.5, app.viewport.height * 0.32, '+2P · +250G', '#86efac', 1.15);
-    if (app.screenMode === 'title' && !app.activeModal) {
-      app.openModal({
-        kind: 'ad_result',
-        status: 'success',
-        placement: 'extra_packs',
-        title: app.tr('perk_guide.sidebar_title'),
-        subtitle: msg,
-        rewardBadges: [app.tr('perk.sidebar_badge', { packs: 2 }), '+250G'],
-      });
-    }
-    onFeedback?.(msg);
-    app.markDirty();
-  };
-
   if (sideReady) {
-    grantSidebar();
+    grantSidebarPerkReward(app, onFeedback);
     return;
   }
 
-  void openSidebarMission().then((res) => {
-    if (res.ok && res.returnedFromSidebar) {
-      grantSidebar();
-    } else {
-      const msg = app.tr('tt.sidebar_hint');
-      app.showToast(msg, 'rgba(96, 165, 250, 0.92)');
-      onFeedback?.(msg);
-      app.markDirty();
-    }
+  app.openModal({
+    kind: 'ttRetention',
+    retentionKind: 'sidebar',
   });
+  app.markDirty();
 }
 
 export interface TopLevelPerkBtnOpts {

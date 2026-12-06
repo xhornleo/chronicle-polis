@@ -4,6 +4,7 @@ import {
   checkShortcutStatus,
   checkSidebarStatus,
   checkSidebarSupportAndStatus,
+  getLocalDateKey,
   hasReturnedFromSidebar,
   initTikTokLifecycleListeners,
   navigateToSidebarEntrance,
@@ -1649,7 +1650,22 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
   };
 
   onSidebarReturn(() => {
-    if (app.screenMode === 'title' && !app.activeModal) {
+    const today = getLocalDateKey();
+    const sideClaimed =
+      app.settings.sidebarClaimedDate === today || app.settings.sidebarRewardedDate === today;
+    if (!sideClaimed) {
+      if (app.activeModal?.kind === 'ttRetention' && app.activeModal.retentionKind === 'sidebar') {
+        app.activeModal.notice = '';
+      } else if (
+        !app.activeModal &&
+        !app.packModal.open &&
+        !app.dossierCardId &&
+        app.tutorial.step < 0
+      ) {
+        app.tutorial.perkGuide = null;
+        app.openModal({ kind: 'ttRetention', retentionKind: 'sidebar' });
+      }
+    } else if (app.screenMode === 'title' && !app.activeModal) {
       maybePromptDailyCheckIn(true);
     }
     markAllSurfacesDirty();
@@ -1948,6 +1964,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
       app.settings.desktopClicked ? 1 : 0,
       app.settings.sidebarClaimedDate ?? '',
       app.settings.sidebarClicked ? 1 : 0,
+      hasReturnedFromSidebar() ? 1 : 0,
       app.settings.lastCheckInDate ?? '',
       app.assets.loadedCount,
       tweeningBucket,
@@ -1965,13 +1982,13 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
         // Cap mockAd countdown redraws to 10Hz max
         mDetail = `mockAd:${Math.ceil(Math.max(0, m.secsLeft) * 10)}`;
       } else if (m.kind === 'settings') {
-        mDetail = `set:${m.confirmResetArmed ? 1 : 0}:${m.feedbackMsg ?? ''}:${app.settings.bgmMuted ? 1 : 0}:${app.settings.muted ? 1 : 0}:${app.settings.timeScale}:${app.settings.seasonMode}:${app.mapCamera.zoom.toFixed(2)}:${app.settings.desktopClaimed ? 1 : 0}:${app.settings.sidebarClaimedDate ?? ''}`;
+        mDetail = `set:${m.confirmResetArmed ? 1 : 0}:${m.feedbackMsg ?? ''}:${app.settings.bgmMuted ? 1 : 0}:${app.settings.muted ? 1 : 0}:${app.settings.timeScale}:${app.settings.seasonMode}:${app.mapCamera.zoom.toFixed(2)}:${app.settings.desktopClaimed ? 1 : 0}:${app.settings.sidebarClaimedDate ?? ''}:${hasReturnedFromSidebar() ? 1 : 0}`;
       } else if (m.kind === 'settlement') {
         mDetail = `st:${m.settlementId}:${s.settlementLevels[m.settlementId]}:${s.settlementUpgrades?.[m.settlementId] ?? 1}:${Math.round(s.gold)}:${Math.round(s.science)}:${s.builtWonderIds.length}`;
       } else if (m.kind === 'daily_checkin') {
         mDetail = `dc:${m.day}:${m.streak}:${m.alreadyClaimed ? 1 : 0}:${m.notice ?? ''}`;
       } else if (m.kind === 'ttRetention') {
-        mDetail = `tt:${m.retentionKind}:${m.notice ?? ''}`;
+        mDetail = `tt:${m.retentionKind}:${m.notice ?? ''}:${app.settings.sidebarClaimedDate ?? ''}:${hasReturnedFromSidebar() ? 1 : 0}:${app.settings.desktopClaimed ? 1 : 0}`;
       } else if (m.kind === 'seatPicker') {
         mDetail = `sp:${m.seatId}:${s.livingRoster.length}:${s.heroicSpirits.length}`;
       } else if (m.kind === 'policy') {

@@ -5,7 +5,6 @@ import {
   hasReturnedFromSidebar,
   openSidebarMission,
   reportDesktopMissionGranted,
-  reportSidebarMissionGranted,
 } from '../../cocos/TikTokMinisBridge';
 import { isDrawableImage } from '../../core/canvas2d';
 import {
@@ -57,7 +56,12 @@ import {
   wrapTextLines,
 } from '../uiPrimitives';
 import { drawVectorIcon, VectorIconName } from '../vectorIcons';
-import { focusSettlementOnMap, getViewportPanBounds, queuePendingTitleRewards } from './realmHud';
+import {
+  focusSettlementOnMap,
+  getViewportPanBounds,
+  grantSidebarPerkReward,
+  queuePendingTitleRewards,
+} from './realmHud';
 import { resolveTechTargetSettlement } from './techDrawer';
 
 /**
@@ -851,42 +855,16 @@ function renderSettingsModal(
     if (hBot > hTop + 2) {
       app.hits.addHit('set-tt-sidebar', bx + bw - 11 - ttBtnW, hTop, ttBtnW, hBot - hTop, () => {
         app.audio.playClick();
-        set.sidebarClicked = true;
-        app.persistSettings();
-        const grantSidebar = () => {
-          const today = getLocalDateKey();
-          set.sidebarClaimedDate = today;
-          set.sidebarRewardedDate = today;
-          set.sidebarClicked = true;
-          app.persistSettings();
-          if (app.screenMode === 'game') {
-            app.engine.claimSidebarReward();
-            app.saveNow(false);
-          } else if (app.savedEnvelope?.state) {
-            app.savedEnvelope.state.packsAvailable += 2;
-            app.savedEnvelope.state.gold += 200;
-            const updated = saveGameState(app.savedEnvelope.state);
-            if (updated) app.savedEnvelope = updated;
-          } else {
-            queuePendingTitleRewards(2, 200);
-          }
-          reportSidebarMissionGranted();
-          app.audio.playQuestClaim();
-          modal.feedbackMsg = app.tr('tt.sidebar_claimed_toast');
-          app.markDirty();
-        };
-
         if (sideReady) {
-          grantSidebar();
-        } else {
-          void openSidebarMission().then((res) => {
-            if (res.ok && res.returnedFromSidebar) {
-              grantSidebar();
-            } else {
-              modal.feedbackMsg = app.tr('tt.sidebar_hint');
-              app.markDirty();
-            }
+          grantSidebarPerkReward(app, (msg) => {
+            modal.feedbackMsg = msg;
           });
+        } else {
+          app.openModal({
+            kind: 'ttRetention',
+            retentionKind: 'sidebar',
+          });
+          app.markDirty();
         }
       });
     }
@@ -2136,7 +2114,9 @@ function renderRetentionModal(
   drawBackdrop(ctx, app, 'retention-backdrop', true);
   const s = app.state;
   const set = app.settings;
-  const ageMul = AGES[s.ageIndex].popMultiplier;
+  const activeAgeIdx =
+    app.screenMode === 'game' ? s.ageIndex : app.savedEnvelope?.state?.ageIndex ?? s.ageIndex;
+  const ageMul = (AGES[Math.min(AGES.length - 1, activeAgeIdx)] ?? AGES[0]).popMultiplier;
   const kind = modal.retentionKind;
 
   const headerTitle =
@@ -2147,7 +2127,7 @@ function renderRetentionModal(
       : `✦ ${app.tr('tt.day2_title')}`;
 
   const packs = kind === 'day2' ? 3 : 2;
-  const gold = Math.round((kind === 'desktop' ? 250 : kind === 'sidebar' ? 200 : 350) * ageMul);
+  const gold = Math.round((kind === 'desktop' ? 250 : kind === 'sidebar' ? 250 : 350) * ageMul);
   const day2Unlocked = isDay2Unlocked(set);
   const sideClaimed = isSidebarClaimedToday(set);
   const sideReady = !sideClaimed && hasReturnedFromSidebar();
@@ -2165,15 +2145,36 @@ function renderRetentionModal(
   const textW = app.viewport.width - 32;
   ctx.font = fontSpec(600, 11);
   const descLines = wrapTextLines(ctx, desc, textW, 3);
+  const stepTextW = Math.max(180, textW - 24);
+  const sideStep1 = kind === 'sidebar' ? app.tr('tt.sidebar_step1') : '';
+  const sideStep2 =
+    kind === 'sidebar' ? app.tr('tt.sidebar_step2', { packs, gold: fmtCompact(gold) }) : '';
+  ctx.font = fontSpec(700, 10.2);
+  const step1Lines = kind === 'sidebar' ? wrapTextLines(ctx, sideStep1, stepTextW, 2) : [];
+  const step2Lines = kind === 'sidebar' ? wrapTextLines(ctx, sideStep2, stepTextW, 2) : [];
+  const stepsBoxH =
+    kind === 'sidebar' ? 10 + step1Lines.length * 14 + 5 + step2Lines.length * 14 + 10 : 0;
+
+  ctx.font = fontSpec(800, 10.2);
+  const noticeLines = modal.notice ? wrapTextLines(ctx, modal.notice, textW, 2) : [];
+  const noticeH = noticeLines.length > 0 ? noticeLines.length * 14 + 8 : 0;
+
   const showDualDay2 = kind === 'day2' && !set.day2Claimed && day2Unlocked;
-  const noticeH = modal.notice ? 22 : 0;
   const ctaBlockH = showDualDay2 ? 42 + 10 + 44 : 44;
-  const contentH = 12 + descLines.length * 15 + 12 + 62 + 12 + noticeH + ctaBlockH;
+  const contentH =
+    12 +
+    descLines.length * 15 +
+    12 +
+    62 +
+    12 +
+    (stepsBoxH > 0 ? stepsBoxH + 10 : 0) +
+    noticeH +
+    ctaBlockH;
 
   const frame = drawBottomSheetFrame(ctx, app, headerTitle, contentH, {
-    titleColor: '#b45309',
-    borderColor: '#f59e0b',
-    headerBg: '#fffbeb',
+    titleColor: kind === 'sidebar' ? '#1d4ed8' : '#b45309',
+    borderColor: kind === 'sidebar' ? '#3b82f6' : '#f59e0b',
+    headerBg: kind === 'sidebar' ? '#eff6ff' : '#fffbeb',
   });
 
   const cx = frame.sheetW * 0.5;
@@ -2214,11 +2215,37 @@ function renderRetentionModal(
   ctx.fillText(app.tr('offline.gold'), rightColX, cy + 37);
   cy += 62 + 12;
 
-  if (modal.notice) {
-    ctx.font = fontSpec(800, 10.2);
-    ctx.fillStyle = '#b45309';
-    ctx.fillText(truncateText(ctx, modal.notice, bw), cx, cy);
-    cy += noticeH;
+  if (kind === 'sidebar' && stepsBoxH > 0) {
+    drawLinearPill(ctx, bx, cy, bw, stepsBoxH, ['#eff6ff', '#e0f2fe'], {
+      radius: 10,
+      borderColor: '#93c5fd',
+      borderWidth: 1.2,
+    });
+    let sy = cy + 10;
+    sy += drawWrappedText(ctx, sideStep1, bx + 12, sy, bw - 24, 14, {
+      align: 'left',
+      color: '#1e3a8a',
+      font: fontSpec(700, 10.2),
+      maxLines: 2,
+    });
+    sy += 5;
+    drawWrappedText(ctx, sideStep2, bx + 12, sy, bw - 24, 14, {
+      align: 'left',
+      color: '#1e40af',
+      font: fontSpec(700, 10.2),
+      maxLines: 2,
+    });
+    cy += stepsBoxH + 10;
+  }
+
+  if (noticeLines.length > 0 && modal.notice) {
+    cy += drawWrappedText(ctx, modal.notice, cx, cy, bw, 14, {
+      align: 'center',
+      color: kind === 'sidebar' ? '#1d4ed8' : '#b45309',
+      font: fontSpec(800, 10.2),
+      maxLines: 2,
+    });
+    cy += 8;
   }
 
   if (kind === 'desktop') {
@@ -2267,7 +2294,7 @@ function renderRetentionModal(
       : app.tr('tt.sidebar_go');
     drawGlossyButton(ctx, bx, cy, bw, 44, {
       label: lbl,
-      colors: sideReady ? ['#1ea34e', '#15803d'] : ['#df9323', '#b86c0e'],
+      colors: sideReady ? ['#1ea34e', '#15803d'] : ['#2563eb', '#1d4ed8'],
       textColor: '#ffffff',
       radius: 11,
       fontSize: 12.5,
@@ -2281,21 +2308,19 @@ function renderRetentionModal(
         set.sidebarClicked = true;
         app.persistSettings();
         if (sideReady) {
-          const today = getLocalDateKey();
-          set.sidebarClaimedDate = today;
-          set.sidebarRewardedDate = today;
-          set.sidebarClicked = true;
-          app.persistSettings();
-          app.engine.claimSidebarReward();
-          reportSidebarMissionGranted();
-          app.audio.playQuestClaim();
-          app.closeModal();
-          app.showToast(app.tr('tt.sidebar_claimed_toast'), 'rgba(74, 222, 128, 0.9)');
-          app.saveNow(false);
+          grantSidebarPerkReward(app);
         } else {
           void openSidebarMission().then((res) => {
-            modal.notice = res.ok && res.returnedFromSidebar ? '' : app.tr('tt.sidebar_hint');
-            app.markDirty();
+            if (res.reason === 'in_flight') return;
+            if (res.ok && res.returnedFromSidebar) {
+              grantSidebarPerkReward(app);
+            } else if (!res.ok && !res.cancelled && res.reason === 'unsupported') {
+              modal.notice = app.tr('tt.sidebar_unsupported');
+              app.markDirty();
+            } else {
+              modal.notice = app.tr('tt.sidebar_hint');
+              app.markDirty();
+            }
           });
         }
       });

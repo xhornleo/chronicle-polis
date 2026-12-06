@@ -524,7 +524,7 @@ export function renderTitleScreen(
   const sideClaimed =
     app.settings.sidebarClaimedDate === todayKey || app.settings.sidebarRewardedDate === todayKey;
   const sideReady = !sideClaimed && fromSidebar;
-  const sideDone = sideClaimed || Boolean(app.settings.sidebarClicked && !sideReady);
+  const sideDone = sideClaimed;
   const checkIn = getDailyCheckInStatus(app.settings, { fromSidebar });
 
   // Pill 1: Add to Desktop (+2P / +2包) — Glossy Amber-Gold standalone perk pill

@@ -121,6 +121,7 @@ interface TTHostApi {
   getWindowInfo?: () => TTSystemInfo;
   getMenuButtonBoundingClientRect?: () => Partial<CapsuleRect>;
   getLaunchOptionsSync?: () => TTLaunchOptions;
+  getEnterOptionsSync?: () => TTLaunchOptions;
   onShow?: (cb: (opts?: TTLaunchOptions) => void) => void;
   offShow?: (cb: (opts?: TTLaunchOptions) => void) => void;
   createRewardedVideoAd?: (opts: { adUnitId: string }) => TTRewardedAd;
@@ -131,7 +132,12 @@ interface TTHostApi {
   checkScene?: (opts: { scene: string } & TTCallbackOpts<{ isExist?: boolean }>) => Promise<unknown> | void;
   navigateToScene?: (opts: { scene: string } & TTCallbackOpts<unknown>) => Promise<unknown> | void;
   getEntranceMissionReward?: (opts: TTCallbackOpts<{ canReceiveReward?: boolean }>) => Promise<unknown> | void;
-  reportMissionRewardGranted?: (opts: { missionType: 'shortcut' | 'entrance' } & TTCallbackOpts<unknown>) => Promise<unknown> | void;
+  getRevisitMissionReward?: (
+    opts?: TTCallbackOpts<{ canReceiveReward?: boolean; eligible?: boolean }>
+  ) => Promise<unknown> | void;
+  reportMissionRewardGranted?: (
+    opts: { missionType?: 'shortcut' | 'entrance' } & TTCallbackOpts<unknown>
+  ) => Promise<unknown> | void;
 }
 
 function getTTHost(): TTHostApi | null {
@@ -685,21 +691,64 @@ function notifySidebarReturnListeners(): void {
   });
 }
 
+function markSidebarReturnDetected(): void {
+  const wasDetected = sidebarReturnDetected;
+  sidebarReturnDetected = true;
+  if (!wasDetected) {
+    notifySidebarReturnListeners();
+  }
+}
+
 export function isSidebarLaunchOptions(opts?: TTLaunchOptions | null): boolean {
   if (!opts) return false;
   const location = String(opts.location ?? '').toLowerCase();
   const scene = String(opts.scene ?? '').toLowerCase();
   const launchFrom = String(opts.launch_from ?? opts.launchFrom ?? '').toLowerCase();
   return (
+    scene === 'center' ||
+    scene === 'sidebar' ||
+    scene === 'profile_sidebar' ||
+    scene.includes('sidebar') ||
+    scene.includes('revisit') ||
+    location === 'center' ||
     location === 'sidebar_card' ||
     location.includes('sidebar') ||
-    scene.includes('sidebar') ||
-    (launchFrom === 'homepage' && location.includes('card'))
+    launchFrom === 'center' ||
+    launchFrom === 'sidebar' ||
+    launchFrom === 'profile_sidebar' ||
+    (launchFrom === 'homepage' && (location.includes('card') || location.includes('sidebar')))
   );
 }
 
+async function querySidebarRewardEligibility(api: TTHostApi): Promise<boolean> {
+  if (typeof api.getRevisitMissionReward === 'function') {
+    const revisitRes = await callTTAsync<{ canReceiveReward?: boolean; eligible?: boolean }>(
+      (cb) => api.getRevisitMissionReward!(cb),
+      5000
+    );
+    if (revisitRes.ok && Boolean(revisitRes.data?.canReceiveReward ?? revisitRes.data?.eligible)) {
+      markSidebarReturnDetected();
+      return true;
+    }
+  }
+
+  if (typeof api.getEntranceMissionReward === 'function') {
+    const rewardRes = await callTTAsync<{ canReceiveReward?: boolean }>(
+      (cb) => api.getEntranceMissionReward!(cb),
+      5000
+    );
+    if (rewardRes.ok && rewardRes.data?.canReceiveReward === true) {
+      markSidebarReturnDetected();
+      return true;
+    }
+  }
+
+  return sidebarReturnDetected;
+}
+
 /**
- * Subscribe to TikTok Sidebar return events (`tt.onShow` with `launchFrom === 'homepage'` / `location === 'sidebar_card'`).
+ * Subscribe to TikTok Sidebar return events (`scene === 'center'` / `getRevisitMissionReward` /
+ * `getEntranceMissionReward` / Douyin `sidebar_card`).
  * Ensures the host `onShow` listener is bound even if called before `initTikTokLifecycleListeners`.
  */
 export function onSidebarReturn(cb: () => void): () => void {
@@ -724,7 +773,8 @@ function ensureSidebarShowHook(): void {
   ttShowHookInstalled = true;
   try {
     const launch = api.getLaunchOptionsSync?.();
-    if (isSidebarLaunchOptions(launch)) {
+    const enter = api.getEnterOptionsSync?.();
+    if (isSidebarLaunchOptions(launch) || isSidebarLaunchOptions(enter)) {
       sidebarReturnDetected = true;
     }
   } catch {
@@ -733,9 +783,16 @@ function ensureSidebarShowHook(): void {
   if (typeof api.onShow === 'function') {
     try {
       api.onShow((opts?: TTLaunchOptions) => {
-        if (isSidebarLaunchOptions(opts)) {
-          sidebarReturnDetected = true;
-          notifySidebarReturnListeners();
+        let enterOpts: TTLaunchOptions | undefined;
+        try {
+          enterOpts = api.getEnterOptionsSync?.();
+        } catch {
+          // ignore
+        }
+        if (isSidebarLaunchOptions(opts) || isSidebarLaunchOptions(enterOpts)) {
+          markSidebarReturnDetected();
+        } else {
+          void querySidebarRewardEligibility(api);
         }
       });
     } catch {
@@ -764,9 +821,14 @@ export async function checkSidebarSupportAndStatus(): Promise<SidebarStatus> {
     };
   }
 
+  ensureSidebarShowHook();
+
   try {
     const launch = api.getLaunchOptionsSync?.();
-    if (isSidebarLaunchOptions(launch)) sidebarReturnDetected = true;
+    const enter = api.getEnterOptionsSync?.();
+    if (isSidebarLaunchOptions(launch) || isSidebarLaunchOptions(enter)) {
+      markSidebarReturnDetected();
+    }
   } catch {
     // ignore
   }
@@ -785,16 +847,7 @@ export async function checkSidebarSupportAndStatus(): Promise<SidebarStatus> {
     }
   }
 
-  let canReceiveReward = sidebarReturnDetected;
-  if (typeof api.getEntranceMissionReward === 'function') {
-    const rewardRes = await callTTAsync<{ canReceiveReward?: boolean }>(
-      (cb) => api.getEntranceMissionReward!(cb),
-      5000
-    );
-    if (rewardRes.ok && typeof rewardRes.data?.canReceiveReward === 'boolean') {
-      canReceiveReward = rewardRes.data.canReceiveReward || sidebarReturnDetected;
-    }
-  }
+  const canReceiveReward = await querySidebarRewardEligibility(api);
 
   return {
     supported,
@@ -835,6 +888,8 @@ export async function checkSidebarStatus(): Promise<SidebarStatus> {
   return checkSidebarSupportAndStatus();
 }
 
+let sidebarNavInFlight = false;
+
 /**
  * Clean high-level helper for Settings / Retention UI:
  * Launches TikTok Sidebar entrance via `startEntranceMission` (preferred) or `navigateToScene({ scene: 'sidebar' })`.
@@ -852,46 +907,66 @@ export async function openSidebarMission(): Promise<SidebarMissionResult> {
     };
   }
 
-  if (typeof api.startEntranceMission === 'function' && safeCanIUse(api, 'startEntranceMission')) {
-    const res = await callTTAsync((cb) => api.startEntranceMission!(cb), 12000);
-    if (res.ok || res.cancelled) {
+  if (sidebarNavInFlight) {
+    return {
+      ok: false,
+      returnedFromSidebar: hasReturnedFromSidebar(),
+      api: null,
+      reason: 'in_flight',
+      message: 'in_flight',
+    };
+  }
+
+  ensureSidebarShowHook();
+  sidebarNavInFlight = true;
+  try {
+    if (typeof api.startEntranceMission === 'function' && safeCanIUse(api, 'startEntranceMission')) {
+      const res = await callTTAsync((cb) => api.startEntranceMission!(cb), 12000);
+      if (res.ok || res.cancelled) {
+        return {
+          ok: res.ok,
+          returnedFromSidebar: hasReturnedFromSidebar(),
+          cancelled: res.cancelled,
+          api: 'startEntranceMission',
+          reason: res.reason,
+          message: res.ok ? 'opened' : res.cancelled ? 'cancelled' : res.reason ?? 'failed',
+        };
+      }
+    }
+
+    if (typeof api.navigateToScene === 'function' && safeCanIUse(api, 'navigateToScene')) {
+      const res = await callTTAsync((cb) => api.navigateToScene!({ scene: 'sidebar', ...cb }), 12000);
       return {
         ok: res.ok,
         returnedFromSidebar: hasReturnedFromSidebar(),
         cancelled: res.cancelled,
-        api: 'startEntranceMission',
+        api: 'navigateToScene',
         reason: res.reason,
         message: res.ok ? 'opened' : res.cancelled ? 'cancelled' : res.reason ?? 'failed',
       };
     }
-  }
 
-  if (typeof api.navigateToScene === 'function' && safeCanIUse(api, 'navigateToScene')) {
-    const res = await callTTAsync((cb) => api.navigateToScene!({ scene: 'sidebar', ...cb }), 12000);
     return {
-      ok: res.ok,
+      ok: false,
       returnedFromSidebar: hasReturnedFromSidebar(),
-      cancelled: res.cancelled,
-      api: 'navigateToScene',
-      reason: res.reason,
-      message: res.ok ? 'opened' : res.cancelled ? 'cancelled' : res.reason ?? 'failed',
+      api: null,
+      reason: 'unsupported',
+      message: 'unsupported',
     };
+  } finally {
+    sidebarNavInFlight = false;
   }
-
-  return {
-    ok: false,
-    returnedFromSidebar: hasReturnedFromSidebar(),
-    api: null,
-    reason: 'unsupported',
-    message: 'unsupported',
-  };
 }
 
 export function reportSidebarMissionGranted(): void {
   const api = getTTHost();
   if (!api?.reportMissionRewardGranted) return;
   try {
-    api.reportMissionRewardGranted({ missionType: 'entrance' });
+    api.reportMissionRewardGranted({
+      missionType: 'entrance',
+      success: () => {},
+      fail: () => {},
+    });
   } catch {
     // ignore
   }

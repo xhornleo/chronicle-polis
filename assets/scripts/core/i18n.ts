@@ -160,9 +160,24 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
     es: '✦ ¡Bono de barra lateral reclamado!',
   },
   'tt.sidebar_hint': {
-    en: 'Return via TikTok Sidebar to unlock today’s reward',
-    zh: '请从 TikTok 侧边栏再次进入游戏解锁领取',
-    es: 'Vuelve desde la barra lateral de TikTok para desbloquearlo',
+    en: 'Reopen Chronicle Polis from TikTok Profile Sidebar to unlock today’s reward',
+    zh: '请从 TikTok 个人主页侧边栏再次进入游戏以解锁今日奖励',
+    es: 'Vuelve a abrir Chronicle Polis desde la barra lateral de tu perfil de TikTok',
+  },
+  'tt.sidebar_step1': {
+    en: '1. Tap "Go to Sidebar" to open TikTok Profile Sidebar',
+    zh: '1. 点击「前往侧边栏入口」跳转至个人主页侧边栏',
+    es: '1. Toca "Ir a barra lateral" para abrir la barra del perfil',
+  },
+  'tt.sidebar_step2': {
+    en: '2. Reopen Chronicle Polis from TikTok Minis to claim +{packs}P & +{gold}G',
+    zh: '2. 在侧边栏 TikTok Minis 中重新打开游戏即可领 +{packs}包 与 +{gold}金币',
+    es: '2. Vuelve a abrir Chronicle Polis en TikTok Minis y reclama +{packs}S y +{gold}G',
+  },
+  'tt.sidebar_unsupported': {
+    en: 'Sidebar entry requires the latest TikTok app — open from Profile → TikTok Minis',
+    zh: '请升级 TikTok 客户端，或从个人主页侧边栏 TikTok Minis 进入',
+    es: 'Actualiza TikTok o abre el juego desde Perfil → TikTok Minis',
   },
 
   'tt.day2_pill': { en: 'Day-2 Gift', zh: '次日豪礼', es: 'Regalo Día 2' },

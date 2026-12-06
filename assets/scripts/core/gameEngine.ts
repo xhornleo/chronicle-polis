@@ -2500,7 +2500,7 @@ export class GameEngine {
   /** TikTok Minis Retention Reward 2: Daily Sidebar Revisit Bonus (+2 Packs & scaled Gold) */
   public claimSidebarReward(): { packs: number; gold: number } {
     const packs = 2;
-    const gold = Math.round(200 * getAgeDef(this.state.ageIndex).popMultiplier);
+    const gold = Math.round(250 * getAgeDef(this.state.ageIndex).popMultiplier);
     this.state.packsAvailable += packs;
     this.state.gold += gold;
     this.addEraScore(2);
