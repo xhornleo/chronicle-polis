@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/art/app_icon_1024.png" alt="Chronicle Polis Icon" width="108" />
+<img src="https://polis.xhorn.win/assets/art/app_icon_1024.png" alt="Chronicle Polis Icon" width="108" />
 
 # Chronicle Polis
 
@@ -23,17 +23,17 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/media/clip_01_gacha.gif" alt="Pack Opening Gacha" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_01_gacha.gif" alt="Pack Opening Gacha" width="230" /><br />
       <strong>Foil Pack Gacha</strong><br />
       <sub>Rip 1× or 5× packs with GPU holo bursts and 6-pack pity</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/media/clip_03_civ_evolution.gif" alt="7-Tier Capital Evolution" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_03_civ_evolution.gif" alt="7-Tier Capital Evolution" width="230" /><br />
       <strong>7-Tier Pixel Empire</strong><br />
       <sub>Watch your camp evolve into a golden metropolis with sky pillars</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/media/clip_04_war_boss.gif" alt="Boss Battle and Ultimates" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_04_war_boss.gif" alt="Boss Battle and Ultimates" width="230" /><br />
       <strong>Tactical Boss Clashes</strong><br />
       <sub>Shift formations live and interrupt enemy windups with Ultimates</sub>
     </td>
@@ -43,12 +43,12 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/media/clip_02_hero_dossier.gif" alt="Historical Hero Dossier" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_02_hero_dossier.gif" alt="Historical Hero Dossier" width="230" /><br />
       <strong>500-Hero Living Codex</strong><br />
       <sub>Modular HD-2D pixel portraits, real biographies, lifespans, and peak-age curves</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/media/clip_05_onboarding.gif" alt="30-Second Onboarding" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_05_onboarding.gif" alt="30-Second Onboarding" width="230" /><br />
       <strong>30-Second Fast Start</strong><br />
       <sub>Guided opening pull, council seating, and first battle within one minute</sub>
     </td>

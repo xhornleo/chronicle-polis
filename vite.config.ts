@@ -28,6 +28,7 @@ function copyRuntimeAssetsPlugin(outDir: string): Plugin {
         path.join(root, 'assets', 'resources', 'audio'),
         path.join(outRoot, 'assets', 'resources', 'audio')
       );
+      copyDirWithoutMeta(path.join(root, 'docs', 'media'), path.join(outRoot, 'media'));
     },
   };
 }

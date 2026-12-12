@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/art/app_icon_1024.png" alt="Chronicle Polis 图标" width="108" />
+<img src="https://polis.xhorn.win/assets/art/app_icon_1024.png" alt="Chronicle Polis 图标" width="108" />
 
 # Chronicle Polis · 文明群星
 
@@ -23,17 +23,17 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/media/clip_01_gacha.gif" alt="疯狂撕包抽卡" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_01_gacha.gif" alt="疯狂撕包抽卡" width="230" /><br />
       <strong>手撕卡包爆金光</strong><br />
       <sub>支持单抽与五连狂撕，GPU 全息扫光加 6 抽保底</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/media/clip_03_civ_evolution.gif" alt="7 阶像素王都进化" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_03_civ_evolution.gif" alt="7 阶像素王都进化" width="230" /><br />
       <strong>茅草棚 7 阶变帝都</strong><br />
       <sub>见证王都 7 阶段像素跃迁与金色通天光柱亮灯</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/media/clip_04_war_boss.gif" alt="霸主帝国死磕破招" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_04_war_boss.gif" alt="霸主帝国死磕破招" width="230" /><br />
       <strong>临场变阵与英灵大招</strong><br />
       <sub>实时切换克制阵型，抓住红圈蓄力完美破招反杀</sub>
     </td>
@@ -43,12 +43,12 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/media/clip_02_hero_dossier.gif" alt="历史名臣立绘与档案" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_02_hero_dossier.gif" alt="历史名臣立绘与档案" width="230" /><br />
       <strong>500 位历史群星图鉴</strong><br />
       <sub>模块化 HD-2D 像素立绘、真实生平列传与人生巅峰曲线</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/media/clip_05_onboarding.gif" alt="30 秒极速上手" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_05_onboarding.gif" alt="30 秒极速上手" width="230" /><br />
       <strong>30 秒极速入戏</strong><br />
       <sub>开局即送卡包，一分钟体验抽传奇、建城邦与首战</sub>
     </td>

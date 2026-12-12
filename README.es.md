@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/art/app_icon_1024.png" alt="Icono de Chronicle Polis" width="108" />
+<img src="https://polis.xhorn.win/assets/art/app_icon_1024.png" alt="Icono de Chronicle Polis" width="108" />
 
 # Chronicle Polis
 
@@ -23,17 +23,17 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/media/clip_01_gacha.gif" alt="Apertura de sobres" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_01_gacha.gif" alt="Apertura de sobres" width="230" /><br />
       <strong>Sobres Holográficos</strong><br />
       <sub>Abre 1× o 5× sobres con destellos GPU y garantía cada 6 sobres</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/media/clip_03_civ_evolution.gif" alt="Evolución de 7 niveles" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_03_civ_evolution.gif" alt="Evolución de 7 niveles" width="230" /><br />
       <strong>Imperio Pixel de 7 Niveles</strong><br />
       <sub>Haz crecer tu capital desde aldea tribal hasta metrópolis dorada</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/media/clip_04_war_boss.gif" alt="Batallas tácticas contra jefes" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_04_war_boss.gif" alt="Batallas tácticas contra jefes" width="230" /><br />
       <strong>Batallas contra Grandes Imperios</strong><br />
       <sub>Cambia formaciones en tiempo real y corta ataques con Ultimates</sub>
     </td>
@@ -43,12 +43,12 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/media/clip_02_hero_dossier.gif" alt="Expediente de héroes históricos" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_02_hero_dossier.gif" alt="Expediente de héroes históricos" width="230" /><br />
       <strong>Códice de 500 Figuras Históricas</strong><br />
       <sub>Retratos pixel HD-2D modulares, biografías reales y curvas de apogeo</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/media/clip_05_onboarding.gif" alt="Inicio rápido en 30 segundos" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/clip_05_onboarding.gif" alt="Inicio rápido en 30 segundos" width="230" /><br />
       <strong>Inicio Rápido en 30 Segundos</strong><br />
       <sub>Tu primer sobre legendario, consejo y batalla en menos de un minuto</sub>
     </td>
