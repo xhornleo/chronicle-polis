@@ -5,7 +5,13 @@
     "version": "3.8.8"
   },
   "version": "0.1.0",
-  "description": "Chronicle Polis - Historical Gacha & Cross-Civilization Pixel City-State Mini Game for TikTok Minis (Cocos Creator 3.8)",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "homepage": "https://polis.xhorn.win",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xhornleo/chronicle-polis.git"
+  },
+  "description": "Chronicle Polis — Cross-Civilization HD-2D Pixel City-State & Historical Hero Strategy Web Game",
   "scripts": {
     "preview": "vite --port 4179 --host 127.0.0.1",
     "build:web": "vite build",
