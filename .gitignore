@@ -3,7 +3,9 @@ node_modules/
 
 # Build & preview outputs
 dist-preview/
+dist-web/
 build/
+.wrangler/
 
 # Cocos Creator generated directories
 library/

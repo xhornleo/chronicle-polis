@@ -55,7 +55,7 @@ export const TT_CONFIG: TikTokRuntimeConfig = {
     crisis_aid: REWARDED_MAIN_AD_UNIT,
     day2_double: REWARDED_MAIN_AD_UNIT,
   },
-  simulateCapsuleOnWeb: true,
+  simulateCapsuleOnWeb: false,
   rewardedAdLoadTimeoutMs: 12000,
   rewardedAdPlayTimeoutMs: 120000,
   shortcutTimeoutMs: 15000,

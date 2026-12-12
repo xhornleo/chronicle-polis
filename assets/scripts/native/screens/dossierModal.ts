@@ -2,6 +2,7 @@ import { formatNum, REGION_NAMES } from '../../core/gameData';
 import { getAgeMultiplier, shardsNeededForLevel } from '../../core/gameEngine';
 import { renderAgeCurveCanvas, renderFullRadarCanvas } from '../../core/portraitRenderer';
 import { Lang, PersonCard, Rarity } from '../../core/types';
+import { isRewardedAdUiEnabled } from '../../core/webAdProvider';
 import {
   hasPixelArchetypeImage,
   renderPixelFullBodyCanvas,
@@ -877,8 +878,8 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
 
     cursorY += starBoxH + 8;
 
-    // 3) Extend Reign ▶ AD (emerald/dark pill with `▶ AD` badge, living heroes only)
-    if (!card.isAscendedSpirit) {
+    // 3) Extend Reign ▶ AD (emerald/dark pill with `▶ AD` badge, living heroes only, optional when ads enabled)
+    if (!card.isAscendedSpirit && isRewardedAdUiEnabled()) {
       const extH = 42;
       const canExt = s.adExtendReignLeft > 0;
       ctx.save();

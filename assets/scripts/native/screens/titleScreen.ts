@@ -6,6 +6,7 @@ import {
   computeOfflineEarnings,
   getDailyCheckInStatus,
 } from '../../core/storageAdapter';
+import { isTikTokRetentionUiVisible } from '../../core/webAdProvider';
 import { NativeAppContext } from '../nativeTypes';
 import {
   drawDividerWithDiamond,
@@ -324,16 +325,27 @@ export function getTitleLayout(app: NativeAppContext): TitleLayoutRects {
     secondaryCta = null;
   }
 
-  // 3-pill horizontal perk row right above the Save Summary / BEGIN / CONTINUE CTA block
+  // Perk row right above the Save Summary / BEGIN / CONTINUE CTA block
   const ctaBlockTop = hasSaveSummary ? primaryCta.y - 9 - 44 : primaryCta.y;
   const perkPadX = 14;
   const perkGap = 6;
   const perkH = 32;
   const perkY = ctaBlockTop - 42;
-  const perkW = (w - perkPadX * 2 - perkGap * 2) / 3;
-  const desktopPerkBtn: Rect = { x: perkPadX, y: perkY, w: perkW, h: perkH };
-  const sidebarPerkBtn: Rect = { x: perkPadX + perkW + perkGap, y: perkY, w: perkW, h: perkH };
-  const dailyGiftBtn: Rect = { x: perkPadX + (perkW + perkGap) * 2, y: perkY, w: perkW, h: perkH };
+  const showTtPerks = isTikTokRetentionUiVisible();
+  let desktopPerkBtn: Rect;
+  let sidebarPerkBtn: Rect;
+  let dailyGiftBtn: Rect;
+  if (showTtPerks) {
+    const perkW = (w - perkPadX * 2 - perkGap * 2) / 3;
+    desktopPerkBtn = { x: perkPadX, y: perkY, w: perkW, h: perkH };
+    sidebarPerkBtn = { x: perkPadX + perkW + perkGap, y: perkY, w: perkW, h: perkH };
+    dailyGiftBtn = { x: perkPadX + (perkW + perkGap) * 2, y: perkY, w: perkW, h: perkH };
+  } else {
+    const singleW = Math.min(210, w - 44);
+    desktopPerkBtn = { x: 0, y: perkY, w: 0, h: 0 };
+    sidebarPerkBtn = { x: 0, y: perkY, w: 0, h: 0 };
+    dailyGiftBtn = { x: Math.round((w - singleW) * 0.5), y: perkY, w: singleW, h: perkH };
+  }
 
   return {
     verPill,
@@ -516,8 +528,9 @@ export function renderTitleScreen(
   const layout = getTitleLayout(app);
   const env = app.savedEnvelope;
 
+  const showTtPerks = isTikTokRetentionUiVisible();
   const todayKey = getLocalDateKey();
-  const fromSidebar = hasReturnedFromSidebar();
+  const fromSidebar = showTtPerks && hasReturnedFromSidebar();
   const deskDone = Boolean(
     app.settings.desktopAdded || app.settings.desktopClaimed || app.settings.desktopClicked
   );
@@ -527,43 +540,45 @@ export function renderTitleScreen(
   const sideDone = sideClaimed;
   const checkIn = getDailyCheckInStatus(app.settings, { fromSidebar });
 
-  // Pill 1: Add to Desktop (+2P / +2包) — Glossy Amber-Gold standalone perk pill
-  const dRect = layout.desktopPerkBtn;
-  drawTopLevelPerkButton(ctx, {
-    rect: dRect,
-    icon: 'phone',
-    label: deskDone ? app.tr('perk.desktop_done') : app.tr('perk.desktop_label'),
-    badgeText: deskDone ? undefined : app.tr('perk.desktop_badge', { packs: 2 }),
-    theme: deskDone ? 'done' : 'desktop',
-    showRedDot: !deskDone,
-    timeSec,
-  });
-  app.hits.addHit('title-perk-desktop', dRect.x - 1, dRect.y - 2, dRect.w + 2, dRect.h + 4, () => {
-    app.audio.unlock();
-    app.audio.playClick();
-    triggerDesktopPerkAction(app);
-  });
+  if (showTtPerks) {
+    // Pill 1: Add to Desktop (+2P / +2包) — Glossy Amber-Gold standalone perk pill
+    const dRect = layout.desktopPerkBtn;
+    drawTopLevelPerkButton(ctx, {
+      rect: dRect,
+      icon: 'phone',
+      label: deskDone ? app.tr('perk.desktop_done') : app.tr('perk.desktop_label'),
+      badgeText: deskDone ? undefined : app.tr('perk.desktop_badge', { packs: 2 }),
+      theme: deskDone ? 'done' : 'desktop',
+      showRedDot: !deskDone,
+      timeSec,
+    });
+    app.hits.addHit('title-perk-desktop', dRect.x - 1, dRect.y - 2, dRect.w + 2, dRect.h + 4, () => {
+      app.audio.unlock();
+      app.audio.playClick();
+      triggerDesktopPerkAction(app);
+    });
 
-  // Pill 2: Pin to Sidebar (+2P / +2包) — Glossy Royal-Indigo/Sky standalone perk pill
-  const sRect = layout.sidebarPerkBtn;
-  drawTopLevelPerkButton(ctx, {
-    rect: sRect,
-    icon: 'sidebar',
-    label: sideReady
-      ? app.tr('perk.sidebar_ready')
-      : sideDone
-      ? app.tr('perk.sidebar_done')
-      : app.tr('perk.sidebar_label'),
-    badgeText: sideDone ? undefined : app.tr('perk.sidebar_badge', { packs: 2 }),
-    theme: sideReady ? 'sidebar_ready' : sideDone ? 'done' : 'sidebar',
-    showRedDot: !sideDone,
-    timeSec,
-  });
-  app.hits.addHit('title-perk-sidebar', sRect.x - 1, sRect.y - 2, sRect.w + 2, sRect.h + 4, () => {
-    app.audio.unlock();
-    app.audio.playClick();
-    triggerSidebarPerkAction(app);
-  });
+    // Pill 2: Pin to Sidebar (+2P / +2包) — Glossy Royal-Indigo/Sky standalone perk pill
+    const sRect = layout.sidebarPerkBtn;
+    drawTopLevelPerkButton(ctx, {
+      rect: sRect,
+      icon: 'sidebar',
+      label: sideReady
+        ? app.tr('perk.sidebar_ready')
+        : sideDone
+        ? app.tr('perk.sidebar_done')
+        : app.tr('perk.sidebar_label'),
+      badgeText: sideDone ? undefined : app.tr('perk.sidebar_badge', { packs: 2 }),
+      theme: sideReady ? 'sidebar_ready' : sideDone ? 'done' : 'sidebar',
+      showRedDot: !sideDone,
+      timeSec,
+    });
+    app.hits.addHit('title-perk-sidebar', sRect.x - 1, sRect.y - 2, sRect.w + 2, sRect.h + 4, () => {
+      app.audio.unlock();
+      app.audio.playClick();
+      triggerSidebarPerkAction(app);
+    });
+  }
 
   // Pill 3: Daily Packs Gift (`每日领卡包` / `Daily Packs`) — Glowing Emerald-Gold pill
   const gRect = layout.dailyGiftBtn;

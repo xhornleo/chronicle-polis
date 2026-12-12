@@ -1,5 +1,6 @@
 import { formatNum, HEROIC_SPIRITS } from '../../core/gameData';
 import { PersonCard, Rarity } from '../../core/types';
+import { isRewardedAdUiEnabled, WEB_EDITION_CONFIG } from '../../core/webAdProvider';
 import { assignPackVisualVariety } from '../../hd2d/pixelPortraitEngine';
 import { drawMysteryCardBack, drawTcgCard } from '../components/tcgCardCanvas';
 import { NativeAppContext } from '../nativeTypes';
@@ -1282,58 +1283,162 @@ export function renderPackSanctum(ctx: CanvasRenderingContext2D, app: NativeAppC
   );
   drawProgressBar(ctx, sBoxX + 10, sBoxY + 29, sBoxW - 20, 6.5, xpFrac);
 
-  // Bottom Rewarded Ad Supply Rows (sleek dark glass rows matching web_03_pack_foil.png)
+  // Bottom Supply Dock: Online Playtime Recharge Card (always visible) + optional Ad Boost rows
+  const adsEnabled = isRewardedAdUiEnabled();
+  const bottomPad = Math.max(12, safe.bottomInset + 6);
   const adRowH = 42;
   const adGap = 8;
-  const bottomPad = Math.max(12, safe.bottomInset + 4);
-  const ad2Y = h - bottomPad - adRowH;
-  const ad1Y = ad2Y - adGap - adRowH;
+  const onlineCardH = adsEnabled ? 50 : 62;
+  const hintH = adsEnabled ? 0 : 18;
 
-  drawDarkAdSupplyRow(
+  let bottomBlockTop = h - bottomPad;
+
+  if (adsEnabled) {
+    const ad2Y = bottomBlockTop - adRowH;
+    const ad1Y = ad2Y - adGap - adRowH;
+
+    drawDarkAdSupplyRow(
+      ctx,
+      app,
+      'pack-ad-supply',
+      10,
+      ad1Y,
+      w - 20,
+      adRowH,
+      app.tr('pack.ad_supply', { left: s.adPackUsesLeft }),
+      'AD',
+      true,
+      s.adPackUsesLeft <= 0,
+      () => {
+        app.audio.playClick();
+        app.triggerRewardedAd('extra_packs', () => {
+          app.engine.rewardAdPacks();
+          app.audio.playQuestClaim();
+        });
+      }
+    );
+
+    drawDarkAdSupplyRow(
+      ctx,
+      app,
+      'pack-ad-daily',
+      10,
+      ad2Y,
+      w - 20,
+      adRowH,
+      s.dailyDoubled ? app.tr('pack.ad_daily_done') : app.tr('pack.ad_daily'),
+      '2× AD',
+      false,
+      s.dailyDoubled,
+      () => {
+        app.audio.playClick();
+        app.triggerRewardedAd('daily_double', () => {
+          app.engine.rewardAdDoubleDaily();
+          app.audio.playQuestClaim();
+        });
+      }
+    );
+
+    bottomBlockTop = ad1Y - adGap;
+  } else {
+    // Subtle progression hint line at the very bottom
+    const hintY = bottomBlockTop - 8;
+    ctx.save();
+    ctx.font = fontSpec(600, 9.4);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, app.tr('pack.sources_hint'), w - 24), w * 0.5, hintY);
+    ctx.restore();
+    bottomBlockTop -= hintH + 4;
+  }
+
+  // Online Playtime Pack Supply Card
+  const onlineY = bottomBlockTop - onlineCardH;
+  const maxBanked = WEB_EDITION_CONFIG.onlinePackMaxStored;
+  const intervalSec = WEB_EDITION_CONFIG.onlinePackIntervalSec;
+  const isBankFull = s.onlinePacksReady >= maxBanked;
+  const remSec = Math.max(0, Math.ceil(intervalSec - s.onlinePackChargeSec));
+  const remMin = Math.floor(remSec / 60);
+  const remRem = remSec % 60;
+  const timeFmt = `${String(remMin).padStart(2, '0')}:${String(remRem).padStart(2, '0')}`;
+  const chargeFrac = isBankFull ? 1 : Math.max(0, Math.min(1, s.onlinePackChargeSec / Math.max(1, intervalSec)));
+  const hasReady = s.onlinePacksReady > 0;
+
+  drawGlassPill(ctx, 10, onlineY, w - 20, onlineCardH, {
+    bg: hasReady ? 'rgba(20, 83, 45, 0.42)' : 'rgba(255, 255, 255, 0.06)',
+    borderColor: hasReady ? 'rgba(74, 222, 128, 0.65)' : 'rgba(251, 191, 36, 0.34)',
+    borderWidth: hasReady ? 1.4 : 1,
+    radius: 11,
+    topSheen: false,
+  });
+
+  const claimBtnW = hasReady ? 86 : 0;
+  const infoRight = 10 + (w - 20) - (hasReady ? claimBtnW + 16 : 12);
+  const infoLeft = 22;
+  const infoW = Math.max(100, infoRight - infoLeft);
+
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = fontSpec(800, 10.6);
+  ctx.fillStyle = hasReady ? '#dcfce7' : '#fef3c7';
+  const onlineHeadline = isBankFull
+    ? app.tr('pack.online_full', { ready: s.onlinePacksReady, max: maxBanked })
+    : app.tr('pack.online_title', { time: timeFmt });
+  ctx.fillText(truncateText(ctx, onlineHeadline, infoW), infoLeft, onlineY + (adsEnabled ? 17 : 20));
+
+  if (!adsEnabled) {
+    ctx.font = fontSpec(700, 9.2);
+    ctx.fillStyle = hasReady ? '#86efac' : '#cbd5e1';
+    ctx.fillText(
+      app.tr('pack.online_banked', { ready: s.onlinePacksReady, max: maxBanked }),
+      infoLeft,
+      onlineY + 35
+    );
+  }
+  ctx.restore();
+
+  drawProgressBar(
     ctx,
-    app,
-    'pack-ad-supply',
-    10,
-    ad1Y,
-    w - 20,
-    adRowH,
-    app.tr('pack.ad_supply', { left: s.adPackUsesLeft }),
-    'AD',
-    true,
-    s.adPackUsesLeft <= 0,
-    () => {
-      app.audio.playClick();
-      app.triggerRewardedAd('extra_packs', () => {
-        app.engine.rewardAdPacks();
-        app.audio.playQuestClaim();
-      });
-    }
+    infoLeft,
+    onlineY + onlineCardH - (adsEnabled ? 13 : 14),
+    infoW,
+    6,
+    chargeFrac
   );
 
-  drawDarkAdSupplyRow(
-    ctx,
-    app,
-    'pack-ad-daily',
-    10,
-    ad2Y,
-    w - 20,
-    adRowH,
-    s.dailyDoubled ? app.tr('pack.ad_daily_done') : app.tr('pack.ad_daily'),
-    '2× AD',
-    false,
-    s.dailyDoubled,
-    () => {
-      app.audio.playClick();
-      app.triggerRewardedAd('daily_double', () => {
-        app.engine.rewardAdDoubleDaily();
+  if (hasReady) {
+    const cbx = 10 + (w - 20) - claimBtnW - 8;
+    const cbh = Math.min(34, onlineCardH - 14);
+    const cby = onlineY + (onlineCardH - cbh) * 0.5;
+    drawGlossyButton(ctx, cbx, cby, claimBtnW, cbh, {
+      label: app.tr('pack.online_claim', { count: s.onlinePacksReady }),
+      colors: ['#22c55e', '#16a34a', '#15803d'],
+      textColor: '#ffffff',
+      borderColor: '#fef08a',
+      glowColor: 'rgba(34, 197, 94, 0.45)',
+      glowBlur: 12,
+      radius: 9,
+      fontSize: 10.5,
+      fontWeight: 900,
+      vertical: true,
+    });
+    app.hits.addHit('pack-online-claim', cbx, cby, claimBtnW, cbh, () => {
+      const gained = app.engine.claimOnlinePacks();
+      if (gained > 0) {
         app.audio.playQuestClaim();
-      });
-    }
-  );
+        app.saveNow(false);
+        app.spawnParticles(w * 0.5, onlineY, 20, ['#4ade80', '#fde047', '#ffffff'], 150);
+        app.spawnFloatText(w * 0.5, onlineY - 12, `+${gained}P`, '#86efac', 1.15);
+        app.markDirty();
+      }
+    });
+  }
 
   // Center Stage: Metallic Foil Pack + Pity Bar + OPEN 1 PACK / 5× RAPID RIP ⚡
   const stageTop = sBoxY + sBoxH + 12;
-  const stageBot = ad1Y - 12;
+  const stageBot = onlineY - 12;
   const stageMidY = (stageTop + stageBot) * 0.5;
 
   const packW = 132;

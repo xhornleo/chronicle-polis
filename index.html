@@ -3,9 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="description" content="Chronicle Polis — Cross-Civilization HD-2D Pixel City-State & Historical Hero Strategy Web Game" />
     <link rel="icon" type="image/png" href="/assets/art/app_icon_1024.png" />
     <link rel="apple-touch-icon" href="/assets/art/app_icon_1024.png" />
-    <title>Chronicle Polis · Unified HD-2D WebGL Edition</title>
+    <title>Chronicle Polis · HD-2D Web Edition</title>
+    <!--
+      Future Google AdSense H5 Games Ads hook (enable after xhorn.win is approved):
+      1. Load https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX
+      2. Configure window.adConfig({ preloadAdBreaks: 'on' })
+      3. Set WEB_EDITION_CONFIG.webAdsEnabled = true in assets/scripts/core/webAdProvider.ts
+    -->
     <style>
       * {
         box-sizing: border-box;
@@ -19,12 +26,39 @@
       body {
         width: 100%;
         height: 100%;
-        background: radial-gradient(circle at 50% 0%, #1c2e45 0%, #0b0e18 75%);
+        background:
+          radial-gradient(circle at 50% 8%, rgba(217, 119, 6, 0.16) 0%, transparent 45%),
+          radial-gradient(circle at 50% 0%, #1c2e45 0%, #090d16 74%);
         display: flex;
         align-items: center;
         justify-content: center;
         overflow: hidden;
         font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      }
+      .hub-back {
+        position: fixed;
+        top: 16px;
+        left: 18px;
+        z-index: 20;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 13px;
+        border-radius: 999px;
+        background: rgba(15, 23, 38, 0.78);
+        border: 1px solid rgba(251, 191, 36, 0.34);
+        color: #fef3c7;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        text-decoration: none;
+        backdrop-filter: blur(8px);
+        transition: border-color 0.18s ease, transform 0.18s ease, background 0.18s ease;
+      }
+      .hub-back:hover {
+        border-color: rgba(251, 191, 36, 0.72);
+        background: rgba(24, 36, 56, 0.92);
+        transform: translateY(-1px);
       }
       #hd2d-frame {
         position: relative;
@@ -43,6 +77,11 @@
         max-height: calc(100vh - 26px);
         display: block;
         touch-action: none;
+      }
+      @media (max-width: 720px) {
+        .hub-back {
+          display: none;
+        }
       }
       @media (max-width: 520px), (max-height: 860px) {
         body {
@@ -65,6 +104,9 @@
       body.bare {
         background: #0b0e18;
       }
+      body.bare .hub-back {
+        display: none;
+      }
       body.bare #hd2d-frame {
         width: 100vw;
         height: 100vh;
@@ -81,6 +123,7 @@
     </style>
   </head>
   <body>
+    <a class="hub-back" href="https://xhorn.win" rel="noopener">← xhorn.win</a>
     <div id="hd2d-frame">
       <canvas id="hd2d-canvas" width="780" height="1688"></canvas>
     </div>

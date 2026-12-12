@@ -7,6 +7,7 @@ import {
   getLocalDateKey,
   hasReturnedFromSidebar,
   initTikTokLifecycleListeners,
+  isTikTokMinisRuntime,
   navigateToSidebarEntrance,
   onSidebarReturn,
   openSidebarMission,
@@ -43,6 +44,7 @@ import {
   saveSettings,
 } from '../core/storageAdapter';
 import { AdPlacement } from '../core/ttConfig';
+import { isTikTokRetentionUiVisible, showWebRewardedAd } from '../core/webAdProvider';
 import { BiText, Lang, PersonCard, Rarity, SettlementId } from '../core/types';
 import { getAllAssets, getNativeAssetStore } from '../native/nativeAssets';
 import { nativeAudio } from '../native/nativeAudio';
@@ -1476,26 +1478,58 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     triggerRewardedAd(placement: AdPlacement, onReward: () => void, meta?: AdRewardMeta) {
       app.audio.pauseForAd();
       const retry = () => app.triggerRewardedAd(placement, onReward, meta);
-      showRewardedAd(
-        placement,
-        () => {
+      const handleRewardComplete = () => {
+        app.audio.resumeAfterAd();
+        onReward();
+        app.audio.playQuestClaim();
+        app.saveNow(false);
+        app.openModal({
+          kind: 'ad_result',
+          status: 'success',
+          placement,
+          title: meta?.title,
+          subtitle: meta?.subtitle,
+          rewardBadges:
+            meta?.rewardBadges && meta.rewardBadges.length > 0
+              ? meta.rewardBadges
+              : getDefaultAdRewardBadges(placement),
+        });
+        markAllSurfacesDirty();
+      };
+      const handleStatus = (status: 'completed' | 'interrupted' | 'error' | 'busy', reason?: string) => {
+        if (status === 'interrupted') {
           app.audio.resumeAfterAd();
-          onReward();
-          app.audio.playQuestClaim();
-          app.saveNow(false);
           app.openModal({
             kind: 'ad_result',
-            status: 'success',
+            status: 'cancelled',
             placement,
-            title: meta?.title,
-            subtitle: meta?.subtitle,
-            rewardBadges:
-              meta?.rewardBadges && meta.rewardBadges.length > 0
-                ? meta.rewardBadges
-                : getDefaultAdRewardBadges(placement),
+            reason,
+            onRetry: retry,
           });
           markAllSurfacesDirty();
-        },
+        } else if (status === 'error' || status === 'busy') {
+          if (status === 'error') {
+            app.audio.resumeAfterAd();
+          }
+          app.openModal({
+            kind: 'ad_result',
+            status: 'failed',
+            placement,
+            reason: status === 'busy' ? 'busy' : reason,
+            onRetry: retry,
+          });
+          markAllSurfacesDirty();
+        }
+      };
+
+      if (!isTikTokMinisRuntime()) {
+        showWebRewardedAd(placement, handleRewardComplete, handleStatus);
+        return;
+      }
+
+      showRewardedAd(
+        placement,
+        handleRewardComplete,
         (adPlacement, done) => {
           app.openModal({
             kind: 'mockAd',
@@ -1507,31 +1541,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
             },
           });
         },
-        (status, reason) => {
-          if (status === 'interrupted') {
-            app.audio.resumeAfterAd();
-            app.openModal({
-              kind: 'ad_result',
-              status: 'cancelled',
-              placement,
-              reason,
-              onRetry: retry,
-            });
-            markAllSurfacesDirty();
-          } else if (status === 'error' || status === 'busy') {
-            if (status === 'error') {
-              app.audio.resumeAfterAd();
-            }
-            app.openModal({
-              kind: 'ad_result',
-              status: 'failed',
-              placement,
-              reason: status === 'busy' ? 'busy' : reason,
-              onRetry: retry,
-            });
-            markAllSurfacesDirty();
-          }
-        }
+        handleStatus
       );
     },
 
@@ -1588,6 +1598,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
   let suppressNextTitleAutoFlow = false;
 
   const maybeTriggerDailyPerkGuide = (): void => {
+    if (!isTikTokRetentionUiVisible()) return;
     if (perkGuideCheckInFlight) return;
     if (
       app.screenMode !== 'title' ||
@@ -1941,6 +1952,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
       Math.round(rates.goldPerSec),
       Math.round(rates.sciPerSec),
       s.packsAvailable,
+      s.onlinePacksReady,
       s.warOrders,
       s.activeCrisis?.id ?? '',
       s.claimedQuestIds.length,
@@ -2379,7 +2391,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
         const pullStatsSig = (app.state.lastPull ?? [])
           .map((c) => `${c.uid}:${c.level}:${c.lifespan}:${c.shards}`)
           .join(',');
-        const sanctumKey = `${interactionRev}|${app.packModal.stage}|${nextMask}|${pullStatsSig}|${app.state.packsAvailable}|${app.lang}|${app.assets.loadedCount}`;
+        const sanctumKey = `${interactionRev}|${app.packModal.stage}|${nextMask}|${pullStatsSig}|${app.state.packsAvailable}|${app.state.onlinePacksReady}|${Math.floor(app.state.onlinePackChargeSec)}|${app.lang}|${app.assets.loadedCount}`;
         const fastSanctum =
           app.packModal.stage === 'tearing' ||
           app.packModal.stage === 'burst' ||

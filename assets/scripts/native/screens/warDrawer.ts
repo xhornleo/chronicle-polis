@@ -12,6 +12,7 @@ import {
   getFormationCounterFor,
 } from '../../core/gameEngine';
 import { FormationId, PersonCard, RivalPolisDef } from '../../core/types';
+import { isRewardedAdUiEnabled } from '../../core/webAdProvider';
 import {
   renderWarCampaignMapPulseOverlay,
   renderWarCampaignMapStatic,
@@ -780,7 +781,8 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
   const formH = 56;
   const sectionRowH = 28;
   const rivalGap = 8;
-  const adRowH = 40;
+  const adsEnabled = isRewardedAdUiEnabled();
+  const adRowH = adsEnabled ? 40 : 0;
   const rivalCardHeightOf = (r: RivalPolisDef) => (r.isGreatEmpire ? 104 : 78);
   const rivalsTotalH = s.rivalBoard.reduce((acc, r) => acc + rivalCardHeightOf(r) + rivalGap, 0);
 
@@ -795,8 +797,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
     sectionRowH +
     8 +
     rivalsTotalH +
-    6 +
-    adRowH +
+    (adsEnabled ? 6 + adRowH : 0) +
     24;
 
   const scrollState = app.scrolls.configure(WAR_SCROLL_KEY, scrollRect, totalContentH);
@@ -1381,51 +1382,53 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
   curY += 4;
 
-  // 6. Bottom 2-Column Ad Actions (`+3 Orders ▶ AD` | `Refresh ▶ AD`)
-  const adGap = 8;
-  const adW = (innerW - adGap) * 0.5;
-  if (curY + adRowH >= cullTop && curY <= cullBot) {
-    drawAdActionCard(
-      ctx,
-      app,
-      'war-ad-orders',
-      padX,
-      curY,
-      adW,
-      adRowH,
-      app.tr('war.ad_orders'),
-      s.adWarOrdersLeft <= 0,
-      scrollRect.y,
-      sheetBottom,
-      () => {
-        app.audio.playClick();
-        app.triggerRewardedAd('war_orders', () => {
-          app.engine.rewardAdWarOrders();
-          app.audio.playQuestClaim();
-        });
-      }
-    );
+  // 6. Bottom 2-Column Ad Actions (`+3 Orders ▶ AD` | `Refresh ▶ AD`) — optional when ads enabled
+  if (adsEnabled) {
+    const adGap = 8;
+    const adW = (innerW - adGap) * 0.5;
+    if (curY + adRowH >= cullTop && curY <= cullBot) {
+      drawAdActionCard(
+        ctx,
+        app,
+        'war-ad-orders',
+        padX,
+        curY,
+        adW,
+        adRowH,
+        app.tr('war.ad_orders'),
+        s.adWarOrdersLeft <= 0,
+        scrollRect.y,
+        sheetBottom,
+        () => {
+          app.audio.playClick();
+          app.triggerRewardedAd('war_orders', () => {
+            app.engine.rewardAdWarOrders();
+            app.audio.playQuestClaim();
+          });
+        }
+      );
 
-    drawAdActionCard(
-      ctx,
-      app,
-      'war-ad-scout',
-      padX + adW + adGap,
-      curY,
-      adW,
-      adRowH,
-      app.tr('war.ad_refresh'),
-      s.adScoutRefreshLeft <= 0,
-      scrollRect.y,
-      sheetBottom,
-      () => {
-        app.audio.playClick();
-        app.triggerRewardedAd('scout_refresh', () => {
-          app.engine.scoutRefreshRivals(true);
-          app.audio.playQuestClaim();
-        });
-      }
-    );
+      drawAdActionCard(
+        ctx,
+        app,
+        'war-ad-scout',
+        padX + adW + adGap,
+        curY,
+        adW,
+        adRowH,
+        app.tr('war.ad_refresh'),
+        s.adScoutRefreshLeft <= 0,
+        scrollRect.y,
+        sheetBottom,
+        () => {
+          app.audio.playClick();
+          app.triggerRewardedAd('scout_refresh', () => {
+            app.engine.scoutRefreshRivals(true);
+            app.audio.playQuestClaim();
+          });
+        }
+      );
+    }
   }
 
   app.scrolls.drawScrollbar(ctx, WAR_SCROLL_KEY);

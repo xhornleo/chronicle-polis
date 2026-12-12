@@ -1844,8 +1844,9 @@ export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppCon
   ctx.fillText(app.tr('nav.packs'), pcx, pr.y + 49);
   ctx.restore();
 
-  if (s.packsAvailable > 0) {
-    drawNavBadge(ctx, pr.x + pr.w - 4, pr.y + 4, String(s.packsAvailable), null, 'packs');
+  const totalPackBadge = s.packsAvailable + (s.onlinePacksReady ?? 0);
+  if (totalPackBadge > 0) {
+    drawNavBadge(ctx, pr.x + pr.w - 4, pr.y + 4, String(totalPackBadge), null, 'packs');
   }
 
   app.hits.addHit('nav-packs', pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4, () => {

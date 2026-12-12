@@ -18,6 +18,7 @@ import {
 } from '../../core/gameData';
 import { createInitialState, generateRivalBoard } from '../../core/gameEngine';
 import { t as i18nT } from '../../core/i18n';
+import { isRewardedAdUiEnabled, isTikTokRetentionUiVisible } from '../../core/webAdProvider';
 import {
   clearSavedGame,
   commitDailyCheckIn,
@@ -431,12 +432,14 @@ function renderSettingsModal(
   const set = app.settings;
   const inGame = app.screenMode === 'game';
 
+  const showTtPerks = isTikTokRetentionUiVisible();
   const prefH = 294;
-  const ttCardH = 120;
+  const ttCardH = showTtPerks ? 120 : 0;
   const saveH = inGame ? 118 : 76;
   const progH = 112;
   const footerH = 22;
-  const contentH = 12 + prefH + 10 + ttCardH + 10 + saveH + 10 + progH + 10 + footerH;
+  const contentH =
+    12 + prefH + (showTtPerks ? 10 + ttCardH : 0) + 10 + saveH + 10 + progH + 10 + footerH;
 
   const frame = drawBottomSheetFrame(ctx, app, app.tr('settings.title'), contentH, {
     icon: 'gear',
@@ -729,6 +732,7 @@ function renderSettingsModal(
 
   cy += prefH + 10;
 
+  if (showTtPerks) {
   // ── Group 2: TikTok Minis Shortcuts Card (Add to Desktop + Pin to Sidebar) ──
   drawShadowCard(ctx, bx, cy, bw, ttCardH, {
     bg: '#fffdf7',
@@ -871,6 +875,7 @@ function renderSettingsModal(
   }
 
   cy += ttCardH + 10;
+  }
 
   // ── Group 3: Save Data ───────────────────────────────────────────────────
   drawShadowCard(ctx, bx, cy, bw, saveH, {
@@ -1682,8 +1687,9 @@ function renderCrisisModal(ctx: CanvasRenderingContext2D, app: NativeAppContext)
   const bwPre = app.viewport.width - 28;
   ctx.font = fontSpec(600, 11);
   const descLines = wrapTextLines(ctx, app.t(c.desc), bwPre, 4);
+  const adsEnabled = isRewardedAdUiEnabled();
   const optH = 124;
-  const contentH = 12 + 22 + descLines.length * 15 + 10 + c.choices.length * (optH + 10) + 42;
+  const contentH = 12 + 22 + descLines.length * 15 + 10 + c.choices.length * (optH + 10) + (adsEnabled ? 42 : 0);
 
   const frame = drawBottomSheetFrame(ctx, app, headerTxt, contentH, {
     titleColor: isGood ? '#b45309' : '#dc2626',
@@ -1833,36 +1839,38 @@ function renderCrisisModal(ctx: CanvasRenderingContext2D, app: NativeAppContext)
     cy += optH + 10;
   });
 
-  drawAdRowButton(
-    ctx,
-    app,
-    'crisis-ad-aid',
-    bx,
-    cy,
-    bw,
-    42,
-    app.tr('crisis.ad_aid'),
-    '▶ AD',
-    false,
-    clipMinY,
-    clipMaxY,
-    () => {
-      app.audio.playClick();
-      app.triggerRewardedAd(
-        'crisis_aid',
-        () => {
-          app.closeModal();
-          app.engine.rewardAdCrisisAid();
-        },
-        {
-          rewardBadges: [
-            app.tr('ad_reward.crisis_resolved'),
-            app.tr('ad_reward.plus_1_pack'),
-          ],
-        }
-      );
-    }
-  );
+  if (adsEnabled) {
+    drawAdRowButton(
+      ctx,
+      app,
+      'crisis-ad-aid',
+      bx,
+      cy,
+      bw,
+      42,
+      app.tr('crisis.ad_aid'),
+      '▶ AD',
+      false,
+      clipMinY,
+      clipMaxY,
+      () => {
+        app.audio.playClick();
+        app.triggerRewardedAd(
+          'crisis_aid',
+          () => {
+            app.closeModal();
+            app.engine.rewardAdCrisisAid();
+          },
+          {
+            rewardBadges: [
+              app.tr('ad_reward.crisis_resolved'),
+              app.tr('ad_reward.plus_1_pack'),
+            ],
+          }
+        );
+      }
+    );
+  }
 
   if (frame.needsScroll) {
     app.scrolls.drawScrollbar(ctx, scrollKey);
@@ -1979,7 +1987,8 @@ function renderOfflineModal(
 ): void {
   drawBackdrop(ctx, app, 'offline-backdrop', false);
 
-  const contentH = 12 + 24 + 22 + 58 + 14 + 42 + 10 + 44;
+  const adsEnabled = isRewardedAdUiEnabled();
+  const contentH = 12 + 24 + 22 + 58 + 14 + (adsEnabled ? 42 + 10 : 0) + 44;
   const frame = drawBottomSheetFrame(ctx, app, app.tr('offline.kicker'), contentH, {
     titleColor: '#b45309',
     borderColor: '#f59e0b',
@@ -2045,45 +2054,47 @@ function renderOfflineModal(
     app.spawnFloatText(cx, app.viewport.height * 0.45, `+${fmtCompact(reward.gold * mult)}G`, '#fde047', 1.15);
   };
 
-  // 2x Claim Ad Button
-  const dblLabel =
-    app.lang === 'zh'
-      ? `2× 双倍领取 (+${fmtCompact(reward.gold * 2)}G)`
-      : app.lang === 'es'
-      ? `2× Reclamar (+${fmtCompact(reward.gold * 2)}G)`
-      : `2× Claim Earnings (+${fmtCompact(reward.gold * 2)}G)`;
-  drawAdRowButton(
-    ctx,
-    app,
-    'offline-claim-2x',
-    bx,
-    cy,
-    bw,
-    42,
-    dblLabel,
-    '2× AD',
-    false,
-    0,
-    app.viewport.height,
-    () => {
-      app.audio.playClick();
-      app.triggerRewardedAd(
-        'daily_double',
-        () => {
-          app.audio.playEraUp();
-          applyReward(2);
-        },
-        {
-          rewardBadges: [
-            app.tr('ad_reward.offline_2x'),
-            `+${fmtCompact(reward.gold * 2)}G`,
-            `+${fmtCompact(reward.science * 2)} SCI`,
-          ],
-        }
-      );
-    }
-  );
-  cy += 42 + 10;
+  // 2x Claim Ad Button (only when Web/TT ads are enabled)
+  if (adsEnabled) {
+    const dblLabel =
+      app.lang === 'zh'
+        ? `2× 双倍领取 (+${fmtCompact(reward.gold * 2)}G)`
+        : app.lang === 'es'
+        ? `2× Reclamar (+${fmtCompact(reward.gold * 2)}G)`
+        : `2× Claim Earnings (+${fmtCompact(reward.gold * 2)}G)`;
+    drawAdRowButton(
+      ctx,
+      app,
+      'offline-claim-2x',
+      bx,
+      cy,
+      bw,
+      42,
+      dblLabel,
+      '2× AD',
+      false,
+      0,
+      app.viewport.height,
+      () => {
+        app.audio.playClick();
+        app.triggerRewardedAd(
+          'daily_double',
+          () => {
+            app.audio.playEraUp();
+            applyReward(2);
+          },
+          {
+            rewardBadges: [
+              app.tr('ad_reward.offline_2x'),
+              `+${fmtCompact(reward.gold * 2)}G`,
+              `+${fmtCompact(reward.science * 2)} SCI`,
+            ],
+          }
+        );
+      }
+    );
+    cy += 42 + 10;
+  }
 
   // Regular Claim CTA
   drawGlossyButton(ctx, bx, cy, bw, 44, {
@@ -2530,10 +2541,11 @@ function renderDailyCheckInModal(
   const rewardPacks = todayTier.packs;
   const rewardGold = Math.round(todayTier.gold * ageMul);
 
+  const adsEnabled = isRewardedAdUiEnabled();
   const heroH = 114;
   const row1H = 68;
   const row2H = 68;
-  const ctaBlockH = claimed ? 46 : 48 + 10 + 42;
+  const ctaBlockH = claimed ? 46 : adsEnabled ? 48 + 10 + 42 : 48;
   const contentH = 12 + heroH + 12 + row1H + 8 + row2H + 14 + ctaBlockH;
 
   const frame = drawBottomSheetFrame(ctx, app, app.tr('checkin.kicker'), contentH, {
@@ -2635,9 +2647,10 @@ function renderDailyCheckInModal(
   const textMaxW = bw - 110;
 
   // Top ribbon kicker pill
-  const kickerTxt = modal.fromSidebar
-    ? app.tr('checkin.hero_kicker_sidebar', { day: activeDay })
-    : app.tr('checkin.hero_kicker', { day: activeDay });
+  const kickerTxt =
+    modal.fromSidebar && isTikTokRetentionUiVisible()
+      ? app.tr('checkin.hero_kicker_sidebar', { day: activeDay })
+      : app.tr('checkin.hero_kicker', { day: activeDay });
   ctx.font = fontSpec(900, 9.2);
   const kickTrunc = truncateText(ctx, kickerTxt, textMaxW - 14);
   const kickW = Math.min(textMaxW, Math.ceil(ctx.measureText(kickTrunc).width) + 14);
@@ -2824,39 +2837,41 @@ function renderDailyCheckInModal(
         app.closeModal();
       });
     }
-    cy += 48 + 10;
+    if (adsEnabled) {
+      cy += 48 + 10;
 
-    drawAdRowButton(
-      ctx,
-      app,
-      'checkin-claim-2x',
-      bx,
-      cy,
-      bw,
-      42,
-      app.tr('checkin.claim_2x_big', { packs: rewardPacks * 2, gold: fmtCompact(rewardGold * 2) }),
-      '▶ 2× AD',
-      false,
-      clipMinY,
-      clipMaxY,
-      () => {
-        app.audio.playClick();
-        app.triggerRewardedAd(
-          'day2_double',
-          () => {
-            app.closeModal();
-            grantCheckIn(2);
-          },
-          {
-            rewardBadges: [
-              app.tr('ad_reward.checkin_2x'),
-              `+${rewardPacks * 2} ${app.tr('nav.packs')}`,
-              `+${fmtCompact(rewardGold * 2)}G`,
-            ],
-          }
-        );
-      }
-    );
+      drawAdRowButton(
+        ctx,
+        app,
+        'checkin-claim-2x',
+        bx,
+        cy,
+        bw,
+        42,
+        app.tr('checkin.claim_2x_big', { packs: rewardPacks * 2, gold: fmtCompact(rewardGold * 2) }),
+        '▶ 2× AD',
+        false,
+        clipMinY,
+        clipMaxY,
+        () => {
+          app.audio.playClick();
+          app.triggerRewardedAd(
+            'day2_double',
+            () => {
+              app.closeModal();
+              grantCheckIn(2);
+            },
+            {
+              rewardBadges: [
+                app.tr('ad_reward.checkin_2x'),
+                `+${rewardPacks * 2} ${app.tr('nav.packs')}`,
+                `+${fmtCompact(rewardGold * 2)}G`,
+              ],
+            }
+          );
+        }
+      );
+    }
   } else {
     drawGlossyButton(ctx, bx, cy, bw, 46, {
       label: app.tr('checkin.done'),

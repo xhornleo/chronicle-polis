@@ -466,6 +466,10 @@ export interface GameState {
   science: number;
   soldiers: number;
   packsAvailable: number;
+  /** Online playtime accumulator (seconds) toward the next free Humanity Pack */
+  onlinePackChargeSec: number;
+  /** Number of online-recharged packs currently banked ready to claim */
+  onlinePacksReady: number;
   pityCounter: number;
   totalPacksOpened: number;
   dailyClaimed: boolean;

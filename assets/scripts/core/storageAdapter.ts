@@ -99,6 +99,8 @@ function hydrateSavedState(rawState: Partial<GameState>, freshTemplate: GameStat
     popCap: safePopCap,
     soldiers: safeNonNegNum(rawState.soldiers, freshTemplate.soldiers, 0),
     packsAvailable: safeNonNegInt(rawState.packsAvailable, freshTemplate.packsAvailable, 0),
+    onlinePackChargeSec: safeNonNegNum(rawState.onlinePackChargeSec, freshTemplate.onlinePackChargeSec, 0),
+    onlinePacksReady: safeNonNegInt(rawState.onlinePacksReady, freshTemplate.onlinePacksReady, 0, 20),
     warOrders: safeNonNegInt(rawState.warOrders, freshTemplate.warOrders, 0, safeMaxWarOrders + 99),
     maxWarOrders: safeMaxWarOrders,
     warOrderRegenSec: safeNonNegInt(rawState.warOrderRegenSec, freshTemplate.warOrderRegenSec, 0, 3600),

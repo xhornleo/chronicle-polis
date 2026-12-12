@@ -339,8 +339,33 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
   'pack.need_2_multi': { en: 'NEED 2+ PACKS', zh: '2包起连撕', es: 'REQ. 2+ SOBRES' },
   'pack.ad_supply': {
     en: 'Supply Drop: +4 Packs ({left} left)',
-    zh: 'TikTok 补给：+4 包全人类卡，剩 {left} 次',
+    zh: '紧急补给：+4 包全人类卡，剩 {left} 次',
     es: 'Suministros: +4 Sobres (quedan {left})',
+  },
+  'pack.online_title': {
+    en: 'Online Supply · +1 Pack in {time}',
+    zh: '在线补给充能 · {time} 后 +1 包',
+    es: 'Suministro en línea · +1 Sobre en {time}',
+  },
+  'pack.online_full': {
+    en: 'Online Supply Full · {ready}/{max} Ready',
+    zh: '在线补给已存满 · {ready}/{max} 包待领取',
+    es: 'Suministro lleno · {ready}/{max} listos',
+  },
+  'pack.online_claim': {
+    en: 'CLAIM +{count}',
+    zh: '领取 +{count} 包',
+    es: 'RECLAMAR +{count}',
+  },
+  'pack.online_banked': {
+    en: '{ready}/{max} stored',
+    zh: '已存 {ready}/{max} 包',
+    es: '{ready}/{max} guardados',
+  },
+  'pack.sources_hint': {
+    en: 'Also earn packs via Battles · Upgrades · Eras · Daily Check-in',
+    zh: '战斗胜利 · 圣所升级 · 时代晋升 · 每日签到均可获得卡包',
+    es: 'También ganas sobres en Batallas · Mejoras · Eras · Bono diario',
   },
   'pack.ad_daily_done': { en: 'Daily Bonus Claimed', zh: '每日签到翻倍已领', es: 'Bono diario reclamado' },
   'pack.ad_daily': {

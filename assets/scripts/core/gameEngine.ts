@@ -1,4 +1,5 @@
 import { buildCombinatorialCitizen, getHistoricalHeroTags } from './citizenGenerator';
+import { WEB_EDITION_CONFIG } from './webAdProvider';
 import { DEFAULT_LANG, normalizeLang, setGlobalLang, t } from './i18n';
 import {
   assignPackVisualVariety,
@@ -421,6 +422,8 @@ export function createInitialState(): GameState {
     science: 40,
     soldiers: 110,
     packsAvailable: 10,
+    onlinePackChargeSec: 0,
+    onlinePacksReady: 0,
     pityCounter: 0,
     totalPacksOpened: 0,
     dailyClaimed: true,
@@ -1153,6 +1156,30 @@ export class GameEngine {
     }
     if (canTickBattle && s.liveBattle && !s.liveBattle.finished) {
       this.tickBattle(dt);
+    }
+
+    // Online playtime pack recharge ticks continuously during active gameplay (map + battles + sanctum)
+    const maxBanked = WEB_EDITION_CONFIG.onlinePackMaxStored;
+    const chargeInterval = WEB_EDITION_CONFIG.onlinePackIntervalSec;
+    if (s.onlinePacksReady < maxBanked) {
+      s.onlinePackChargeSec += dt;
+      let charged = 0;
+      while (s.onlinePackChargeSec >= chargeInterval && s.onlinePacksReady < maxBanked) {
+        s.onlinePackChargeSec -= chargeInterval;
+        s.onlinePacksReady += 1;
+        charged += 1;
+      }
+      if (s.onlinePacksReady >= maxBanked) {
+        s.onlinePackChargeSec = 0;
+      }
+      if (charged > 0) {
+        this.pushTicker({
+          en: `Online Supply Ready: +${charged} Humanity Pack waiting in Pack Sanctum!`,
+          zh: `在线补给就绪：+${charged} 包全人类卡已充能完毕，前往抽卡领取！`,
+          es: `Suministro en línea listo: ¡+${charged} Sobre esperando en el Santuario!`,
+        });
+        this.emit('full');
+      }
     }
 
     if (!isTimeFlowing) {
@@ -2382,6 +2409,20 @@ export class GameEngine {
   public closeLiveBattle(): void {
     this.state.liveBattle = null;
     this.emit('full');
+  }
+
+  public claimOnlinePacks(): number {
+    const count = this.state.onlinePacksReady;
+    if (count <= 0) return 0;
+    this.state.onlinePacksReady = 0;
+    this.state.packsAvailable += count;
+    this.pushTicker({
+      en: `Online Supply Claimed: +${count} Humanity Pack${count > 1 ? 's' : ''}!`,
+      zh: `已领取在线补给：+${count} 包全人类卡！`,
+      es: `Suministro reclamado: ¡+${count} Sobre${count > 1 ? 's' : ''}!`,
+    });
+    this.emit('full');
+    return count;
   }
 
   public rewardAdPacks(): boolean {
