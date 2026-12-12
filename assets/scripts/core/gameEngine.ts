@@ -8,6 +8,9 @@ import {
 } from '../hd2d/pixelPortraitEngine';
 import {
   AGES,
+  CITY_FOCUS_META,
+  CITY_PROJECTS,
+  CIV_POLICY_NODES,
   COUNCIL_SEATS,
   CRISIS_EVENTS,
   FORMATIONS,
@@ -20,14 +23,19 @@ import {
   RIVAL_TEMPLATES,
   SETTLEMENT_META,
   TECH_NODES,
+  VICTORY_DEFS,
   WONDERS,
 } from './gameData';
 import {
   ActiveSkillDef,
   BiText,
+  CityFocusId,
+  CityProjectId,
+  CivPolicyEffect,
   CouncilSeatId,
   FormationId,
   GameState,
+  HappinessBreakdown,
   HistoricalBondDef,
   Lang,
   LiveBattleState,
@@ -39,6 +47,7 @@ import {
   SkillVfxType,
   StatKey,
   TechNodeDef,
+  VictoryId,
   VisualFxEvent,
 } from './types';
 
@@ -354,6 +363,12 @@ function buildGreatEmpireRival(
     enemySkillName: emp.skillName,
     enemySkillDesc: emp.skillDesc,
     enemySkillVfx: emp.vfxType,
+    diplomacy: {
+      attitude: 'guarded',
+      tradeActive: false,
+      researchPact: false,
+      tributeCooldownSec: 0,
+    },
   };
 }
 
@@ -395,6 +410,12 @@ export function generateRivalBoard(ageIndex: number, playerPower: number): Rival
       rewardPacks: cfg.packs,
       conquered: false,
       isGreatEmpire: false,
+      diplomacy: {
+        attitude: cfg.tier === 'easy' ? 'friendly' : 'guarded',
+        tradeActive: false,
+        researchPact: false,
+        tributeCooldownSec: 0,
+      },
     };
   });
 
@@ -420,6 +441,7 @@ export function createInitialState(): GameState {
     food: 160,
     gold: 180,
     science: 40,
+    culture: 65,
     soldiers: 110,
     packsAvailable: 10,
     onlinePackChargeSec: 0,
@@ -456,9 +478,31 @@ export function createInitialState(): GameState {
       economic: 'pol_urban_tax',
       science: 'pol_academy',
     },
+    unlockedCivPolicyIds: [],
     eraScore: 0,
     eraScoreTarget: 22,
+    goldenAgeProgress: 0,
+    goldenAgeTarget: 180,
     goldenAgeSec: 0,
+    cityFocus: {
+      capital: 'balanced',
+      granary_town: 'balanced',
+      academy_hill: 'balanced',
+      fortress_north: 'balanced',
+      port_east: 'balanced',
+      silk_market: 'balanced',
+      artisan_foundry: 'balanced',
+      sanctuary_grove: 'balanced',
+    },
+    cityProjectCdSec: {
+      festival: 0,
+      symposium: 0,
+      muster: 0,
+    },
+    happinessFestivalSec: 0,
+    victoryClaimedIds: [],
+    victoryBannerId: null,
+    greatEmpiresDefeated: 0,
     builtWonderIds: [],
     settlementUpgrades: {
       capital: 1,
@@ -625,6 +669,577 @@ export class GameEngine {
       .reduce((sum, b) => sum + b.value, 0);
   }
 
+  /** Returns all Historical Bonds involving a specific historical templateId (for Hero Dossier Relationship Graph) */
+  public getBondsForHero(templateId?: string): {
+    bond: HistoricalBondDef;
+    ownedMembers: string[];
+    active: boolean;
+  }[] {
+    if (!templateId) return [];
+    const owned = new Set(this.state.everOwnedTemplateIds);
+    return HISTORICAL_BONDS.filter((b) => b.memberIds.includes(templateId)).map((bond) => {
+      const ownedMembers = bond.memberIds.filter((id) => owned.has(id));
+      return {
+        bond,
+        ownedMembers,
+        active: ownedMembers.length === bond.memberIds.length,
+      };
+    });
+  }
+
+  /** Finds live resonance pairs among currently seated 6-seat Council officials sharing any Historical Bond! */
+  public getCouncilResonancePairs(): {
+    seatA: CouncilSeatId;
+    seatB: CouncilSeatId;
+    cardA: PersonCard;
+    cardB: PersonCard;
+    bond: HistoricalBondDef;
+  }[] {
+    const seated: { seat: CouncilSeatId; card: PersonCard }[] = [];
+    for (const seat of COUNCIL_SEATS) {
+      const c = this.getCouncilCard(seat.id);
+      if (c && c.templateId) seated.push({ seat: seat.id, card: c });
+    }
+    const pairs: {
+      seatA: CouncilSeatId;
+      seatB: CouncilSeatId;
+      cardA: PersonCard;
+      cardB: PersonCard;
+      bond: HistoricalBondDef;
+    }[] = [];
+    for (let i = 0; i < seated.length; i++) {
+      for (let j = i + 1; j < seated.length; j++) {
+        const idA = seated[i].card.templateId!;
+        const idB = seated[j].card.templateId!;
+        const bond = HISTORICAL_BONDS.find((b) => b.memberIds.includes(idA) && b.memberIds.includes(idB));
+        if (bond) {
+          pairs.push({
+            seatA: seated[i].seat,
+            seatB: seated[j].seat,
+            cardA: seated[i].card,
+            cardB: seated[j].card,
+            bond,
+          });
+        }
+      }
+    }
+    return pairs;
+  }
+
+  /** Finds a bonded partner currently active in Council or Pantheon for Battle Combo Synergy Ultimates! */
+  public getBattleComboSynergy(spiritCard: PersonCard | null): {
+    partner: PersonCard;
+    bond: HistoricalBondDef;
+    bonusPct: number;
+  } | null {
+    if (!spiritCard?.templateId) return null;
+    const myId = spiritCard.templateId;
+    const activePool: PersonCard[] = [
+      ...this.state.heroicSpirits.filter((c) => c.uid !== spiritCard.uid),
+      ...COUNCIL_SEATS.map((s) => this.getCouncilCard(s.id)).filter((c): c is PersonCard => Boolean(c && c.uid !== spiritCard.uid)),
+    ];
+    for (const bond of HISTORICAL_BONDS) {
+      if (!bond.memberIds.includes(myId)) continue;
+      const partner = activePool.find((p) => p.templateId && p.templateId !== myId && bond.memberIds.includes(p.templateId));
+      if (partner) {
+        const honorExtra = this.state.unlockedCivPolicyIds.includes('hon_finish') ? 0.2 : 0;
+        return {
+          partner,
+          bond,
+          bonusPct: (bond.comboBonusPct ?? 0.3) + honorExtra,
+        };
+      }
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // Civilization V Core Systems: Social Policy Trees, Happiness, City Focus,
+  // City Projects, Diplomacy / Trade Caravans, and 4 Victory Paths!
+  // =========================================================================
+
+  public getCivPolicyBonus(effect: CivPolicyEffect): number {
+    let sum = 0;
+    for (const pid of this.state.unlockedCivPolicyIds) {
+      const node = CIV_POLICY_NODES.find((n) => n.id === pid);
+      if (node && node.effect === effect) sum += node.value;
+    }
+    return sum;
+  }
+
+  public getNextCivPolicyCost(): number {
+    const manualCount = this.state.unlockedCivPolicyIds.filter((id) => {
+      const n = CIV_POLICY_NODES.find((x) => x.id === id);
+      return n && !n.isFinisher;
+    }).length;
+    return Math.round(55 * Math.pow(1.42, manualCount));
+  }
+
+  public canAdoptCivPolicy(nodeId: string): { ok: boolean; cost: number; adopted: boolean; prereqMet: boolean } {
+    const node = CIV_POLICY_NODES.find((n) => n.id === nodeId);
+    const cost = this.getNextCivPolicyCost();
+    if (!node || node.isFinisher) return { ok: false, cost, adopted: false, prereqMet: false };
+    const adopted = this.state.unlockedCivPolicyIds.includes(nodeId);
+    const prereqMet = !node.prereqId || this.state.unlockedCivPolicyIds.includes(node.prereqId);
+    const ok = !adopted && prereqMet && this.state.culture >= cost;
+    return { ok, cost, adopted, prereqMet };
+  }
+
+  public adoptCivPolicy(nodeId: string): boolean {
+    const node = CIV_POLICY_NODES.find((n) => n.id === nodeId);
+    if (!node || node.isFinisher) return false;
+    const check = this.canAdoptCivPolicy(nodeId);
+    if (!check.ok) return false;
+
+    const s = this.state;
+    s.culture -= check.cost;
+    s.unlockedCivPolicyIds.push(nodeId);
+    this.addEraScore(3);
+
+    // Honor Military Tradition expands Max War Orders by +2 immediately
+    if (nodeId === 'hon_tradition') {
+      s.maxWarOrders = Math.max(s.maxWarOrders, 7);
+      s.warOrders = Math.min(s.maxWarOrders, s.warOrders + 2);
+    }
+
+    // Check if branch is now complete -> Auto-unlock Branch Finisher!
+    const branchTenets = CIV_POLICY_NODES.filter((n) => n.branch === node.branch && !n.isFinisher);
+    const finisher = CIV_POLICY_NODES.find((n) => n.branch === node.branch && n.isFinisher);
+    let finisherUnlocked = false;
+    if (
+      finisher &&
+      !s.unlockedCivPolicyIds.includes(finisher.id) &&
+      branchTenets.every((n) => s.unlockedCivPolicyIds.includes(n.id))
+    ) {
+      s.unlockedCivPolicyIds.push(finisher.id);
+      finisherUnlocked = true;
+      this.addEraScore(6);
+      if (finisher.id === 'lib_finish') {
+        s.packsAvailable += 3;
+      }
+      this.triggerFx(
+        'policy',
+        { en: `TREE MASTERED: ${finisher.name.en}!`, zh: `政策分支圆满：${finisher.name.zh}！`, es: `¡RAMA DOMINADA: ${t(finisher.name, 'es')}!` },
+        finisher.desc,
+        'capital'
+      );
+    } else {
+      this.triggerFx(
+        'policy',
+        { en: `SOCIAL POLICY: ${node.name.en}`, zh: `社会政策采纳：${node.name.zh}`, es: `POLÍTICA SOCIAL: ${t(node.name, 'es')}` },
+        node.desc,
+        'capital'
+      );
+    }
+
+    this.pushTicker({
+      en: finisherUnlocked
+        ? `Policy Branch Mastered: ${finisher!.name.en} — ${finisher!.desc.en}`
+        : `Adopted Social Policy: ${node.name.en} (${node.desc.en})`,
+      zh: finisherUnlocked
+        ? `社会政策分支圆满：【${finisher!.name.zh}】已自动激活，${finisher!.desc.zh}`
+        : `采纳文明社会政策：【${node.name.zh}】，${node.desc.zh}`,
+      es: finisherUnlocked
+        ? `Rama dominada: ${t(finisher!.name, 'es')}`
+        : `Política adoptada: ${t(node.name, 'es')}`,
+    });
+    this.checkVictories();
+    this.emit('full');
+    return true;
+  }
+
+  public getHappinessBreakdown(): HappinessBreakdown {
+    const s = this.state;
+    const base = 6;
+    const wonders = s.builtWonderIds.length * 3;
+    const unlockedIds = (Object.keys(s.settlementLevels) as SettlementId[]).filter((id) => s.settlementLevels[id] > 0);
+    const cultureFocusCount = unlockedIds.filter((id) => s.cityFocus?.[id] === 'culture').length;
+    const cities =
+      (s.settlementLevels.sanctuary_grove > 0 ? 3 : 0) +
+      (s.settlementLevels.granary_town > 0 ? 1 : 0) +
+      cultureFocusCount;
+    const policies =
+      this.getCivPolicyBonus('happiness_flat') +
+      (s.unlockedCivPolicyIds.includes('trad_aristocracy') ? 2 : 0) +
+      (s.unlockedCivPolicyIds.includes('lib_meritocracy') ? 4 : 0) +
+      (s.unlockedCivPolicyIds.includes('rat_humanism') ? 2 : 0);
+    const council = Math.floor((this.getSeatScore('healer') + this.getSeatScore('archon')) / 42);
+    const festival = s.happinessFestivalSec > 0 ? 6 : 0;
+    const popPressure = Math.max(
+      0,
+      Math.floor(s.ageIndex * 1.55 + Math.max(0, unlockedIds.length - 1) * 0.9 + Math.log10(Math.max(100, s.population)) * 1.05 - 2.3)
+    );
+    const total = base + wonders + cities + policies + council + festival - popPressure;
+    const mood: HappinessBreakdown['mood'] = total >= 5 ? 'jubilant' : total >= 0 ? 'content' : 'unhappy';
+    const growthMul = mood === 'jubilant' ? 1.18 : mood === 'content' ? 1.0 : 0.8;
+    const combatMul = mood === 'jubilant' ? 1.1 : mood === 'content' ? 1.0 : 0.9;
+    const goldenPtsPerSec = total > 0 && s.goldenAgeSec <= 0 ? Math.round(total * 0.65 * 10) / 10 : 0;
+    return {
+      total,
+      mood,
+      sources: { base, wonders, cities, policies, council, festival, popPressure },
+      growthMul,
+      combatMul,
+      goldenPtsPerSec,
+    };
+  }
+
+  public getCityFocus(id: SettlementId): CityFocusId {
+    return this.state.cityFocus?.[id] ?? 'balanced';
+  }
+
+  public setCityFocus(id: SettlementId, focus: CityFocusId): boolean {
+    const s = this.state;
+    if (s.settlementLevels[id] <= 0) return false;
+    if (!s.cityFocus) {
+      s.cityFocus = {
+        capital: 'balanced',
+        granary_town: 'balanced',
+        academy_hill: 'balanced',
+        fortress_north: 'balanced',
+        port_east: 'balanced',
+        silk_market: 'balanced',
+        artisan_foundry: 'balanced',
+        sanctuary_grove: 'balanced',
+      };
+    }
+    s.cityFocus[id] = focus;
+    const cityName = SETTLEMENT_META[id].name;
+    const fMeta = CITY_FOCUS_META[focus];
+    this.pushTicker({
+      en: `${cityName.en} focus set to ${fMeta.name.en} (${fMeta.desc.en})`,
+      zh: `【${cityName.zh}】生产焦点已切换为【${fMeta.name.zh}】，${fMeta.desc.zh}`,
+      es: `Enfoque de ${t(cityName, 'es')}: ${t(fMeta.name, 'es')}`,
+    });
+    this.emit('full');
+    return true;
+  }
+
+  public getCityProjectCost(projectId: CityProjectId): number {
+    const def = CITY_PROJECTS.find((p) => p.id === projectId);
+    if (!def) return 999999;
+    return Math.round(def.goldBaseCost * Math.pow(2.15, Math.min(8, this.state.ageIndex)));
+  }
+
+  public runCityProject(projectId: CityProjectId, settlementId: SettlementId = 'capital'): boolean {
+    const s = this.state;
+    const def = CITY_PROJECTS.find((p) => p.id === projectId);
+    if (!def) return false;
+    const cd = s.cityProjectCdSec?.[projectId] ?? 0;
+    const cost = this.getCityProjectCost(projectId);
+    if (cd > 0 || s.gold < cost) return false;
+
+    s.gold -= cost;
+    s.cityProjectCdSec[projectId] = def.cooldownSec;
+    const ageMul = getAgeDef(s.ageIndex).popMultiplier;
+
+    if (projectId === 'festival') {
+      const culGain = Math.round(35 * Math.pow(1.32, s.ageIndex));
+      s.happinessFestivalSec = 60;
+      s.culture += culGain;
+      this.addEraScore(2);
+      this.triggerFx(
+        'golden_age',
+        { en: 'GRAND FESTIVAL!', zh: '盛世庆典开幕！', es: '¡GRAN FESTIVAL!' },
+        { en: `+6 Happiness (60s) & +${culGain} Culture!`, zh: `全境满意度 +6 持续 60 秒，文化 +${culGain}！`, es: `+6 Felicidad (60s) y +${culGain} Cultura.` },
+        settlementId
+      );
+    } else if (projectId === 'symposium') {
+      const sciGain = Math.round(90 * ageMul);
+      const culGain = Math.round(45 * Math.pow(1.32, s.ageIndex));
+      s.science += sciGain;
+      s.culture += culGain;
+      this.addEraScore(2);
+      this.triggerFx(
+        'eureka',
+        { en: 'ROYAL SYMPOSIUM!', zh: '皇家学术论坛！', es: '¡SIMPOSIO REAL!' },
+        { en: `+${formatNum(sciGain)} Science & +${culGain} Culture!`, zh: `科研 +${formatNum(sciGain)}，文化 +${culGain}，时代分 +2！`, es: `+${formatNum(sciGain)} Ciencia y +${culGain} Cultura.` },
+        settlementId
+      );
+    } else if (projectId === 'muster') {
+      const troopGain = Math.round(95 * ageMul);
+      s.soldiers += troopGain;
+      s.warOrders = Math.min(s.maxWarOrders + 2, s.warOrders + 1);
+      this.triggerFx(
+        'diplomacy',
+        { en: 'IMPERIAL LEVY!', zh: '铁血军团整编！', es: '¡LEVA IMPERIAL!' },
+        { en: `+${formatNum(troopGain)} Soldiers & +1 War Order!`, zh: `新增精锐兵力 +${formatNum(troopGain)}，军令 +1！`, es: `+${formatNum(troopGain)} Tropas y +1 Orden.` },
+        settlementId
+      );
+    }
+    this.pushTicker({
+      en: `City Project Completed: ${def.name.en} in ${SETTLEMENT_META[settlementId].name.en}!`,
+      zh: `专项工程竣工：【${SETTLEMENT_META[settlementId].name.zh}】完成【${def.name.zh}】！`,
+      es: `Proyecto completado: ${t(def.name, 'es')}.`,
+    });
+    this.emit('full');
+    return true;
+  }
+
+  private ensureRivalDiplomacy(r: RivalPolisDef): NonNullable<RivalPolisDef['diplomacy']> {
+    if (!r.diplomacy) {
+      r.diplomacy = {
+        attitude: r.conquered ? 'vassal' : r.tier === 'easy' ? 'friendly' : 'guarded',
+        tradeActive: false,
+        researchPact: false,
+        tributeCooldownSec: 0,
+      };
+    }
+    return r.diplomacy;
+  }
+
+  public getMaxTradeRoutes(): number {
+    const s = this.state;
+    return (
+      1 +
+      this.getCivPolicyBonus('trade_slot') +
+      (s.settlementLevels.silk_market > 0 ? 1 : 0) +
+      (s.settlementLevels.port_east > 0 ? 1 : 0)
+    );
+  }
+
+  public getActiveTradeRouteCount(): number {
+    return this.state.rivalBoard.filter((r) => r.diplomacy?.tradeActive).length;
+  }
+
+  public getActiveResearchPactCount(): number {
+    return this.state.rivalBoard.filter((r) => r.diplomacy?.researchPact && !r.conquered).length;
+  }
+
+  public getDiplomacyYields(): {
+    tradeGoldPerSec: number;
+    tradeSciPerSec: number;
+    tradeCulturePerSec: number;
+    pactSciPct: number;
+  } {
+    const ageMul = getAgeDef(this.state.ageIndex).popMultiplier;
+    let tradeGold = 0;
+    let tradeSci = 0;
+    let tradeCul = 0;
+    let pactSciPct = 0;
+    for (const r of this.state.rivalBoard) {
+      const dip = r.diplomacy;
+      if (!dip) continue;
+      if (dip.tradeActive) {
+        const tierMul = r.isGreatEmpire ? 1.8 : r.tier === 'balanced' ? 1.3 : 1.0;
+        tradeGold += Math.round(9 * ageMul * tierMul * 10) / 10;
+        tradeSci += Math.round(3.5 * ageMul * tierMul * 10) / 10;
+        tradeCul += Math.round(1.6 * Math.pow(1.22, this.state.ageIndex) * tierMul * 10) / 10;
+      }
+      if (dip.researchPact && !r.conquered) {
+        pactSciPct += 0.16;
+      }
+    }
+    return {
+      tradeGoldPerSec: Math.round(tradeGold * 10) / 10,
+      tradeSciPerSec: Math.round(tradeSci * 10) / 10,
+      tradeCulturePerSec: Math.round(tradeCul * 10) / 10,
+      pactSciPct,
+    };
+  }
+
+  public toggleTradeCaravan(rivalId: string): boolean {
+    const r = this.state.rivalBoard.find((x) => x.id === rivalId);
+    if (!r) return false;
+    const dip = this.ensureRivalDiplomacy(r);
+    if (dip.tradeActive) {
+      dip.tradeActive = false;
+      this.emit('full');
+      return true;
+    }
+    if (dip.attitude === 'hostile') return false;
+    if (this.getActiveTradeRouteCount() >= this.getMaxTradeRoutes()) return false;
+    dip.tradeActive = true;
+    if (dip.attitude === 'guarded') dip.attitude = 'friendly';
+    this.pushTicker({
+      en: `Trade Caravan dispatched to ${r.name.en} (+Gold, Science & Culture/s)!`,
+      zh: `外交商队启程前往【${r.name.zh}】，持续带来金币、科研与文化收益！`,
+      es: `Caravana comercial enviada a ${t(r.name, 'es')}.`,
+    });
+    this.emit('full');
+    return true;
+  }
+
+  public getResearchPactCost(): number {
+    return Math.round(220 * Math.pow(2.05, Math.min(8, this.state.ageIndex)));
+  }
+
+  public signResearchPact(rivalId: string): boolean {
+    const r = this.state.rivalBoard.find((x) => x.id === rivalId);
+    if (!r || r.conquered) return false;
+    const dip = this.ensureRivalDiplomacy(r);
+    if (dip.researchPact || dip.attitude === 'hostile') return false;
+    const cost = this.getResearchPactCost();
+    if (this.state.gold < cost) return false;
+    this.state.gold -= cost;
+    dip.researchPact = true;
+    dip.attitude = 'friendly';
+    this.addEraScore(2);
+    this.triggerFx(
+      'diplomacy',
+      { en: 'RESEARCH AGREEMENT!', zh: '签订科研协定！', es: '¡ACUERDO CIENTÍFICO!' },
+      { en: `Pact with ${r.name.en}: Empire Science +16%!`, zh: `与【${r.name.zh}】互通学术，全境科研 +16%！`, es: `Pacto con ${t(r.name, 'es')}: Ciencia +16%.` },
+      'academy_hill'
+    );
+    this.pushTicker({
+      en: `Signed Research Agreement with ${r.name.en} (+16% Science)!`,
+      zh: `外交达成：与【${r.name.zh}】签订科研协定，全境科研产出 +16%！`,
+      es: `Acuerdo de investigación firmado con ${t(r.name, 'es')} (+16% Ciencia).`,
+    });
+    this.emit('full');
+    return true;
+  }
+
+  public canDemandTribute(rivalId: string): { ok: boolean; reason?: 'power' | 'cooldown' | 'conquered' } {
+    const r = this.state.rivalBoard.find((x) => x.id === rivalId);
+    if (!r) return { ok: false, reason: 'conquered' };
+    const dip = this.ensureRivalDiplomacy(r);
+    if (dip.tributeCooldownSec > 0) return { ok: false, reason: 'cooldown' };
+    if (!r.conquered && this.getArmyPower() < Math.round(r.power * 1.2)) {
+      return { ok: false, reason: 'power' };
+    }
+    return { ok: true };
+  }
+
+  public demandTribute(rivalId: string): { ok: boolean; gold: number; packs: number } {
+    const check = this.canDemandTribute(rivalId);
+    if (!check.ok) return { ok: false, gold: 0, packs: 0 };
+    const r = this.state.rivalBoard.find((x) => x.id === rivalId)!;
+    const dip = this.ensureRivalDiplomacy(r);
+    const gold = Math.max(120, Math.round(r.rewardGold * 0.72));
+    const packs = 1;
+    this.state.gold += gold;
+    this.state.packsAvailable += packs;
+    dip.tributeCooldownSec = 95;
+    if (!r.conquered) {
+      dip.attitude = 'hostile';
+      dip.tradeActive = false;
+      dip.researchPact = false;
+    }
+    this.triggerFx(
+      'diplomacy',
+      { en: 'TRIBUTE EXTRACTED!', zh: '威慑索贡成功！', es: '¡TRIBUTO COBRADO!' },
+      { en: `${r.name.en} yielded +${formatNum(gold)}G & +1 Pack!`, zh: `【${r.name.zh}】慑于军威献上 ${formatNum(gold)} 金币与 1 卡包！`, es: `${t(r.name, 'es')} entregó +${formatNum(gold)}G y +1 Sobre.` },
+      'fortress_north'
+    );
+    this.pushTicker({
+      en: `Demanded Tribute from ${r.name.en}: +${formatNum(gold)}G & +1 Pack!`,
+      zh: `外交威慑：【${r.name.zh}】进贡 ${formatNum(gold)} 金币与 1 包卡！`,
+      es: `Tributo exigido a ${t(r.name, 'es')}: +${formatNum(gold)}G y +1 Sobre.`,
+    });
+    this.emit('full');
+    return { ok: true, gold, packs };
+  }
+
+  public getLegacyPrestigeBonus(): number {
+    return (this.state.victoryClaimedIds?.length ?? 0) * 0.25;
+  }
+
+  public getVictoryProgress(): {
+    id: VictoryId;
+    def: (typeof VICTORY_DEFS)[number];
+    pct: number;
+    ready: boolean;
+    claimed: boolean;
+    detail: BiText;
+  }[] {
+    const s = this.state;
+    const claimedSet = new Set(s.victoryClaimedIds ?? []);
+    const activeBonds = this.getActiveBonds().length;
+    const adoptedPolicies = s.unlockedCivPolicyIds.filter((id) => !CIV_POLICY_NODES.find((n) => n.id === id)?.isFinisher).length;
+
+    const specs: Record<VictoryId, { pct: number; ready: boolean; detail: BiText }> = {
+      domination: {
+        pct: Math.min(1, (Math.min(12, s.conqueredCount) / 12 + Math.min(3, s.greatEmpiresDefeated) / 3) * 0.5),
+        ready: s.conqueredCount >= 12 && s.greatEmpiresDefeated >= 3,
+        detail: {
+          en: `Conquests ${s.conqueredCount}/12 · Great Empires ${s.greatEmpiresDefeated}/3`,
+          zh: `征服城邦 ${s.conqueredCount}/12 · 击破霸主帝国 ${s.greatEmpiresDefeated}/3`,
+          es: `Conquistas ${s.conqueredCount}/12 · Grandes Imperios ${s.greatEmpiresDefeated}/3`,
+        },
+      },
+      science: {
+        pct: Math.min(1, (Math.min(20, s.unlockedTechIds.length) / 20 + Math.min(7, s.ageIndex) / 7) * 0.5),
+        ready: s.unlockedTechIds.length >= 20 && s.ageIndex >= 7,
+        detail: {
+          en: `Techs ${s.unlockedTechIds.length}/20 · Era ${s.ageIndex + 1}/8`,
+          zh: `科技研发 ${s.unlockedTechIds.length}/20 · 纪元 ${s.ageIndex + 1}/8`,
+          es: `Tecnologías ${s.unlockedTechIds.length}/20 · Era ${s.ageIndex + 1}/8`,
+        },
+      },
+      culture: {
+        pct: Math.min(1, (Math.min(10, adoptedPolicies) / 10 + Math.min(4, s.builtWonderIds.length) / 4) * 0.5),
+        ready: adoptedPolicies >= 10 && s.builtWonderIds.length >= 4,
+        detail: {
+          en: `Policies ${adoptedPolicies}/10 · Wonders ${s.builtWonderIds.length}/4`,
+          zh: `社会政策 ${adoptedPolicies}/10 · 世界奇观 ${s.builtWonderIds.length}/4`,
+          es: `Políticas ${adoptedPolicies}/10 · Maravillas ${s.builtWonderIds.length}/4`,
+        },
+      },
+      grandeur: {
+        pct: Math.min(1, (Math.min(6, activeBonds) / 6 + Math.min(4, s.heroicSpirits.length) / 4) * 0.5),
+        ready: activeBonds >= 6 && s.heroicSpirits.length >= 4,
+        detail: {
+          en: `Active Bonds ${activeBonds}/6 · SS Spirits ${s.heroicSpirits.length}/4`,
+          zh: `激活羁绊 ${activeBonds}/6 · SS 英灵 ${s.heroicSpirits.length}/4`,
+          es: `Vínculos ${activeBonds}/6 · Espíritus SS ${s.heroicSpirits.length}/4`,
+        },
+      },
+    };
+
+    return VICTORY_DEFS.map((def) => ({
+      id: def.id,
+      def,
+      pct: specs[def.id].pct,
+      ready: specs[def.id].ready,
+      claimed: claimedSet.has(def.id),
+      detail: specs[def.id].detail,
+    }));
+  }
+
+  public checkVictories(): void {
+    const s = this.state;
+    if (s.victoryBannerId) return;
+    const list = this.getVictoryProgress();
+    const readyNew = list.find((v) => v.ready && !v.claimed);
+    if (readyNew) {
+      this.claimVictory(readyNew.id);
+    }
+  }
+
+  public claimVictory(id: VictoryId): boolean {
+    const s = this.state;
+    const item = this.getVictoryProgress().find((v) => v.id === id);
+    if (!item || item.claimed || !item.ready) return false;
+    s.victoryClaimedIds.push(id);
+    s.victoryBannerId = id;
+    s.packsAvailable += 10;
+    this.addEraScore(15);
+    this.triggerFx(
+      'victory',
+      { en: `${item.def.name.en.toUpperCase()}!`, zh: `史诗达成：${item.def.name.zh}！`, es: `¡${t(item.def.name, 'es').toUpperCase()}!` },
+      { en: '+25% Permanent Legacy Aura & +10 Packs!', zh: '永久解锁 +25% 文明遗产光环并获赠 10 卡包！', es: '¡+25% Aura de Legado permanente y +10 Sobres!' },
+      'capital'
+    );
+    this.pushTicker({
+      en: `VICTORY ACHIEVED: ${item.def.name.en}! Permanent +25% Legacy Aura & +10 Packs!`,
+      zh: `史诗胜利：【${item.def.name.zh}】达成！全境产出永久 +25%，并获赠 10 包卡！`,
+      es: `¡VICTORIA: ${t(item.def.name, 'es')}! +25% Legado permanente y +10 Sobres.`,
+    });
+    this.emit('full');
+    return true;
+  }
+
+  public dismissVictoryBanner(): void {
+    this.state.victoryBannerId = null;
+    this.pushTicker({
+      en: 'Just One More Turn... Your civilization marches onward!',
+      zh: '再来一回合……你的文明继续书写新的纪元史诗！',
+      es: 'Solo un turno más... ¡Tu civilización sigue avanzando!',
+    });
+    this.emit('full');
+  }
+
   public getSettlementUpgradeLevel(id: SettlementId): number {
     return this.state.settlementUpgrades[id] ?? 1;
   }
@@ -641,7 +1256,8 @@ export class GameEngine {
       port_east: 12000,
     };
     const lv = this.getSettlementUpgradeLevel(id);
-    return Math.round(base[id] * Math.pow(3.2, lv - 1));
+    const disc = Math.min(0.4, this.getCivPolicyBonus('city_disc'));
+    return Math.round(base[id] * Math.pow(3.2, lv - 1) * (1 - disc));
   }
 
   public upgradeSettlement(id: SettlementId): boolean {
@@ -768,7 +1384,11 @@ export class GameEngine {
   public getSeatScore(seatId: CouncilSeatId): number {
     const seatMeta = COUNCIL_SEATS.find((s) => s.id === seatId)!;
     const card = this.getCouncilCard(seatId);
-    return card ? card.stats[seatMeta.stat] : 14;
+    const base = card ? card.stats[seatMeta.stat] : 14;
+    const secularMul = 1 + this.getCivPolicyBonus('council_score_pct');
+    const resonanceCount = card ? this.getCouncilResonancePairs().filter((p) => p.seatA === seatId || p.seatB === seatId).length : 0;
+    const resMul = 1 + resonanceCount * 0.15;
+    return Math.round(base * secularMul * resMul);
   }
 
   public getCrisisThreshold(baseThreshold: number): number {
@@ -830,15 +1450,24 @@ export class GameEngine {
     return sum;
   }
 
+  public getWonderEffectiveCost(w: (typeof WONDERS)[number]): { goldCost: number; sciCost: number } {
+    const disc = Math.min(0.4, this.getCivPolicyBonus('wonder_disc'));
+    return {
+      goldCost: Math.round(w.goldCost * (1 - disc)),
+      sciCost: Math.round(w.sciCost * (1 - disc)),
+    };
+  }
+
   public buildWonder(wonderId: string): boolean {
     const s = this.state;
     if (s.builtWonderIds.includes(wonderId)) return false;
     const w = WONDERS.find((x) => x.id === wonderId);
     if (!w) return false;
     if (s.settlementLevels[w.settlement] <= 0 || s.ageIndex < w.unlockAge) return false;
-    if (s.gold < w.goldCost || s.science < w.sciCost) return false;
-    s.gold -= w.goldCost;
-    s.science -= w.sciCost;
+    const { goldCost, sciCost } = this.getWonderEffectiveCost(w);
+    if (s.gold < goldCost || s.science < sciCost) return false;
+    s.gold -= goldCost;
+    s.science -= sciCost;
     s.builtWonderIds.push(wonderId);
     this.addEraScore(8);
     this.triggerFx(
@@ -848,11 +1477,12 @@ export class GameEngine {
       w.settlement
     );
     this.pushTicker({
-      en: `WORLD WONDER COMPLETED: ${w.name.en} (+8 Era Score)!`,
-      zh: `奇观落成：【${w.name.zh}】矗立大陆，${w.desc.zh}！`,
-      es: `MARAVILLA COMPLETADA: ${t(w.name, 'es')} (+8 Puntos de Era).`,
+      en: `WORLD WONDER COMPLETED: ${w.name.en} (+8 Era Score, +3 Happiness)!`,
+      zh: `奇观落成：【${w.name.zh}】矗立大陆，帝国满意度 +3，${w.desc.zh}！`,
+      es: `MARAVILLA COMPLETADA: ${t(w.name, 'es')} (+8 Era, +3 Felicidad).`,
     });
     this.checkEurekas();
+    this.checkVictories();
     this.emit('full');
     return true;
   }
@@ -886,8 +1516,8 @@ export class GameEngine {
 
   public getTechEffectiveCost(node: TechNodeDef): { sciCost: number; goldCost: number; hasEureka: boolean } {
     const hasEureka = this.state.eurekaTechIds.includes(node.id);
-    const disc = hasEureka ? 0.4 + this.getPolicyBonus('eureka_boost') : 0;
-    const factor = Math.max(0.45, 1 - disc);
+    const disc = hasEureka ? 0.4 + this.getPolicyBonus('eureka_boost') + this.getCivPolicyBonus('eureka_extra') : 0;
+    const factor = Math.max(0.35, 1 - disc);
     return {
       sciCost: Math.max(10, Math.round(node.sciCost * factor)),
       goldCost: Math.max(15, Math.round(node.goldCost * factor)),
@@ -1006,11 +1636,43 @@ export class GameEngine {
     const s = this.state;
     const ageMul = getAgeDef(s.ageIndex).popMultiplier;
     const popFactor = Math.max(1, Math.pow(s.population / 400, 0.5));
-    const goldenMul = s.goldenAgeSec > 0 ? 1.5 : 1.0;
+    const goldenBase = 1.5 + this.getCivPolicyBonus('golden_all_pct') + (s.unlockedCivPolicyIds.includes('rat_sovereignty') ? 0.25 : 0);
+    const goldenMul = s.goldenAgeSec > 0 ? goldenBase : 1.0;
+    const happy = this.getHappinessBreakdown();
+    const dip = this.getDiplomacyYields();
+    const legacyMul = 1 + this.getLegacyPrestigeBonus();
+
+    // City Focus aggregate multipliers across unlocked settlements
+    let focusGoldMul = 1;
+    let focusSciMul = 1;
+    let focusPopMul = 1;
+    let focusCulMul = 1;
+    for (const id of Object.keys(s.settlementLevels) as SettlementId[]) {
+      if (s.settlementLevels[id] <= 0) continue;
+      const f = this.getCityFocus(id);
+      if (f === 'gold') {
+        focusGoldMul += 0.24;
+        focusPopMul -= 0.04;
+      } else if (f === 'science') {
+        focusSciMul += 0.24;
+        focusGoldMul -= 0.04;
+      } else if (f === 'growth') {
+        focusPopMul += 0.24;
+        focusGoldMul -= 0.04;
+      } else if (f === 'culture') {
+        focusCulMul += 0.32;
+      } else if (f === 'military') {
+        focusPopMul -= 0.04;
+      }
+    }
+    focusGoldMul = Math.max(0.75, focusGoldMul);
+    focusSciMul = Math.max(0.75, focusSciMul);
+    focusPopMul = Math.max(0.75, focusPopMul);
 
     // Terrain adjacency + exponential City Upgrade production curve across all 8 Continental Cities!
     const upBoost = (lv: number) => Math.pow(1.26, Math.max(0, lv - 1)) - 1;
-    const capUp = upBoost(s.settlementUpgrades.capital ?? 1);
+    const capTradMul = 1 + this.getCivPolicyBonus('capital_pct');
+    const capUp = upBoost(s.settlementUpgrades.capital ?? 1) * capTradMul;
     const granUp = upBoost(s.settlementUpgrades.granary_town ?? 1);
     const acadUp = upBoost(s.settlementUpgrades.academy_hill ?? 1);
     const portUp = upBoost(s.settlementUpgrades.port_east ?? 1);
@@ -1020,7 +1682,7 @@ export class GameEngine {
 
     const adjGold =
       1 +
-      (s.settlementLevels.capital > 0 ? 0.2 + capUp : 0) +
+      (s.settlementLevels.capital > 0 ? 0.2 * capTradMul + capUp + (s.unlockedCivPolicyIds.includes('trad_monarchy') ? 0.25 : 0) : 0) +
       (s.settlementLevels.silk_market > 0 ? 0.28 + mktUp * 1.1 : 0) +
       (s.settlementLevels.port_east > 0 ? 0.35 + portUp * 1.25 : 0);
     const adjSci =
@@ -1030,39 +1692,90 @@ export class GameEngine {
       capUp * 0.5;
     const adjPop =
       1 +
-      (s.settlementLevels.capital > 0 ? 0.2 + capUp * 0.8 : 0) +
+      (s.settlementLevels.capital > 0 ? 0.2 * capTradMul + capUp * 0.8 : 0) +
       (s.settlementLevels.granary_town > 0 ? 0.25 + granUp * 1.0 : 0) +
       (s.settlementLevels.sanctuary_grove > 0 ? 0.26 + sncUp * 0.95 : 0);
 
+    const happySciBonus = happy.total >= 0 ? this.getCivPolicyBonus('happy_sci_pct') : 0;
+    const tradGrowthBonus =
+      this.getCivPolicyBonus('growth_pct') + (s.unlockedCivPolicyIds.includes('trad_finish') ? 0.25 : 0);
+
     const goldPerSec =
       (3.2 + popFactor * 2.2) *
-      ageMul *
-      goldenMul *
-      adjGold *
-      (1 + this.getSeatScore('treasurer') / 110) *
-      (this.getTechMultiplier('gold') + this.getSpiritBlessing('gold_bonus') + this.getPolicyBonus('gold_pct') + this.getWonderBonus('gold_pct') + this.getBondBonus('gold_pct')) +
-      s.tributePerSec;
+        ageMul *
+        goldenMul *
+        legacyMul *
+        adjGold *
+        focusGoldMul *
+        (1 + this.getSeatScore('treasurer') / 110) *
+        (this.getTechMultiplier('gold') +
+          this.getSpiritBlessing('gold_bonus') +
+          this.getPolicyBonus('gold_pct') +
+          this.getWonderBonus('gold_pct') +
+          this.getBondBonus('gold_pct')) +
+      s.tributePerSec +
+      dip.tradeGoldPerSec;
 
     const sciPerSec =
       (2.1 + popFactor * 1.25) *
-      ageMul *
-      goldenMul *
-      adjSci *
-      (1 + this.getSeatScore('scholar') / 95) *
-      (this.getTechMultiplier('science') + this.getSpiritBlessing('sci_bonus') + this.getPolicyBonus('sci_pct') + this.getWonderBonus('sci_pct') + this.getBondBonus('sci_pct'));
+        ageMul *
+        goldenMul *
+        legacyMul *
+        adjSci *
+        focusSciMul *
+        (1 + this.getSeatScore('scholar') / 95) *
+        (this.getTechMultiplier('science') +
+          this.getSpiritBlessing('sci_bonus') +
+          this.getPolicyBonus('sci_pct') +
+          this.getWonderBonus('sci_pct') +
+          this.getBondBonus('sci_pct') +
+          happySciBonus +
+          dip.pactSciPct) +
+      dip.tradeSciPerSec;
 
     const popPerSec =
       (2.6 + popFactor * 1.65) *
       ageMul *
       goldenMul *
+      legacyMul *
+      happy.growthMul *
       adjPop *
+      focusPopMul *
       (1 + (this.getSeatScore('archon') + this.getSeatScore('healer')) / 220) *
-      (Math.pow(this.getTechMultiplier('pop_cap'), 0.45) + this.getPolicyBonus('pop_pct') + this.getWonderBonus('pop_pct') + this.getBondBonus('pop_pct'));
+      (Math.pow(this.getTechMultiplier('pop_cap'), 0.45) +
+        this.getPolicyBonus('pop_pct') +
+        this.getWonderBonus('pop_pct') +
+        this.getBondBonus('pop_pct') +
+        tradGrowthBonus);
+
+    // Civ V Culture/s: driven by Capital + Oracle Sanctuary + Wonders + Council + Bonds + Festivals + Trade!
+    const baseCul =
+      1.8 +
+      (s.unlockedCivPolicyIds.includes('trad_open') ? 2.0 : 0) +
+      s.builtWonderIds.length * 1.6 +
+      (s.settlementLevels.sanctuary_grove > 0 ? 1.8 + sncUp * 1.2 : 0) +
+      this.getActiveBonds().length * 0.9 +
+      this.getCouncilResonancePairs().length * 1.1;
+    const culPolicyMul =
+      1 +
+      this.getBondBonus('culture_pct') +
+      (s.unlockedCivPolicyIds.includes('hon_caste') ? 0.2 : 0) +
+      (s.happinessFestivalSec > 0 ? 0.35 : 0);
+    const culturePerSec =
+      baseCul *
+        Math.pow(1.25, s.ageIndex) *
+        goldenMul *
+        legacyMul *
+        focusCulMul *
+        culPolicyMul *
+        (1 + this.getSeatScore('archon') / 150) +
+      dip.tradeCulturePerSec;
 
     return {
       goldPerSec: Math.round(goldPerSec * 10) / 10,
       sciPerSec: Math.round(sciPerSec * 10) / 10,
       popPerSec: Math.round(popPerSec * 10) / 10,
+      culturePerSec: Math.round(culturePerSec * 10) / 10,
     };
   }
 
@@ -1071,18 +1784,35 @@ export class GameEngine {
     const genCard = this.getCouncilCard('general');
     const genFactor = genCard ? 1 + genCard.stats.might / 120 : 0.75;
     const techMul = this.getTechMultiplier('army');
-    const spiritWarMul = 1 + this.getSpiritBlessing('army_bonus') + this.getPolicyBonus('army_pct') + this.getWonderBonus('army_pct') + this.getBondBonus('army_pct');
+    const honorArmy =
+      this.getCivPolicyBonus('army_pct') + (s.unlockedCivPolicyIds.includes('hon_open') ? 0.22 : 0);
+    const spiritWarMul =
+      1 +
+      this.getSpiritBlessing('army_bonus') +
+      this.getPolicyBonus('army_pct') +
+      this.getWonderBonus('army_pct') +
+      this.getBondBonus('army_pct') +
+      honorArmy +
+      this.getLegacyPrestigeBonus();
     const upBoost = (lv: number) => Math.pow(1.24, Math.max(0, lv - 1)) - 1;
     const fortUp = upBoost(s.settlementUpgrades.fortress_north ?? 1);
     const fndUp = upBoost(s.settlementUpgrades.artisan_foundry ?? 1);
     const capUp = upBoost(s.settlementUpgrades.capital ?? 1);
+    let milFocusBonus = 0;
+    for (const id of Object.keys(s.settlementLevels) as SettlementId[]) {
+      if (s.settlementLevels[id] > 0 && this.getCityFocus(id) === 'military') {
+        milFocusBonus += 0.2;
+      }
+    }
     const adjArmy =
       1 +
+      milFocusBonus +
       (s.settlementLevels.fortress_north > 0 ? 0.25 + fortUp * 1.1 : 0) +
       (s.settlementLevels.artisan_foundry > 0 ? 0.2 + fndUp * 0.9 : 0) +
       capUp * 0.45;
+    const happy = this.getHappinessBreakdown();
     const troopBase = Math.pow(Math.max(50, s.soldiers), 0.86) * 2.4 + Math.pow(Math.max(100, s.population), 0.52) * 1.5;
-    return Math.round(troopBase * genFactor * techMul * spiritWarMul * adjArmy);
+    return Math.round(troopBase * genFactor * techMul * spiritWarMul * adjArmy * happy.combatMul);
   }
 
   public recomputeDerived(): void {
@@ -1160,9 +1890,10 @@ export class GameEngine {
 
     // Online playtime pack recharge ticks continuously during active gameplay (map + battles + sanctum)
     const maxBanked = WEB_EDITION_CONFIG.onlinePackMaxStored;
+    const packSpeedMul = 1 + this.getCivPolicyBonus('pack_speed');
     const chargeInterval = WEB_EDITION_CONFIG.onlinePackIntervalSec;
     if (s.onlinePacksReady < maxBanked) {
-      s.onlinePackChargeSec += dt;
+      s.onlinePackChargeSec += dt * packSpeedMul;
       let charged = 0;
       while (s.onlinePackChargeSec >= chargeInterval && s.onlinePacksReady < maxBanked) {
         s.onlinePackChargeSec -= chargeInterval;
@@ -1195,9 +1926,49 @@ export class GameEngine {
     const rates = this.getRates();
     s.gold += Math.round(rates.goldPerSec * secs);
     s.science += Math.round(rates.sciPerSec * secs);
+    s.culture += Math.round(rates.culturePerSec * secs * 10) / 10;
     s.population = Math.min(s.popCap, Math.round(s.population + rates.popPerSec * secs));
     if (s.goldenAgeSec > 0) {
       s.goldenAgeSec = Math.max(0, s.goldenAgeSec - secs);
+    } else {
+      const happy = this.getHappinessBreakdown();
+      if (happy.goldenPtsPerSec > 0) {
+        s.goldenAgeProgress += happy.goldenPtsPerSec * secs;
+        if (s.goldenAgeProgress >= s.goldenAgeTarget) {
+          s.goldenAgeProgress -= s.goldenAgeTarget;
+          s.goldenAgeTarget = Math.round(s.goldenAgeTarget * 1.32);
+          s.goldenAgeSec = 45;
+          s.packsAvailable += 2;
+          this.triggerFx(
+            'golden_age',
+            { en: 'GOLDEN AGE BEGINS!', zh: '盛世黄金时代开启！', es: '¡COMIENZA LA EDAD DE ORO!' },
+            {
+              en: 'Happiness filled the Golden Age gauge! Output ×1.5 (45s) & +2 Packs!',
+              zh: '高满意度点亮盛世黄金时代！全境产出飙升 45 秒，并获赠 2 卡包！',
+              es: '¡Felicidad al máximo! Producción ×1.5 (45s) y +2 Sobres.',
+            },
+            'capital'
+          );
+          this.pushTicker({
+            en: 'GOLDEN AGE via Empire Happiness! Output boosted for 45s (+2 Packs)!',
+            zh: '民心归附开启黄金时代！全境产出大幅跃升 45 秒，获赠 2 包卡！',
+            es: '¡EDAD DE ORO por Felicidad! Producción impulsada 45s (+2 Sobres).',
+          });
+        }
+      }
+    }
+    if (s.happinessFestivalSec > 0) {
+      s.happinessFestivalSec = Math.max(0, s.happinessFestivalSec - secs);
+    }
+    for (const pk of ['festival', 'symposium', 'muster'] as CityProjectId[]) {
+      if ((s.cityProjectCdSec?.[pk] ?? 0) > 0) {
+        s.cityProjectCdSec[pk] = Math.max(0, s.cityProjectCdSec[pk] - secs);
+      }
+    }
+    for (const r of s.rivalBoard) {
+      if (r.diplomacy && r.diplomacy.tributeCooldownSec > 0) {
+        r.diplomacy.tributeCooldownSec = Math.max(0, r.diplomacy.tributeCooldownSec - secs);
+      }
     }
     this.checkEurekas();
 
@@ -1207,10 +1978,24 @@ export class GameEngine {
       this.yearAccum -= 6;
       s.year += 1;
       this.advanceAllLivingAges(1);
+      // Periodic living Council Bond Banter every 18 years when bonded officials serve together!
+      if (s.year % 18 === 0) {
+        const pairs = this.getCouncilResonancePairs();
+        if (pairs.length > 0) {
+          const p = pairs[s.year % pairs.length];
+          const lore = p.bond.lore ?? p.bond.desc;
+          this.pushTicker({
+            en: `✦ Council Bond [${p.bond.name.en}]: ${p.cardA.name.en} & ${p.cardB.name.en} — ${lore.en}`,
+            zh: `✦ 朝堂共鸣【${p.bond.name.zh}】：${p.cardA.name.zh}与${p.cardB.name.zh}并肩议政，${lore.zh}`,
+            es: `✦ Vínculo [${t(p.bond.name, 'es')}]: ${t(p.cardA.name, 'es')} y ${t(p.cardB.name, 'es')}.`,
+          });
+        }
+      }
     }
 
     if (s.warOrders < s.maxWarOrders) {
-      s.warOrderRegenSec -= secs;
+      const orderSpeed = 1 + this.getCivPolicyBonus('war_order_speed');
+      s.warOrderRegenSec -= secs * orderSpeed;
       if (s.warOrderRegenSec <= 0) {
         s.warOrders += 1;
         s.warOrderRegenSec = 45;
@@ -1337,6 +2122,7 @@ export class GameEngine {
         },
         'capital'
       );
+      this.checkVictories();
     }
   }
 
@@ -1621,6 +2407,7 @@ export class GameEngine {
       es: `Sobre reclutado: +${popGain} Pob., +${soldierGain} Tropas, +${goldGain}G${shardsAdded ? `, +${shardsAdded} Fragmentos` : ''}.`,
     });
     this.checkEurekas();
+    this.checkVictories();
     this.emit('full');
     return { popGain, soldierGain, goldGain, shardsAdded };
   }
@@ -1658,6 +2445,16 @@ export class GameEngine {
       });
     }
     s.council[seatId] = cardUid;
+    if (cardUid) {
+      const resonance = this.getCouncilResonancePairs().find((p) => p.seatA === seatId || p.seatB === seatId);
+      if (resonance) {
+        this.pushTicker({
+          en: `✦ Council Resonance! ${resonance.cardA.name.en} & ${resonance.cardB.name.en} activated [${resonance.bond.name.en}] (+15% seat output)!`,
+          zh: `✦ 朝堂羁绊共鸣！${resonance.cardA.name.zh}与${resonance.cardB.name.zh}触发【${resonance.bond.name.zh}】，双席加成 +15%！`,
+          es: `✦ ¡Resonancia! ${t(resonance.cardA.name, 'es')} y ${t(resonance.cardB.name, 'es')} (+15%).`,
+        });
+      }
+    }
     this.checkEurekas();
     this.emit('full');
   }
@@ -1747,6 +2544,7 @@ export class GameEngine {
       zh: `科技突破：【${node.name.zh}】已点亮，${node.mapUnlockLabel.zh}！`,
       es: `AVANCE: ${t(node.name, 'es')} — ${t(node.mapUnlockLabel, 'es')}.`,
     });
+    this.checkVictories();
     this.emit('full');
     return true;
   }
@@ -1881,6 +2679,12 @@ export class GameEngine {
     if (!rival || rival.conquered) return null;
 
     s.warOrders -= 1;
+    // Declaring war shifts rival attitude to hostile & cancels trade / research pact with that rival
+    const dip = this.ensureRivalDiplomacy(rival);
+    dip.attitude = 'hostile';
+    dip.tradeActive = false;
+    dip.researchPact = false;
+
     const hasGrandTactics = this.getPolicyBonus('counter_double') > 0;
     const counter = evaluateFormationCounter(formation, rival.formation, hasGrandTactics);
 
@@ -1888,6 +2692,7 @@ export class GameEngine {
     const yourPower = Math.round(baseArmyPower * counter.mul);
     const enemyPower = rival.power;
     const activeSpiritCard = this.getActiveBattleSpirit();
+    const combo = this.getBattleComboSynergy(activeSpiritCard);
     const strategosCard = this.getCouncilCard('general');
     const isGreatEmpire = Boolean(rival.isGreatEmpire);
     const enemyGeneralCard = rival.enemyGeneralId
@@ -1962,6 +2767,9 @@ export class GameEngine {
       enemySkillVfxType: rival.enemySkillVfx ?? 'dragon_slash',
       allyGeneralHitTimer: 0,
       enemyGeneralHitTimer: 0,
+      comboPartnerCard: combo?.partner ?? null,
+      comboBondName: combo?.bond.name ?? null,
+      comboBonusPct: combo?.bonusPct ?? 0,
       finished: false,
       won: false,
       lines: [],
@@ -2190,7 +2998,8 @@ export class GameEngine {
 
     // STRICT RULE: ONLY ascended SS Eternal Spirits charge Rage & unleash active battle skills!
     if (b.activeSpiritCard) {
-      const rageRate = b.formation === 'cavalry' ? 32.5 : 26.0;
+      const comboSpeed = b.comboPartnerCard ? 1.2 : 1.0;
+      const rageRate = (b.formation === 'cavalry' ? 32.5 : 26.0) * comboSpeed;
       if (b.skillCharge < 100) {
         b.skillCharge = Math.min(100, b.skillCharge + dt * rageRate);
         if (b.skillCharge >= 100) {
@@ -2295,9 +3104,10 @@ export class GameEngine {
     b.lastSkillWasPerfect = perfectCounter;
     b.allySkillVfxType = resolveSkillVfxType(b.activeSpiritCard, b.allySkillVfxType);
 
-    // Scale skill impact cleanly (~16% base, 1.6× on manual Perfect Counter -> ~26% burst + Interrupt + Stun!)
+    // Scale skill impact cleanly (~16% base, +Bond Combo bonus, 1.6× on manual Perfect Counter -> massive burst!)
     const baseDmgPct = Math.min(0.2, Math.max(0.14, sk.damagePct * 0.64));
-    const finalMul = perfectCounter ? 1.6 : 1.0;
+    const comboMul = b.comboPartnerCard ? 1 + (b.comboBonusPct ?? 0.3) : 1.0;
+    const finalMul = (perfectCounter ? 1.6 : 1.0) * comboMul;
     const dmg = Math.round(b.enemyMaxHp * baseDmgPct * finalMul);
     const heal = Math.round(b.yourMaxHp * Math.min(0.12, Math.max(0.07, sk.healPct * 0.55)));
 
@@ -2350,17 +3160,28 @@ export class GameEngine {
     const genNameEs = leaderCard ? t(leaderCard.name, 'es') : 'Capitán de la Milicia';
     if (b.won) {
       b.rival.conquered = true;
+      const dip = this.ensureRivalDiplomacy(b.rival);
+      dip.attitude = 'vassal';
       s.conqueredCount += 1;
-      const masteryBonusPct = b.perfectCounters * 0.15 + b.tacticalCounters * 0.08;
+      if (b.isGreatEmpire) {
+        s.greatEmpiresDefeated += 1;
+      }
+      const masteryBonusPct = b.perfectCounters * 0.15 + b.tacticalCounters * 0.08 + this.getCivPolicyBonus('loot_crit');
       const lootGold = Math.round(
         b.rival.rewardGold * (1 + this.getPolicyBonus('war_loot_pct') + masteryBonusPct)
       );
       s.gold += lootGold;
       s.packsAvailable += b.rival.rewardPacks;
       s.tributePerSec += b.rival.rewardTributePerSec;
+      // Honor Policy Opener: gain Civ V Culture from every battle victory!
+      const honorCul = this.getCivPolicyBonus('kill_culture') > 0
+        ? Math.round((b.isGreatEmpire ? 65 : 32) * Math.pow(1.24, s.ageIndex))
+        : Math.round((b.isGreatEmpire ? 25 : 10) * Math.pow(1.2, s.ageIndex));
+      s.culture += honorCul;
       const eraPts = b.isGreatEmpire ? 8 : b.rival.tier === 'boss' ? 6 : b.rival.tier === 'balanced' ? 5 : 4;
       this.addEraScore(eraPts);
       this.checkEurekas();
+      this.checkVictories();
       b.lines = [
         b.isGreatEmpire && b.rival.enemyGeneralName
           ? {

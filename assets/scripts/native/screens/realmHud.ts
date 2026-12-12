@@ -557,7 +557,8 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
     app.mapCamera.panX,
     app.mapCamera.panY,
     app.mapCamera.zoom,
-    effSeasonPhase
+    effSeasonPhase,
+    app.assets.images
   );
   ctx.restore();
 
@@ -1460,6 +1461,108 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     ctx.restore();
   }
 
+  // ── ROW 3 (REALM-ONLY): Compact Civ V Empire Ribbon (Culture · Happiness/Golden Age · Victories) ──
+  if (app.activeTab === 'realm' && !app.packModal.open) {
+    const civY = layout.row2.y + layout.row2.h + 5;
+    const civH = 22;
+    const gap = 5;
+    const happy = app.engine.getHappinessBreakdown();
+    const nextPolCost = app.engine.getNextCivPolicyCost();
+    const polReady = s.culture >= nextPolCost;
+    const gaPct = Math.min(99, Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100));
+
+    const totalW = w - 16;
+    const winW = 64;
+    const remW = totalW - winW - gap * 2;
+    const culW = Math.round(remW * 0.52);
+    const hapW = remW - culW;
+
+    const culX = 8;
+    const hapX = culX + culW + gap;
+    const winX = hapX + hapW + gap;
+
+    // Pill 1: Culture & Policy Ready Indicator
+    const pulse = (Math.sin(timeSec * 5) + 1) * 0.5;
+    drawGlassPill(ctx, culX, civY, culW, civH, {
+      bg: polReady ? 'rgba(59, 17, 102, 0.90)' : 'rgba(15, 23, 42, 0.80)',
+      borderColor: polReady ? `rgba(253, 224, 71, ${(0.65 + pulse * 0.35).toFixed(2)})` : 'rgba(192, 132, 252, 0.45)',
+      borderWidth: polReady ? 1.3 : 1,
+      radius: 11,
+    });
+    const culTxt =
+      app.lang === 'zh'
+        ? `✦ 文化 ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' · 可采纳' : ''}`
+        : `✦ CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`;
+    ctx.save();
+    ctx.font = fontSpec(800, 9.1);
+    ctx.fillStyle = polReady ? '#FEF08A' : '#E9D5FF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, culTxt, culW - 10), culX + culW * 0.5, civY + civH * 0.5 + 0.5);
+    ctx.restore();
+
+    app.hits.addHit('hud-civ-culture', culX, civY - 2, culW, civH + 4, () => {
+      app.audio.playClick();
+      app.openModal({ kind: 'policy', subTab: 'trees' });
+    });
+
+    // Pill 2: Empire Happiness + Golden Age Gauge
+    const isGa = s.goldenAgeSec > 0;
+    const hapCol = isGa
+      ? '#FEF08A'
+      : happy.mood === 'jubilant'
+      ? '#4ADE80'
+      : happy.mood === 'content'
+      ? '#93C5FD'
+      : '#FCA5A5';
+    drawGlassPill(ctx, hapX, civY, hapW, civH, {
+      bg: isGa ? 'rgba(146, 64, 14, 0.90)' : 'rgba(15, 23, 42, 0.80)',
+      borderColor: isGa ? '#FDE047' : happy.mood === 'unhappy' ? 'rgba(248, 113, 113, 0.7)' : 'rgba(74, 222, 128, 0.42)',
+      borderWidth: 1,
+      radius: 11,
+    });
+    const hapTxt = isGa
+      ? app.lang === 'zh'
+        ? `★ 黄金时代 ${Math.ceil(s.goldenAgeSec)}s`
+        : `★ GOLDEN ${Math.ceil(s.goldenAgeSec)}s`
+      : app.lang === 'zh'
+      ? `☺ 满意 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 盛世 ${gaPct}%`
+      : `☺ ${happy.total >= 0 ? `+${happy.total}` : happy.total} · GA ${gaPct}%`;
+    ctx.save();
+    ctx.font = fontSpec(800, 9.1);
+    ctx.fillStyle = hapCol;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, hapTxt, hapW - 10), hapX + hapW * 0.5, civY + civH * 0.5 + 0.5);
+    ctx.restore();
+
+    app.hits.addHit('hud-civ-happiness', hapX, civY - 2, hapW, civH + 4, () => {
+      app.audio.playClick();
+      app.openModal({ kind: 'settlement', settlementId: 'capital' });
+    });
+
+    // Pill 3: Victory Tracks Trophy Button
+    const wonCount = s.victoryClaimedIds?.length ?? 0;
+    drawGlassPill(ctx, winX, civY, winW, civH, {
+      bg: wonCount > 0 ? 'rgba(120, 53, 15, 0.88)' : 'rgba(15, 23, 42, 0.80)',
+      borderColor: 'rgba(251, 191, 36, 0.55)',
+      borderWidth: 1,
+      radius: 11,
+    });
+    ctx.save();
+    ctx.font = fontSpec(900, 9.3);
+    ctx.fillStyle = '#FDE047';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🏆 ${wonCount}/4`, winX + winW * 0.5, civY + civH * 0.5 + 0.5);
+    ctx.restore();
+
+    app.hits.addHit('hud-civ-victory', winX, civY - 2, winW, civH + 4, () => {
+      app.audio.playClick();
+      app.openModal({ kind: 'victory' });
+    });
+  }
+
   // ── BOTTOM FLOATING DOCK (ONLY on Realm tab when Pack Modal is closed! Zero Row 3 perk bar!) ──
   if (app.activeTab === 'realm' && !app.packModal.open) {
     // ── BOTTOM FLOATING DOCK: Quest Bar + 2 Compact Corner Pills (`Era 0/22` & `✦ 3 Policies`) ──
@@ -1616,16 +1719,17 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     ctx.textBaseline = 'middle';
     ctx.fillText(eraScoreTxt, 8 + eraPillW * 0.5, pillY + pillH * 0.5 + 0.5);
 
-    // Right Policies pill
+    // Right Policies pill (glows gold-violet when a new Civ V Social Policy is ready to adopt!)
+    const canAdoptPol = s.culture >= app.engine.getNextCivPolicyCost();
     const polX = w - 8 - polPillW;
     drawGlassPill(ctx, polX, pillY, polPillW, pillH, {
-      bg: 'rgba(15, 23, 38, 0.86)',
-      borderColor: 'rgba(251, 191, 36, 0.65)',
-      borderWidth: 1,
+      bg: canAdoptPol ? 'rgba(88, 28, 135, 0.92)' : 'rgba(15, 23, 38, 0.86)',
+      borderColor: canAdoptPol ? '#FDE047' : 'rgba(251, 191, 36, 0.65)',
+      borderWidth: canAdoptPol ? 1.5 : 1,
       radius: 11,
     });
     ctx.fillStyle = '#FEF08A';
-    ctx.fillText(policyTxt, polX + polPillW * 0.5, pillY + pillH * 0.5 + 0.5);
+    ctx.fillText(canAdoptPol ? `${policyTxt} !` : policyTxt, polX + polPillW * 0.5, pillY + pillH * 0.5 + 0.5);
     ctx.restore();
 
     app.hits.addHit('dock-era', 8, pillY - 2, eraPillW, pillH + 4, () => {
@@ -1633,7 +1737,7 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     });
     app.hits.addHit('dock-policy', polX, pillY - 2, polPillW, pillH + 4, () => {
       app.audio.playClick();
-      app.openModal({ kind: 'policy' });
+      app.openModal({ kind: 'policy', subTab: 'trees' });
     });
   }
 }

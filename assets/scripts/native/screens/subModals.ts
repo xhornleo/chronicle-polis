@@ -9,11 +9,16 @@ import {
 import { isDrawableImage } from '../../core/canvas2d';
 import {
   AGES,
+  CITY_FOCUS_META,
+  CITY_PROJECTS,
+  CIV_POLICY_BRANCHES,
+  CIV_POLICY_NODES,
   COUNCIL_SEATS,
   formatNum,
   POLICY_CARDS,
   SETTLEMENT_META,
   STAT_META,
+  VICTORY_DEFS,
   WONDERS,
 } from '../../core/gameData';
 import { createInitialState, generateRivalBoard } from '../../core/gameEngine';
@@ -31,6 +36,7 @@ import {
   UserSettings,
 } from '../../core/storageAdapter';
 import {
+  CityFocusId,
   CouncilSeatId,
   Lang,
   PolicySlotType,
@@ -52,6 +58,7 @@ import {
   drawWrappedText,
   fillRoundRect,
   fontSpec,
+  strokeRoundRect,
   truncateText,
   UI_COLORS,
   wrapTextLines,
@@ -711,7 +718,7 @@ function renderSettingsModal(
     'lang',
     app.tr('settings.language'),
     '',
-    136,
+    164,
     (
       [
         { key: 'en', label: 'English' },
@@ -1161,21 +1168,41 @@ function renderSettlementModal(
   const seated = app.engine.getCouncilCard(seat.id);
   const wonder = WONDERS.find((w) => w.settlement === settlementId) ?? WONDERS[0];
   const wonderBuilt = s.builtWonderIds.includes(wonder.id);
+  const wCost = app.engine.getWonderEffectiveCost(wonder);
   const canBuildWonder =
     !wonderBuilt &&
     s.ageIndex >= wonder.unlockAge &&
-    s.gold >= wonder.goldCost &&
-    s.science >= wonder.sciCost;
+    s.gold >= wCost.goldCost &&
+    s.science >= wCost.sciCost;
   const upLv = app.engine.getSettlementUpgradeLevel(settlementId);
   const upCost = app.engine.getSettlementUpgradeCost(settlementId);
   const canExpand = upLv < 10 && s.gold >= upCost;
 
   const heroRowH = 92;
   const adjH = 34;
+  const focusH = 74;
+  const projH = 76;
   const expH = 58;
   const wonderH = 82;
   const seatedCardH = seated ? 208 : 44;
-  const contentH = 12 + heroRowH + 8 + adjH + 8 + expH + 8 + wonderH + 12 + 20 + seatedCardH + 12 + 38;
+  const contentH =
+    12 +
+    heroRowH +
+    8 +
+    adjH +
+    8 +
+    focusH +
+    8 +
+    projH +
+    8 +
+    expH +
+    8 +
+    wonderH +
+    12 +
+    20 +
+    seatedCardH +
+    12 +
+    38;
 
   const frame = drawBottomSheetFrame(ctx, app, `${app.t(meta.name)} · Lv.${upLv}`, contentH);
 
@@ -1245,6 +1272,137 @@ function renderSettlementModal(
   ctx.textBaseline = 'middle';
   ctx.fillText(truncateText(ctx, `✦ ${app.t(meta.adjacency)}`, bw - 20), bx + 10, cy + adjH * 0.5);
   cy += adjH + 8;
+
+  // Civ V City Production Focus Selector (6 specialized governance stances!)
+  {
+    const curFocus = app.engine.getCityFocus(settlementId);
+    const fMeta = CITY_FOCUS_META[curFocus];
+    drawShadowCard(ctx, bx, cy, bw, focusH, {
+      bg: '#ffffff',
+      borderColor: '#dfd7c7',
+      borderWidth: 1.2,
+      radius: 12,
+      shadowBlur: 5,
+    });
+    ctx.font = fontSpec(900, 9.6);
+    ctx.fillStyle = '#9a5d0a';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const focusTitle =
+      app.lang === 'zh' ? '城邦生产焦点' : app.lang === 'es' ? 'ENFOQUE DE CIUDAD' : 'CITY PRODUCTION FOCUS';
+    ctx.fillText(focusTitle, bx + 10, cy + 8);
+
+    ctx.font = fontSpec(700, 9.0);
+    ctx.fillStyle = fMeta.color;
+    ctx.textAlign = 'right';
+    ctx.fillText(truncateText(ctx, app.t(fMeta.desc), bw - 120), bx + bw - 10, cy + 8.5);
+
+    const focusOrder: CityFocusId[] = ['balanced', 'growth', 'gold', 'science', 'culture', 'military'];
+    const pillGap = 4;
+    const pillW = (bw - 20 - pillGap * (focusOrder.length - 1)) / focusOrder.length;
+    const pillY = cy + 28;
+    const pillH = 36;
+    focusOrder.forEach((fid, idx) => {
+      const fx = bx + 10 + idx * (pillW + pillGap);
+      const item = CITY_FOCUS_META[fid];
+      const active = curFocus === fid;
+      fillRoundRect(ctx, fx, pillY, pillW, pillH, 8, active ? item.color : '#f1f5f9');
+      strokeRoundRect(ctx, fx, pillY, pillW, pillH, 8, active ? '#fef08a' : '#cbd5e1', active ? 1.4 : 1);
+      ctx.font = fontSpec(900, 9.4);
+      ctx.fillStyle = active ? '#ffffff' : '#334155';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(truncateText(ctx, app.t(item.short), pillW - 4), fx + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
+
+      const hTop = Math.max(clipMinY, pillY);
+      const hBot = Math.min(clipMaxY, pillY + pillH);
+      if (hBot > hTop + 2) {
+        app.hits.addHit(`st-focus-${fid}`, fx, hTop, pillW, hBot - hTop, () => {
+          if (app.engine.setCityFocus(settlementId, fid)) {
+            app.audio.playClick();
+            app.showToast(`${app.t(meta.name)} · ${app.t(item.name)}`, 'rgba(15, 23, 42, 0.9)', 1.5);
+            app.saveNow(false);
+            app.markDirty();
+          }
+        });
+      }
+    });
+  }
+  cy += focusH + 8;
+
+  // Civ V Empire City Projects (Festival / Royal Symposium / Imperial Levy)
+  {
+    drawShadowCard(ctx, bx, cy, bw, projH, {
+      bg: '#faf8f2',
+      borderColor: '#dfd7c7',
+      borderWidth: 1.2,
+      radius: 12,
+      shadowBlur: 5,
+    });
+    ctx.font = fontSpec(900, 9.6);
+    ctx.fillStyle = '#7c3aed';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const projTitle =
+      app.lang === 'zh'
+        ? '专项工程 · 即时战略指令'
+        : app.lang === 'es'
+        ? 'PROYECTOS DE CIUDAD'
+        : 'CITY PROJECTS';
+    ctx.fillText(projTitle, bx + 10, cy + 8);
+
+    const pGap = 6;
+    const pW = (bw - 20 - pGap * 2) / 3;
+    const pY = cy + 25;
+    const pH = 42;
+    CITY_PROJECTS.forEach((proj, idx) => {
+      const px = bx + 10 + idx * (pW + pGap);
+      const cost = app.engine.getCityProjectCost(proj.id);
+      const cd = Math.ceil(s.cityProjectCdSec?.[proj.id] ?? 0);
+      const ready = cd <= 0 && s.gold >= cost;
+
+      drawLinearPill(
+        ctx,
+        px,
+        pY,
+        pW,
+        pH,
+        ready ? [proj.color, '#1e1b4b'] : ['#e2e8f0', '#cbd5e1'],
+        {
+          radius: 8,
+          borderColor: ready ? '#fef08a' : '#cbd5e1',
+          borderWidth: ready ? 1.2 : 1,
+          vertical: true,
+        }
+      );
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = fontSpec(900, 9.2);
+      ctx.fillStyle = ready ? '#ffffff' : '#64748b';
+      ctx.fillText(truncateText(ctx, app.t(proj.name), pW - 8), px + pW * 0.5, pY + 14);
+
+      ctx.font = fontSpec(800, 8.6);
+      ctx.fillStyle = ready ? '#fef08a' : '#475569';
+      ctx.fillText(cd > 0 ? `${cd}s` : `${fmtCompact(cost)}G`, px + pW * 0.5, pY + 30);
+
+      if (ready) {
+        const hTop = Math.max(clipMinY, pY);
+        const hBot = Math.min(clipMaxY, pY + pH);
+        if (hBot > hTop + 2) {
+          app.hits.addHit(`st-proj-${proj.id}`, px, hTop, pW, hBot - hTop, () => {
+            if (app.engine.runCityProject(proj.id, settlementId)) {
+              app.audio.playQuestClaim();
+              app.spawnParticles(px + pW * 0.5, pY + 14, 18, ['#fde047', proj.color, '#ffffff'], 130);
+              app.saveNow(false);
+              app.markDirty();
+            }
+          });
+        }
+      }
+    });
+  }
+  cy += projH + 8;
 
   // City Expansion Card
   drawLinearPill(ctx, bx, cy, bw, expH, ['#fffbeb', '#fef3c7'], {
@@ -1331,7 +1489,7 @@ function renderSettlementModal(
   if (!wonderBuilt) {
     ctx.font = fontSpec(700, 9);
     ctx.fillStyle = '#64748b';
-    ctx.fillText(`${fmtCompact(wonder.goldCost)}G · ${fmtCompact(wonder.sciCost)}S`, bx + 10, cy + 60);
+    ctx.fillText(`${fmtCompact(wCost.goldCost)}G · ${fmtCompact(wCost.sciCost)}S`, bx + 10, cy + 60);
   }
   drawGlossyButton(ctx, bx + bw - 10 - wBtnW, cy + (wonderH - 30) * 0.5, wBtnW, 30, {
     label: wonderBuilt ? app.tr('settlement.wonder_built') : app.tr('settlement.wonder_build'),
@@ -1552,33 +1710,58 @@ function renderSeatPickerModal(
 }
 
 // ============================================================================
-// 4. 3-SLOT GOVERNMENT POLICIES BOTTOM SHEET
+// 4. CIV V SOCIAL POLICY TREES + 3-SLOT GOVERNMENT POLICIES BOTTOM SHEET
 // ============================================================================
 
-function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
+function renderPolicyModal(
+  ctx: CanvasRenderingContext2D,
+  app: NativeAppContext,
+  modal: Extract<NonNullable<NativeAppContext['activeModal']>, { kind: 'policy' }>
+): void {
   drawBackdrop(ctx, app, 'policy-backdrop', true);
 
   const s = app.state;
+  const subTab: 'trees' | 'cards' = modal.subTab ?? 'trees';
+  const rates = app.engine.getRates();
+  const nextCost = app.engine.getNextCivPolicyCost();
+  const adoptedManual = s.unlockedCivPolicyIds.filter(
+    (id) => !CIV_POLICY_NODES.find((n) => n.id === id)?.isFinisher
+  ).length;
+
+  const segH = 32;
   const slotMeta: { id: PolicySlotType; titleKey: string; color: string }[] = [
     { id: 'military', titleKey: 'policy.slot_military', color: '#dc2626' },
     { id: 'economic', titleKey: 'policy.slot_economic', color: '#ca8a04' },
     { id: 'science', titleKey: 'policy.slot_science', color: '#2563eb' },
   ];
 
-  const cardH = 54;
-  let contentH = 12;
-  for (const sl of slotMeta) {
-    const cards = POLICY_CARDS.filter((p) => p.slot === sl.id);
-    contentH += 20 + cards.length * (cardH + 6) + 8;
+  let contentH = 12 + segH + 10;
+  if (subTab === 'trees') {
+    const bannerH = 58;
+    const nodeH = 48;
+    // 4 branches × (header 34 + 5 nodes × (48 + 5) + 12)
+    contentH += bannerH + 10 + CIV_POLICY_BRANCHES.length * (36 + 5 * (nodeH + 5) + 14) + 16;
+  } else {
+    const cardH = 54;
+    for (const sl of slotMeta) {
+      const cards = POLICY_CARDS.filter((p) => p.slot === sl.id);
+      contentH += 20 + cards.length * (cardH + 6) + 8;
+    }
   }
 
-  const frame = drawBottomSheetFrame(ctx, app, `✦ ${app.tr('policy.modal_title')}`, contentH);
+  const modalTitle =
+    app.lang === 'zh'
+      ? '✦ 文明社会政策与政体'
+      : app.lang === 'es'
+      ? '✦ POLÍTICAS SOCIALES Y GOBIERNO'
+      : '✦ SOCIAL POLICIES & GOVERNMENT';
+  const frame = drawBottomSheetFrame(ctx, app, modalTitle, contentH);
   const bx = frame.bodyX;
   const bw = frame.bodyW;
   const clipMinY = frame.bodyY;
   const clipMaxY = frame.bodyY + frame.bodyH;
 
-  const scrollKey = 'modal:policy';
+  const scrollKey = `modal:policy:${subTab}`;
   const scrollState = app.scrolls.configure(
     scrollKey,
     { x: frame.sheetX, y: frame.bodyY, w: frame.sheetW, h: frame.bodyH },
@@ -1592,74 +1775,552 @@ function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext)
 
   let cy = frame.bodyY + 12 - scrollState.offset;
 
-  for (const sl of slotMeta) {
-    ctx.font = fontSpec(900, 10.8);
-    ctx.fillStyle = sl.color;
+  // Top 2-Tab Segmented Switch: Social Policy Trees (Civ V) | Gov Cards (3-Slot)
+  drawSegmentedControl(
+    ctx,
+    app,
+    'pol-subtab',
+    bx,
+    cy,
+    bw,
+    segH,
+    [
+      {
+        key: 'trees',
+        label:
+          app.lang === 'zh'
+            ? `社会政策树 (${adoptedManual}/16)`
+            : app.lang === 'es'
+            ? `Árboles (${adoptedManual}/16)`
+            : `Policy Trees (${adoptedManual}/16)`,
+        active: subTab === 'trees',
+        onTap: () => {
+          app.audio.playClick();
+          modal.subTab = 'trees';
+          app.markDirty();
+        },
+      },
+      {
+        key: 'cards',
+        label:
+          app.lang === 'zh'
+            ? '政体三槽插卡'
+            : app.lang === 'es'
+            ? 'Cartas de Gobierno'
+            : 'Gov. Cards (3)',
+        active: subTab === 'cards',
+        onTap: () => {
+          app.audio.playClick();
+          modal.subTab = 'cards';
+          app.markDirty();
+        },
+      },
+    ],
+    clipMinY,
+    clipMaxY
+  );
+  cy += segH + 10;
+
+  if (subTab === 'trees') {
+    // Culture Treasury & Next Policy Cost Banner
+    const bannerH = 58;
+    const canAdoptAny = s.culture >= nextCost;
+    drawLinearPill(ctx, bx, cy, bw, bannerH, ['#2e1065', '#1e1b4b'], {
+      radius: 13,
+      borderColor: canAdoptAny ? '#fde047' : '#a855f7',
+      borderWidth: 1.5,
+      shadowColor: 'rgba(88, 28, 135, 0.25)',
+      shadowBlur: 10,
+      shadowOffsetY: 3,
+    });
+
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(app.tr(sl.titleKey), bx, cy);
-    cy += 20;
+    ctx.font = fontSpec(900, 11.5);
+    ctx.fillStyle = '#e9d5ff';
+    const culLabel =
+      app.lang === 'zh'
+        ? `✦ 文明文化：${fmtCompact(s.culture)}  (+${rates.culturePerSec}/s)`
+        : app.lang === 'es'
+        ? `✦ Cultura: ${fmtCompact(s.culture)} (+${rates.culturePerSec}/s)`
+        : `✦ Culture: ${fmtCompact(s.culture)} (+${rates.culturePerSec}/s)`;
+    ctx.fillText(truncateText(ctx, culLabel, bw - 110), bx + 12, cy + 10);
 
-    const cards = POLICY_CARDS.filter((p) => p.slot === sl.id);
-    for (const p of cards) {
-      const active = s.activePolicies[sl.id] === p.id;
-      const locked = s.ageIndex < p.unlockAge;
+    ctx.font = fontSpec(700, 9.4);
+    ctx.fillStyle = canAdoptAny ? '#fde047' : '#cbd5e1';
+    const nextLabel =
+      app.lang === 'zh'
+        ? canAdoptAny
+          ? `文化已就绪！点选下方任意可解锁政策（消耗 ${fmtCompact(nextCost)} 文化）`
+          : `下一项社会政策需 ${fmtCompact(nextCost)} 文化`
+        : canAdoptAny
+        ? `Policy Ready! Tap any available tenet below (${fmtCompact(nextCost)} Cul)`
+        : `Next Social Policy costs ${fmtCompact(nextCost)} Culture`;
+    ctx.fillText(truncateText(ctx, nextLabel, bw - 24), bx + 12, cy + 28);
 
-      if (cy + cardH >= clipMinY - 10 && cy <= clipMaxY + 10) {
-        ctx.save();
-        if (locked) ctx.globalAlpha = 0.5;
-        drawShadowCard(ctx, bx, cy, bw, cardH, {
-          bg: active ? '#fffbeb' : '#ffffff',
-          borderColor: active ? '#f59e0b' : '#d7cebc',
-          borderWidth: 1.5,
-          radius: 11,
-          accentLeftColor: sl.color,
-          shadowColor: active ? 'rgba(245, 158, 11, 0.22)' : 'rgba(32, 26, 16, 0.04)',
-          shadowBlur: active ? 10 : 4,
+    // Progress bar toward next policy
+    const pBarX = bx + 12;
+    const pBarY = cy + 44;
+    const pBarW = bw - 24;
+    fillRoundRect(ctx, pBarX, pBarY, pBarW, 5, 2.5, 'rgba(255,255,255,0.16)');
+    const cFrac = Math.min(1, s.culture / Math.max(1, nextCost));
+    if (cFrac > 0.01) {
+      drawLinearPill(ctx, pBarX, pBarY, Math.max(8, pBarW * cFrac), 5, ['#c084fc', '#fde047'], {
+        radius: 2.5,
+      });
+    }
+    cy += bannerH + 10;
+
+    // 4 Civ V Policy Branches (Tradition / Liberty / Honor / Rationalism)
+    const nodeH = 48;
+    for (const br of CIV_POLICY_BRANCHES) {
+      const nodes = CIV_POLICY_NODES.filter((n) => n.branch === br.id);
+      const unlockedInBranch = nodes.filter((n) => !n.isFinisher && s.unlockedCivPolicyIds.includes(n.id)).length;
+      const mastered = nodes.some((n) => n.isFinisher && s.unlockedCivPolicyIds.includes(n.id));
+      const branchBoxH = 36 + nodes.length * (nodeH + 5) + 6;
+
+      if (cy + branchBoxH >= clipMinY - 20 && cy <= clipMaxY + 20) {
+        drawShadowCard(ctx, bx, cy, bw, branchBoxH, {
+          bg: mastered ? '#fffdf5' : '#ffffff',
+          borderColor: mastered ? '#f59e0b' : '#dfd7c7',
+          borderWidth: mastered ? 1.6 : 1.2,
+          radius: 13,
+          accentLeftColor: br.accent,
+          shadowColor: 'rgba(32, 26, 16, 0.05)',
+          shadowBlur: 7,
           shadowOffsetY: 2,
         });
 
-        const statusTxt = locked
-          ? app.tr('policy.unlock_age', { age: p.unlockAge + 1 })
-          : active
-          ? app.tr('policy.equipped')
-          : app.tr('policy.equip');
-        ctx.font = fontSpec(800, 9.5);
-        const statusW = Math.max(54, ctx.measureText(statusTxt).width + 6);
-        const statusCol = locked ? '#94a3b8' : active ? '#b45309' : '#2563eb';
-        ctx.fillStyle = statusCol;
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(statusTxt, bx + bw - 10, cy + cardH * 0.5);
-
-        const textW = bw - 24 - statusW - 6;
-        const nameLine = active ? `${app.t(p.name)} ${app.tr('policy.active_tag')}` : app.t(p.name);
-        ctx.font = fontSpec(900, 11.5);
-        ctx.fillStyle = UI_COLORS.ink;
+        // Branch Title Row
         ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(truncateText(ctx, nameLine, textW), bx + 13, cy + 10);
+        ctx.textBaseline = 'middle';
+        ctx.font = fontSpec(900, 11.8);
+        ctx.fillStyle = br.accent;
+        ctx.fillText(app.t(br.name), bx + 13, cy + 14);
 
-        ctx.font = fontSpec(600, 9.8);
-        ctx.fillStyle = '#475569';
-        ctx.fillText(truncateText(ctx, app.t(p.desc), textW), bx + 13, cy + 29);
+        ctx.font = fontSpec(600, 8.8);
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(truncateText(ctx, app.t(br.subtitle), bw - 120), bx + 13, cy + 27);
+
+        ctx.font = fontSpec(900, 9.6);
+        ctx.fillStyle = mastered ? '#15803d' : br.accent;
+        ctx.textAlign = 'right';
+        ctx.fillText(
+          mastered ? (app.lang === 'zh' ? '★ 圆满' : '★ MASTERED') : `${unlockedInBranch}/4`,
+          bx + bw - 11,
+          cy + 17
+        );
+
+        // Vertical Tree Spine connecting the 5 nodes
+        const spineX = bx + 20;
+        const firstNodeCy = cy + 36 + nodeH * 0.5;
+        const lastNodeCy = cy + 36 + (nodes.length - 1) * (nodeH + 5) + nodeH * 0.5;
+        ctx.save();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(spineX, firstNodeCy);
+        ctx.lineTo(spineX, lastNodeCy);
+        ctx.stroke();
         ctx.restore();
 
-        if (!locked) {
-          const hTop = Math.max(clipMinY, cy);
-          const hBot = Math.min(clipMaxY, cy + cardH);
-          if (hBot > hTop + 4) {
-            app.hits.addHit(`pol-${p.id}`, bx, hTop, bw, hBot - hTop, () => {
-              app.audio.playClick();
-              app.engine.setPolicy(sl.id, p.id);
-              app.saveNow(false);
+        nodes.forEach((node, nIdx) => {
+          const ny = cy + 36 + nIdx * (nodeH + 5);
+          const nx = bx + 32;
+          const nw = bw - 42;
+          const adopted = s.unlockedCivPolicyIds.includes(node.id);
+          const check = app.engine.canAdoptCivPolicy(node.id);
+          const isFinisher = Boolean(node.isFinisher);
+
+          // Tree node circle on spine
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(spineX, ny + nodeH * 0.5, isFinisher ? 6 : 5, 0, Math.PI * 2);
+          ctx.fillStyle = adopted ? br.accent : check.ok ? '#fde047' : '#e2e8f0';
+          ctx.fill();
+          ctx.strokeStyle = adopted ? '#fef08a' : br.accent;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+
+          // Node Card
+          fillRoundRect(
+            ctx,
+            nx,
+            ny,
+            nw,
+            nodeH,
+            9,
+            adopted ? '#fefce8' : check.ok ? '#f5f3ff' : isFinisher ? '#f8fafc' : '#ffffff'
+          );
+          strokeRoundRect(
+            ctx,
+            nx,
+            ny,
+            nw,
+            nodeH,
+            9,
+            adopted ? '#f59e0b' : check.ok ? '#9333ea' : '#e2e8f0',
+            adopted || check.ok ? 1.4 : 1
+          );
+
+          const btnW = 68;
+          const tMaxW = nw - btnW - 18;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.font = fontSpec(900, 10.6);
+          ctx.fillStyle = adopted ? '#92400e' : isFinisher ? '#64748b' : UI_COLORS.ink;
+          ctx.fillText(
+            truncateText(ctx, `${isFinisher ? '★ ' : ''}${app.t(node.name)}`, tMaxW),
+            nx + 8,
+            ny + 7
+          );
+
+          ctx.font = fontSpec(600, 9.0);
+          ctx.fillStyle = '#475569';
+          ctx.fillText(truncateText(ctx, app.t(node.desc), tMaxW), nx + 8, ny + 25);
+
+          // Right Status / Adopt Button
+          const rbx = nx + nw - btnW - 6;
+          const rby = ny + (nodeH - 26) * 0.5;
+          if (adopted) {
+            fillRoundRect(ctx, rbx, rby, btnW, 26, 7, '#dcfce7');
+            ctx.font = fontSpec(900, 9.2);
+            ctx.fillStyle = '#15803d';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(app.lang === 'zh' ? '✓ 已采纳' : '✓ ACTIVE', rbx + btnW * 0.5, rby + 13.5);
+          } else if (isFinisher) {
+            fillRoundRect(ctx, rbx, rby, btnW, 26, 7, '#f1f5f9');
+            ctx.font = fontSpec(800, 8.6);
+            ctx.fillStyle = '#64748b';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(app.lang === 'zh' ? '圆满赠予' : 'AUTO', rbx + btnW * 0.5, rby + 13.5);
+          } else if (check.ok) {
+            drawGlossyButton(ctx, rbx, rby, btnW, 26, {
+              label: `${fmtCompact(check.cost)} ✦`,
+              colors: ['#9333ea', '#6b21a8'],
+              textColor: '#ffffff',
+              borderColor: '#fde047',
+              radius: 7,
+              fontSize: 9.5,
+              fontWeight: 900,
+              vertical: true,
             });
+            const hTop = Math.max(clipMinY, ny);
+            const hBot = Math.min(clipMaxY, ny + nodeH);
+            if (hBot > hTop + 3) {
+              app.hits.addHit(`civpol-${node.id}`, nx, hTop, nw, hBot - hTop, () => {
+                if (app.engine.adoptCivPolicy(node.id)) {
+                  app.audio.playEraUp();
+                  app.spawnParticles(rbx + btnW * 0.5, rby + 12, 20, ['#fde047', '#c084fc', '#ffffff'], 140);
+                  app.saveNow(false);
+                  app.markDirty();
+                }
+              });
+            }
+          } else {
+            fillRoundRect(ctx, rbx, rby, btnW, 26, 7, '#f1f5f9');
+            ctx.font = fontSpec(800, 8.6);
+            ctx.fillStyle = '#94a3b8';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(
+              check.prereqMet ? `${fmtCompact(check.cost)} ✦` : app.lang === 'zh' ? '前置未启' : 'LOCKED',
+              rbx + btnW * 0.5,
+              rby + 13.5
+            );
+          }
+        });
+      }
+      cy += branchBoxH + 10;
+    }
+  } else {
+    const cardH = 54;
+    for (const sl of slotMeta) {
+      ctx.font = fontSpec(900, 10.8);
+      ctx.fillStyle = sl.color;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(app.tr(sl.titleKey), bx, cy);
+      cy += 20;
+
+      const cards = POLICY_CARDS.filter((p) => p.slot === sl.id);
+      for (const p of cards) {
+        const active = s.activePolicies[sl.id] === p.id;
+        const locked = s.ageIndex < p.unlockAge;
+
+        if (cy + cardH >= clipMinY - 10 && cy <= clipMaxY + 10) {
+          ctx.save();
+          if (locked) ctx.globalAlpha = 0.5;
+          drawShadowCard(ctx, bx, cy, bw, cardH, {
+            bg: active ? '#fffbeb' : '#ffffff',
+            borderColor: active ? '#f59e0b' : '#d7cebc',
+            borderWidth: 1.5,
+            radius: 11,
+            accentLeftColor: sl.color,
+            shadowColor: active ? 'rgba(245, 158, 11, 0.22)' : 'rgba(32, 26, 16, 0.04)',
+            shadowBlur: active ? 10 : 4,
+            shadowOffsetY: 2,
+          });
+
+          const statusTxt = locked
+            ? app.tr('policy.unlock_age', { age: p.unlockAge + 1 })
+            : active
+            ? app.tr('policy.equipped')
+            : app.tr('policy.equip');
+          ctx.font = fontSpec(800, 9.5);
+          const statusW = Math.max(54, ctx.measureText(statusTxt).width + 6);
+          const statusCol = locked ? '#94a3b8' : active ? '#b45309' : '#2563eb';
+          ctx.fillStyle = statusCol;
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(statusTxt, bx + bw - 10, cy + cardH * 0.5);
+
+          const textW = bw - 24 - statusW - 6;
+          const nameLine = active ? `${app.t(p.name)} ${app.tr('policy.active_tag')}` : app.t(p.name);
+          ctx.font = fontSpec(900, 11.5);
+          ctx.fillStyle = UI_COLORS.ink;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(truncateText(ctx, nameLine, textW), bx + 13, cy + 10);
+
+          ctx.font = fontSpec(600, 9.8);
+          ctx.fillStyle = '#475569';
+          ctx.fillText(truncateText(ctx, app.t(p.desc), textW), bx + 13, cy + 29);
+          ctx.restore();
+
+          if (!locked) {
+            const hTop = Math.max(clipMinY, cy);
+            const hBot = Math.min(clipMaxY, cy + cardH);
+            if (hBot > hTop + 4) {
+              app.hits.addHit(`pol-${p.id}`, bx, hTop, bw, hBot - hTop, () => {
+                app.audio.playClick();
+                app.engine.setPolicy(sl.id, p.id);
+                app.saveNow(false);
+              });
+            }
           }
         }
+        cy += cardH + 6;
       }
-      cy += cardH + 6;
+      cy += 8;
     }
-    cy += 8;
+  }
+
+  if (frame.needsScroll) {
+    app.scrolls.drawScrollbar(ctx, scrollKey);
+  }
+  ctx.restore();
+}
+
+// ============================================================================
+// 4B. CIV V VICTORY TRACKS & "JUST ONE MORE TURN" LEGACY MODAL
+// ============================================================================
+
+function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
+  drawBackdrop(ctx, app, 'victory-backdrop', true);
+  const s = app.state;
+  const list = app.engine.getVictoryProgress();
+  const activeBannerDef = s.victoryBannerId
+    ? VICTORY_DEFS.find((v) => v.id === s.victoryBannerId) ?? null
+    : null;
+  const legacyPct = Math.round(app.engine.getLegacyPrestigeBonus() * 100);
+  const happy = app.engine.getHappinessBreakdown();
+
+  const celebH = activeBannerDef ? 108 : 0;
+  const auraH = 62;
+  const itemH = 84;
+  const contentH =
+    12 + (celebH ? celebH + 10 : 0) + auraH + 10 + list.length * (itemH + 8) + 10 + 42;
+
+  const title = activeBannerDef
+    ? `🏆 ${app.t(activeBannerDef.name)}`
+    : app.lang === 'zh'
+    ? '🏆 文明史诗胜利总览'
+    : app.lang === 'es'
+    ? '🏆 RUTAS DE VICTORIA'
+    : '🏆 CIVILIZATION VICTORIES';
+
+  const frame = drawBottomSheetFrame(ctx, app, title, contentH, {
+    headerBg: activeBannerDef ? '#fffbeb' : undefined,
+    titleColor: activeBannerDef ? '#b45309' : UI_COLORS.ink,
+    onClose: () => {
+      app.audio.playClick();
+      if (s.victoryBannerId) app.engine.dismissVictoryBanner();
+      app.closeModal();
+    },
+  });
+
+  const bx = frame.bodyX;
+  const bw = frame.bodyW;
+  const clipMinY = frame.bodyY;
+  const clipMaxY = frame.bodyY + frame.bodyH;
+  const scrollKey = 'modal:victory';
+  const scrollState = app.scrolls.configure(
+    scrollKey,
+    { x: frame.sheetX, y: frame.bodyY, w: frame.sheetW, h: frame.bodyH },
+    contentH + frame.bottomPad
+  );
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(frame.sheetX, frame.bodyY, frame.sheetW, frame.bodyH);
+  ctx.clip();
+
+  let cy = frame.bodyY + 12 - scrollState.offset;
+
+  if (activeBannerDef) {
+    drawLinearPill(ctx, bx, cy, bw, celebH, ['#78350f', '#1c1917'], {
+      radius: 14,
+      borderColor: '#fde047',
+      borderWidth: 2,
+      shadowColor: 'rgba(245, 158, 11, 0.35)',
+      shadowBlur: 14,
+    });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.font = fontSpec(900, 14.5);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`✦ ${app.t(activeBannerDef.name)} ✦`, bx + bw * 0.5, cy + 14);
+
+    ctx.font = fontSpec(700, 10.6);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillText(app.t(activeBannerDef.subtitle), bx + bw * 0.5, cy + 37);
+
+    ctx.font = fontSpec(800, 10.2);
+    ctx.fillStyle = '#86efac';
+    const rewMsg =
+      app.lang === 'zh'
+        ? '已解锁永久 +25% 全疆域遗产光环，并获赠 +10 全人类卡包！'
+        : app.lang === 'es'
+        ? '¡+25% Aura de Legado permanente y +10 Sobres obtenidos!'
+        : '+25% Permanent Legacy Aura & +10 Humanity Packs unlocked!';
+    ctx.fillText(truncateText(ctx, rewMsg, bw - 20), bx + bw * 0.5, cy + 58);
+
+    ctx.font = fontSpec(700, 9.4);
+    ctx.fillStyle = '#cbd5e1';
+    const contMsg =
+      app.lang === 'zh'
+        ? '点击下方「再来一回合」继续冲刺剩余史诗胜利！'
+        : 'Tap "Just One More Turn" below to pursue all 4 Victories!';
+    ctx.fillText(truncateText(ctx, contMsg, bw - 20), bx + bw * 0.5, cy + 80);
+    cy += celebH + 10;
+  }
+
+  // Empire Happiness & Legacy Prestige Summary Card
+  drawLinearPill(ctx, bx, cy, bw, auraH, ['#0f172a', '#1e293b'], {
+    radius: 12,
+    borderColor: '#fbbf24',
+    borderWidth: 1.3,
+  });
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = fontSpec(900, 11);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText(
+    app.lang === 'zh'
+      ? `文明遗产光环：+${legacyPct}% 全产出与军力 (${s.victoryClaimedIds.length}/4)`
+      : `Legacy Prestige: +${legacyPct}% All Output & Army (${s.victoryClaimedIds.length}/4)`,
+    bx + 12,
+    cy + 11
+  );
+  ctx.font = fontSpec(700, 9.5);
+  ctx.fillStyle = happy.total >= 5 ? '#4ade80' : happy.total >= 0 ? '#93c5fd' : '#fca5a5';
+  const moodStr =
+    app.lang === 'zh'
+      ? `帝国满意度 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 黄金时代进度 ${Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100)}%`
+      : `Happiness ${happy.total >= 0 ? `+${happy.total}` : happy.total} · Golden Age ${Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100)}%`;
+  ctx.fillText(truncateText(ctx, moodStr, bw - 24), bx + 12, cy + 33);
+  cy += auraH + 10;
+
+  // 4 Victory Track Cards
+  for (const v of list) {
+    drawShadowCard(ctx, bx, cy, bw, itemH, {
+      bg: v.claimed ? '#fffbeb' : '#ffffff',
+      borderColor: v.claimed ? '#f59e0b' : v.ready ? '#22c55e' : '#dfd7c7',
+      borderWidth: v.claimed || v.ready ? 1.6 : 1.1,
+      radius: 12,
+      accentLeftColor: v.def.accent,
+      shadowBlur: 6,
+    });
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = fontSpec(900, 11.6);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.fillText(truncateText(ctx, app.t(v.def.name), bw - 96), bx + 13, cy + 10);
+
+    ctx.font = fontSpec(900, 10.2);
+    ctx.fillStyle = v.claimed ? '#15803d' : v.def.accent;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      v.claimed ? (app.lang === 'zh' ? '★ 已达成' : '★ WON') : `${Math.round(v.pct * 100)}%`,
+      bx + bw - 12,
+      cy + 11
+    );
+
+    ctx.textAlign = 'left';
+    ctx.font = fontSpec(600, 9.4);
+    ctx.fillStyle = '#475569';
+    ctx.fillText(truncateText(ctx, app.t(v.def.desc), bw - 26), bx + 13, cy + 29);
+
+    ctx.font = fontSpec(800, 9.2);
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(truncateText(ctx, app.t(v.detail), bw - 26), bx + 13, cy + 46);
+
+    const pbX = bx + 13;
+    const pbY = cy + 66;
+    const pbW = bw - 26;
+    fillRoundRect(ctx, pbX, pbY, pbW, 6, 3, '#e2e8f0');
+    if (v.pct > 0.01) {
+      drawLinearPill(ctx, pbX, pbY, Math.max(8, pbW * v.pct), 6, [v.def.accent, '#f59e0b'], {
+        radius: 3,
+      });
+    }
+
+    if (v.ready && !v.claimed) {
+      const hTop = Math.max(clipMinY, cy);
+      const hBot = Math.min(clipMaxY, cy + itemH);
+      if (hBot > hTop + 4) {
+        app.hits.addHit(`vic-claim-${v.id}`, bx, hTop, bw, hBot - hTop, () => {
+          app.engine.claimVictory(v.id);
+          app.audio.playJackpot();
+          app.saveNow(false);
+          app.markDirty();
+        });
+      }
+    }
+    cy += itemH + 8;
+  }
+
+  cy += 6;
+  const ctaLabel =
+    app.lang === 'zh'
+      ? '✦ 再来一回合 · 继续书写文明'
+      : app.lang === 'es'
+      ? '✦ SOLO UN TURNO MÁS...'
+      : '✦ JUST ONE MORE TURN...';
+  drawGlossyButton(ctx, bx, cy, bw, 40, {
+    label: ctaLabel,
+    colors: ['#df9323', '#b86c0e'],
+    textColor: '#ffffff',
+    borderColor: '#fef08a',
+    radius: 11,
+    fontSize: 12,
+    fontWeight: 900,
+    vertical: true,
+  });
+  const cTop = Math.max(clipMinY, cy);
+  const cBot = Math.min(clipMaxY, cy + 40);
+  if (cBot > cTop + 3) {
+    app.hits.addHit('vic-one-more-turn', bx, cTop, bw, cBot - cTop, () => {
+      app.audio.playClick();
+      if (s.victoryBannerId) app.engine.dismissVictoryBanner();
+      app.closeModal();
+      app.markDirty();
+    });
   }
 
   if (frame.needsScroll) {
@@ -3668,7 +4329,10 @@ export function renderActiveSubModal(ctx: CanvasRenderingContext2D, app: NativeA
       renderSeatPickerModal(ctx, app, modal.seatId);
       break;
     case 'policy':
-      renderPolicyModal(ctx, app);
+      renderPolicyModal(ctx, app, modal);
+      break;
+    case 'victory':
+      renderVictoryModal(ctx, app);
       break;
     case 'crisis':
       renderCrisisModal(ctx, app);

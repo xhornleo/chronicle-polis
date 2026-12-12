@@ -59,7 +59,8 @@ export interface AdRewardMeta {
 
 export type NativeModalState =
   | { kind: 'settings'; confirmResetArmed?: boolean; feedbackMsg?: string }
-  | { kind: 'policy' }
+  | { kind: 'policy'; subTab?: 'trees' | 'cards' }
+  | { kind: 'victory' }
   | { kind: 'settlement'; settlementId: SettlementId }
   | { kind: 'crisis' }
   | { kind: 'seatPicker'; seatId: CouncilSeatId }

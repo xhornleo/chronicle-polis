@@ -61,6 +61,18 @@ export type PixelAssetKey =
   | 'pixel_unit_cavalry'
   | 'pixel_unit_archer'
   | 'pixel_unit_boss'
+  | 'pixel_unit_shield_anim'
+  | 'pixel_unit_cavalry_anim'
+  | 'pixel_unit_archer_anim'
+  | 'pixel_unit_boss_anim'
+  | 'pixel_hero_rig_parts'
+  | 'vfx_slash_arc'
+  | 'vfx_meteor_impact'
+  | 'vfx_arcane_nova'
+  | 'vfx_aegis_shield'
+  | 'vfx_arrow_storm'
+  | 'vfx_hit_clash'
+  | 'vfx_golden_aura'
   | 'pixel_battle_arena';
 
 export type Hd2dAssetKey = NativeAssetKey | PixelAssetKey;
@@ -105,6 +117,18 @@ export const PIXEL_ASSET_PATHS: Record<PixelAssetKey, string> = {
   pixel_unit_cavalry: 'art/pixel/unit_cavalry.png',
   pixel_unit_archer: 'art/pixel/unit_archer.png',
   pixel_unit_boss: 'art/pixel/unit_boss.png',
+  pixel_unit_shield_anim: 'art/pixel/unit_shield_anim.png',
+  pixel_unit_cavalry_anim: 'art/pixel/unit_cavalry_anim.png',
+  pixel_unit_archer_anim: 'art/pixel/unit_archer_anim.png',
+  pixel_unit_boss_anim: 'art/pixel/unit_boss_anim.png',
+  pixel_hero_rig_parts: 'art/pixel/hero_rig_parts.png',
+  vfx_slash_arc: 'art/vfx/vfx_slash_arc.png',
+  vfx_meteor_impact: 'art/vfx/vfx_meteor_impact.png',
+  vfx_arcane_nova: 'art/vfx/vfx_arcane_nova.png',
+  vfx_aegis_shield: 'art/vfx/vfx_aegis_shield.png',
+  vfx_arrow_storm: 'art/vfx/vfx_arrow_storm.png',
+  vfx_hit_clash: 'art/vfx/vfx_hit_clash.png',
+  vfx_golden_aura: 'art/vfx/vfx_golden_aura.png',
   pixel_battle_arena: 'art/pixel/battle_arena_pixel.jpg',
 };
 

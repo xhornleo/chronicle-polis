@@ -1,6 +1,8 @@
 import { isDrawableImage } from './canvas2d';
 import { t } from './i18n';
+import { drawBlenderVfxStrip } from './pixelSkeletonRig';
 import { GameState, SettlementId } from './types';
+import { WarPixelSpriteMap } from './warMapRenderer';
 
 export const DIORAMA_W = 792;
 export const DIORAMA_H = 1000;
@@ -121,7 +123,8 @@ export function renderDioramaTerritory(
   panX = 0,
   panY = 0,
   zoom = 1,
-  seasonPhase = 0
+  seasonPhase = 0,
+  vfxSprites?: WarPixelSpriteMap
 ): void {
   const w = DIORAMA_W;
   const h = DIORAMA_H;
@@ -686,6 +689,21 @@ export function renderDioramaTerritory(
     ctx.fillStyle = '#fef08a';
     ctx.fillText(labelText, bx, by + 7);
     ctx.restore();
+
+    // Layer Blender 3D Volumetric Golden Aura Pillar right over construction / wonder / era bursts!
+    drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_golden_aura', (timeSec * 0.9) % 1, p.x, p.y - 38, 220 * zoom, {
+      alpha: alpha * 0.88,
+      additive: false,
+    });
+  }
+
+  // Persistent Blender 3D Golden Age Crown Pillar over Riverheart Capital during Golden Ages!
+  if (state.goldenAgeSec > 0 && vfxSprites) {
+    const capPos = getDioramaSettlementPos('capital', panX, panY, zoom);
+    drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_golden_aura', (timeSec * 0.45) % 1, capPos.x, capPos.y - 44, 196 * zoom, {
+      alpha: 0.56 + Math.sin(timeSec * 3.5) * 0.12,
+      additive: false,
+    });
   }
 
   // 9. Crisis VFX right over endangered Settlement

@@ -1,5 +1,12 @@
 import { create2DCanvas, get2DContext, isDrawableImage } from './canvas2d';
 import { t, tr } from './i18n';
+import {
+  drawAnimatedSquadUnit,
+  drawArticulatedHeroPuppet,
+  drawBlenderVfxStrip,
+  mapSkillVfxToBlenderKey,
+  resolveUnitAnimStrip,
+} from './pixelSkeletonRig';
 import { FormationId, Lang, LiveBattleState, SkillVfxType } from './types';
 import { WarPixelSpriteMap } from './warMapRenderer';
 
@@ -10,6 +17,7 @@ export interface BattleGeneralVisuals {
   allyFullBody?: HTMLImageElement | HTMLCanvasElement | null;
   enemyPortrait?: HTMLImageElement | HTMLCanvasElement | null;
   enemyFullBody?: HTMLImageElement | HTMLCanvasElement | null;
+  comboPartnerPortrait?: HTMLImageElement | HTMLCanvasElement | null;
 }
 
 type UnitSpriteKind = 'shield' | 'cavalry' | 'archer' | 'boss';
@@ -432,6 +440,7 @@ export function renderDioramaBattlefield(
 
   const allyKind = formationToUnitKind(battle.formation);
   const allySprite = resolveUnitSprite(allyKind, true, pixelSprites);
+  const allyAnimStrip = resolveUnitAnimStrip(allyKind, true, pixelSprites);
   const hasAllySpirit = Boolean(battle.activeSpiritCard);
   const allySoldierCount = Math.max(1, Math.min(8, Math.ceil(yourPct * 8)));
 
@@ -444,22 +453,39 @@ export function renderDioramaBattlefield(
     const ux = Math.round(frontX - offsetBack - col * 36 - (row === 1 ? 10 : 0) + lunge);
     const uy = Math.round(138 + row * 28 + stride * 0.5);
     const isSoldierLead = !hasAllySpirit && i === 0;
+    const sz = isSoldierLead ? 54 : 44;
+    const phaseOff = i * 0.63;
     units.push({
       y: uy,
       draw: () =>
-        drawPixelSoldier(ctx, {
-          sprite: allySprite,
-          x: ux,
-          y: uy,
-          isAlly: true,
-          isCommander: isSoldierLead,
-          size: isSoldierLead ? 50 : 40,
-          counterGlow: battle.counterState === 'advantage',
-        }),
+        allyAnimStrip
+          ? drawAnimatedSquadUnit(ctx, {
+              kind: allyKind,
+              strip: allyAnimStrip,
+              x: ux,
+              y: uy,
+              isAlly: true,
+              isCommander: isSoldierLead,
+              size: sz,
+              counterGlow: battle.counterState === 'advantage',
+              timeSec,
+              phaseOffset: phaseOff,
+              finished: battle.finished,
+              stunned: false,
+            })
+          : drawPixelSoldier(ctx, {
+              sprite: allySprite,
+              x: ux,
+              y: uy,
+              isAlly: true,
+              isCommander: isSoldierLead,
+              size: isSoldierLead ? 50 : 40,
+              counterGlow: battle.counterState === 'advantage',
+            }),
     });
   }
 
-  // Allied SS Eternal Spirit Battle General (Left Vanguard — ONLY when ascended SS Spirit is deployed!)
+  // Allied SS Eternal Spirit Battle General (Left Vanguard — Articulated Multi-Joint Hero Puppet!)
   const allyGenBaseX = frontX - 52;
   const allyGenBaseY = 172;
   const allyAnim = computeGeneralAnimState(
@@ -489,12 +515,16 @@ export function renderDioramaBattlefield(
           baseY: allyGenBaseY,
           isAlly: true,
           isGreatEmpire: false,
+          vfxType: battle.allySkillVfxType,
           timeSec,
+          phaseOffset: 0.1,
           anim: allyAnim,
           windupFrac: 0,
           stunned: false,
           castingUlt: allyUltActive,
+          finished: battle.finished,
           nameLabel: t(battle.activeSpiritCard!.name, lang),
+          pixelSprites,
         }),
     });
   }
@@ -502,6 +532,7 @@ export function renderDioramaBattlefield(
   const enemyForm = battle.enemyFormation ?? battle.rival.formation;
   const enemyKind = formationToUnitKind(enemyForm);
   const enemySprite = resolveUnitSprite(enemyKind, false, pixelSprites);
+  const enemyAnimStrip = resolveUnitAnimStrip(enemyKind, false, pixelSprites);
   const bossSprite = resolveUnitSprite('boss', false, pixelSprites);
   const enemySoldierCount = Math.max(0, Math.min(8, Math.ceil(enemyPct * 8)));
 
@@ -519,22 +550,38 @@ export function renderDioramaBattlefield(
         : 0;
     const ux = Math.round(frontX + 54 + col * 36 + (row === 1 ? 10 : 0) - lunge + stunShake);
     const uy = Math.round(138 + row * 28 + stride * 0.5);
+    const phaseOff = i * 0.71 + 1.2;
     units.push({
       y: uy,
       draw: () =>
-        drawPixelSoldier(ctx, {
-          sprite: enemySprite,
-          x: ux,
-          y: uy,
-          isAlly: false,
-          isCommander: false,
-          size: 40,
-          counterGlow: false,
-        }),
+        enemyAnimStrip
+          ? drawAnimatedSquadUnit(ctx, {
+              kind: enemyKind,
+              strip: enemyAnimStrip,
+              x: ux,
+              y: uy,
+              isAlly: false,
+              isCommander: false,
+              size: 44,
+              counterGlow: false,
+              timeSec,
+              phaseOffset: phaseOff,
+              finished: battle.finished,
+              stunned: battle.enemyStunTimer > 0,
+            })
+          : drawPixelSoldier(ctx, {
+              sprite: enemySprite,
+              x: ux,
+              y: uy,
+              isAlly: false,
+              isCommander: false,
+              size: 40,
+              counterGlow: false,
+            }),
     });
   }
 
-  // Animated Enemy General (Right Vanguard — Modular Full-Body Hero for Great Empires, Animated Boss for regular rivals!)
+  // Animated Enemy General (Right Vanguard — Articulated Hero Puppet for Great Empires, 4-Frame Boss for Frontier!)
   const windupFrac =
     battle.enemyWindupTimer > 0 && battle.enemyWindupMax > 0
       ? Math.max(0, Math.min(1, 1 - battle.enemyWindupTimer / battle.enemyWindupMax))
@@ -574,12 +621,16 @@ export function renderDioramaBattlefield(
           baseY: enemyGenBaseY,
           isAlly: false,
           isGreatEmpire: battle.isGreatEmpire,
+          vfxType: battle.enemySkillVfxType,
           timeSec,
+          phaseOffset: 0.68,
           anim: enemyAnim,
           windupFrac,
           stunned: battle.enemyStunTimer > 0,
           castingUlt: enemyUltActive,
+          finished: battle.finished,
           nameLabel: enemyGenName,
+          pixelSprites,
         }),
     });
   }
@@ -608,56 +659,68 @@ export function renderDioramaBattlefield(
       }
     }
 
-    // Crisp pixel steel clash sparks at frontline
+    // Crisp Blender 3D steel clash sparks at frontline (falls back to pixel starburst)
     for (let i = 0; i < 3; i++) {
-      const cyc = (timeSec * 3.6 + i * 0.37) % 1;
-      if (cyc < 0.32) {
-        const sx = Math.round(frontX + (i - 1) * 10);
+      const cyc = (timeSec * 3.2 + i * 0.37) % 1;
+      if (cyc < 0.42) {
+        const sx = Math.round(frontX + (i - 1) * 14);
         const sy = Math.round(138 + i * 24);
-        const r = Math.round(6 + cyc * 20);
-        ctx.fillStyle = '#fef9c3';
-        ctx.fillRect(sx - r, sy - 1, r * 2, 2);
-        ctx.fillRect(sx - 1, sy - r, 2, r * 2);
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(sx - Math.round(r * 0.6), sy - Math.round(r * 0.6), 4, 4);
-        ctx.fillRect(sx + Math.round(r * 0.6) - 4, sy + Math.round(r * 0.6) - 4, 4, 4);
+        const drewBlender = drawBlenderVfxStrip(
+          ctx,
+          pixelSprites,
+          'vfx_hit_clash',
+          cyc / 0.42,
+          sx,
+          sy,
+          64,
+          { flipX: i % 2 === 1, alpha: 0.94, additive: false }
+        );
+        if (!drewBlender) {
+          const r = Math.round(6 + cyc * 20);
+          ctx.fillStyle = '#fef9c3';
+          ctx.fillRect(sx - r, sy - 1, r * 2, 2);
+          ctx.fillRect(sx - 1, sy - r, 2, r * 2);
+        }
       }
     }
   }
 
-  // Golden Pixel Slash Explosion on Tactical Counter / Perfect Counter!
+  // Golden Blender 3D Slash & Clash Explosion on Tactical Counter / Perfect Counter!
   if (battle.counterFlashTimer > 0) {
     const cf = Math.min(1, battle.counterFlashTimer);
+    const cProg = 1 - cf;
     ctx.save();
-    ctx.fillStyle = `rgba(254, 240, 138, ${(cf * 0.24).toFixed(2)})`;
+    ctx.fillStyle = `rgba(254, 240, 138, ${(cf * 0.22).toFixed(2)})`;
     ctx.fillRect(0, 0, w, h);
-    const cx = frontX + 46;
+    const cx = frontX + 38;
     const cy = 148;
-    const span = Math.round(36 + (1 - cf) * 44);
-    for (let k = -span; k <= span; k += 4) {
-      ctx.fillStyle = `rgba(254, 249, 195, ${(cf * 0.95).toFixed(2)})`;
-      ctx.fillRect(cx + k, cy + Math.round(k * 0.55), 6, 4);
-      ctx.fillRect(cx + k, cy - Math.round(k * 0.55), 6, 4);
-    }
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_slash_arc', cProg, cx, cy, 176, {
+      alpha: Math.min(1, cf * 1.15),
+      additive: false,
+    });
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_hit_clash', cProg, cx + 12, cy + 4, 132, {
+      alpha: Math.min(1, cf * 1.05),
+      additive: false,
+    });
     ctx.restore();
   }
 
   // Red Enemy Special Strike Cleave Flash (for non-Great-Empire standard boss hits)
   if (battle.enemyStrikeFlashTimer > 0 && !enemyUltActive) {
     const ef = Math.min(1, battle.enemyStrikeFlashTimer / 0.55);
+    const eProg = 1 - ef;
     ctx.save();
-    ctx.fillStyle = `rgba(220, 38, 38, ${(ef * 0.34).toFixed(2)})`;
+    ctx.fillStyle = `rgba(220, 38, 38, ${(ef * 0.30).toFixed(2)})`;
     ctx.fillRect(0, 0, w, h);
-    const cx = frontX - 44;
-    const cy = 152;
-    for (let k = -36; k <= 36; k += 4) {
-      ctx.fillStyle = `rgba(254, 202, 202, ${(ef * 0.95).toFixed(2)})`;
-      ctx.fillRect(cx + k, cy - Math.round(k * 0.6), 6, 4);
-    }
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_slash_arc', eProg, frontX - 38, 150, 152, {
+      flipX: true,
+      alpha: ef,
+      additive: false,
+    });
     ctx.restore();
   }
 
-  // 6. Full-Arena Bespoke 5-Element HD-2D Signature Skill VFX (Enemy General OR Allied SS Spirit!)
+  // 6. Full-Arena Bespoke 5-Element HD-2D + Blender 3D Volumetric Signature Skill VFX!
   if (enemyUltActive) {
     const prog = Math.max(0, Math.min(1, 1 - battle.enemyUltFxTimer / 1.6));
     const alpha = Math.max(0, 1 - Math.pow(prog, 2.3));
@@ -670,13 +733,20 @@ export function renderDioramaBattlefield(
       frontX,
       enemyGenBaseX - 24,
       enemyGenBaseY - 14,
-      generalVisuals?.enemyFullBody ?? bossSprite
+      generalVisuals?.enemyFullBody ?? bossSprite,
+      pixelSprites
     );
   }
 
   if (allyUltActive) {
     const prog = Math.max(0, Math.min(1, 1 - battle.skillCutinTimer / 1.85));
     const alpha = Math.max(0, 1 - Math.pow(prog, 2.3));
+    if (battle.comboPartnerCard) {
+      drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_golden_aura', prog, allyGenBaseX + 10, 146, 210, {
+        alpha: Math.min(1, alpha * 1.08),
+        additive: false,
+      });
+    }
     renderSignatureSkillVfx(
       ctx,
       battle.allySkillVfxType,
@@ -686,7 +756,8 @@ export function renderDioramaBattlefield(
       frontX,
       allyGenBaseX + 24,
       allyGenBaseY - 14,
-      generalVisuals?.allyFullBody ?? allySprite
+      generalVisuals?.allyFullBody ?? allySprite,
+      pixelSprites
     );
   }
 
@@ -731,7 +802,14 @@ export function renderDioramaBattlefield(
     );
   }
   if (allyUltActive) {
-    drawHeroUltimateCutinBanner(ctx, battle, frontX, spiritPortraitImg, lang);
+    drawHeroUltimateCutinBanner(
+      ctx,
+      battle,
+      frontX,
+      spiritPortraitImg,
+      generalVisuals?.comboPartnerPortrait ?? null,
+      lang
+    );
   }
 
   ctx.restore();
@@ -789,12 +867,16 @@ function drawAnimatedBattleGeneral(
     baseY: number;
     isAlly: boolean;
     isGreatEmpire: boolean;
+    vfxType: SkillVfxType;
     timeSec: number;
+    phaseOffset: number;
     anim: ReturnType<typeof computeGeneralAnimState>;
     windupFrac: number;
     stunned: boolean;
     castingUlt: boolean;
+    finished: boolean;
     nameLabel: string;
+    pixelSprites?: WarPixelSpriteMap;
   }
 ): void {
   const {
@@ -805,12 +887,16 @@ function drawAnimatedBattleGeneral(
     baseY,
     isAlly,
     isGreatEmpire,
+    vfxType,
     timeSec,
+    phaseOffset,
     anim,
     windupFrac,
     stunned,
     castingUlt,
+    finished,
     nameLabel,
+    pixelSprites,
   } = opts;
 
   const dir = isAlly ? 1 : -1;
@@ -905,68 +991,116 @@ function drawAnimatedBattleGeneral(
     ctx.fillRect(wx - 1, wy - 4, 2, 2);
   }
 
-  // 5. Draw Animated General Sprite (with squash/stretch, lean, lunge, and facing flip!)
-  ctx.save();
-  ctx.translate(x, y + 6);
-  ctx.rotate(dir * anim.leanRad);
-  ctx.scale(dir * anim.scaleX, anim.scaleY);
-  if (stunned) ctx.globalAlpha = 0.78;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(sprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
+  // 5. Draw Articulated Hero Puppet (Modular Generals) OR 4-Frame Boss Strip!
+  const rigAtlas =
+    pixelSprites?.pixel_hero_rig_parts && isDrawableImage(pixelSprites.pixel_hero_rig_parts)
+      ? (pixelSprites.pixel_hero_rig_parts as HTMLImageElement)
+      : null;
+  const bossAnimStrip = !isModularFull && !isAlly ? resolveUnitAnimStrip('boss', false, pixelSprites) : null;
 
-  // Brief white hit-flash highlight overlay when struck!
-  if (anim.hitFlash) {
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.fillRect(-Math.round(drawW * 0.5), -drawH, drawW, drawH);
+  if (castingUlt) {
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_golden_aura', (timeSec * 1.4) % 1, x, baseY - 26, 136, {
+      alpha: 0.9,
+      additive: true,
+    });
   }
-  ctx.restore();
 
-  // 6. Active Periodic Attack Choreography: Bright Pixel Crescent Blade Slash / Spirit Orb Strike!
-  if (anim.attackSwingProg > 0) {
-    const sp = anim.attackSwingProg;
-    const slashCx = x + dir * Math.round(20 + sp * 22);
-    const slashCy = y - 34;
-    const arcR = 26;
-
-    // Stepped pixel crescent wave arc
+  if (isModularFull) {
+    drawArticulatedHeroPuppet(ctx, {
+      fullBodySprite: sprite,
+      rigAtlas,
+      x,
+      y,
+      drawW,
+      drawH,
+      dir,
+      isAlly,
+      isGreatEmpire,
+      vfxType,
+      timeSec,
+      phaseOffset,
+      lungeX: anim.lungeX,
+      leanRad: anim.leanRad,
+      scaleX: anim.scaleX,
+      scaleY: anim.scaleY,
+      attackSwingProg: anim.attackSwingProg,
+      castingUlt,
+      stunned,
+      hitFlash: anim.hitFlash,
+      finished,
+    });
+  } else if (bossAnimStrip) {
+    drawAnimatedSquadUnit(ctx, {
+      kind: 'boss',
+      strip: bossAnimStrip,
+      x,
+      y: y - 4,
+      isAlly: false,
+      isCommander: true,
+      size: Math.round(drawW * 1.25),
+      counterGlow: false,
+      timeSec,
+      phaseOffset,
+      finished,
+      stunned,
+    });
+  } else {
     ctx.save();
-    for (let step = -4; step <= 4; step++) {
-      const ang = (step / 4) * 1.15 - (1 - sp) * 0.5;
-      const sx = Math.round(slashCx + dir * Math.cos(ang) * arcR);
-      const sy = Math.round(slashCy + Math.sin(ang) * arcR * 1.15);
-      const thick = 6 - Math.abs(step);
-      ctx.fillStyle = isAlly ? '#fef9c3' : '#fecaca';
-      ctx.fillRect(sx - 2, sy - 2, thick + 2, thick + 2);
-      ctx.fillStyle = isAlly ? '#f59e0b' : '#ef4444';
-      ctx.fillRect(sx - dir * 4, sy - 1, thick, thick);
+    ctx.translate(x, y + 6);
+    ctx.rotate(dir * anim.leanRad);
+    ctx.scale(dir * anim.scaleX, anim.scaleY);
+    if (stunned) ctx.globalAlpha = 0.78;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
+    if (anim.hitFlash) {
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.fillRect(-Math.round(drawW * 0.5), -drawH, drawW, drawH);
     }
-
-    // Glowing spirit orb / spear bolt streaking ahead on ranged/mid swing
-    const orbX = Math.round(slashCx + dir * (16 + sp * 46));
-    const orbY = Math.round(slashCy + Math.sin(sp * Math.PI) * -6);
-    ctx.fillStyle = isAlly ? '#f59e0b' : '#dc2626';
-    ctx.fillRect(orbX - 5, orbY - 5, 10, 10);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(orbX - 3, orbY - 3, 6, 6);
-    // Trail pixels
-    ctx.fillStyle = isAlly ? '#fde047' : '#fca5a5';
-    ctx.fillRect(orbX - dir * 10, orbY - 2, 8, 4);
-    ctx.fillRect(orbX - dir * 18, orbY - 1, 6, 2);
     ctx.restore();
   }
 
-  // Impact sparks on opposing frontline during strike contact
+  // 6. Active Periodic Attack Choreography: Blender 3D Crescent Slash + Hit Clash!
+  if (anim.attackSwingProg > 0) {
+    const sp = anim.attackSwingProg;
+    const slashCx = x + dir * Math.round(28 + sp * 24);
+    const slashCy = y - 34;
+    const drew3dSlash = drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_slash_arc', sp, slashCx, slashCy, 118, {
+      flipX: !isAlly,
+      alpha: 0.96,
+      additive: false,
+    });
+    if (!drew3dSlash) {
+      const arcR = 26;
+      ctx.save();
+      for (let step = -4; step <= 4; step++) {
+        const ang = (step / 4) * 1.15 - (1 - sp) * 0.5;
+        const sx = Math.round(slashCx + dir * Math.cos(ang) * arcR);
+        const sy = Math.round(slashCy + Math.sin(ang) * arcR * 1.15);
+        const thick = 6 - Math.abs(step);
+        ctx.fillStyle = isAlly ? '#fef9c3' : '#fecaca';
+        ctx.fillRect(sx - 2, sy - 2, thick + 2, thick + 2);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Impact Blender 3D starburst sparks on opposing frontline during strike contact
   if (anim.impactSparkProg > 0) {
     const ip = anim.impactSparkProg;
     const ix = x + dir * 56;
     const iy = y - 30;
-    const rad = Math.round(6 + ip * 18);
-    ctx.fillStyle = isAlly ? '#fef08a' : '#fca5a5';
-    ctx.fillRect(ix - rad, iy - 1, rad * 2, 2);
-    ctx.fillRect(ix - 1, iy - rad, 2, rad * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(ix - 3, iy - 3, 6, 6);
+    const drew3dHit = drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_hit_clash', ip, ix, iy, 82, {
+      flipX: !isAlly,
+      alpha: 0.95,
+      additive: false,
+    });
+    if (!drew3dHit) {
+      const rad = Math.round(6 + ip * 18);
+      ctx.fillStyle = isAlly ? '#fef08a' : '#fca5a5';
+      ctx.fillRect(ix - rad, iy - 1, rad * 2, 2);
+      ctx.fillRect(ix - 1, iy - rad, 2, rad * 2);
+    }
   }
 
   // 7. Overhead Status / Crown / Nameplate Badge
@@ -1096,13 +1230,49 @@ function renderSignatureSkillVfx(
   frontX: number,
   casterX: number,
   casterY: number,
-  casterSprite: HTMLImageElement | HTMLCanvasElement | null
+  casterSprite: HTMLImageElement | HTMLCanvasElement | null,
+  pixelSprites?: WarPixelSpriteMap
 ): void {
   const w = DIORAMA_BATTLE_W;
   const h = DIORAMA_BATTLE_H;
   const dir = isAlly ? 1 : -1;
   const targetCenterX = isAlly ? Math.min(w - 90, frontX + 86) : Math.max(90, frontX - 86);
   const allyCenterX = isAlly ? Math.max(90, frontX - 74) : Math.min(w - 90, frontX + 74);
+
+  // Primary Blender 3D Volumetric HD-2D Spritesheet Burst layered over the arena!
+  const bKey = mapSkillVfxToBlenderKey(vfxType);
+  if (vfxType === 'aegis_sanctuary') {
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_aegis_shield', prog, allyCenterX, 152, 210, {
+      alpha: Math.min(1, alpha * 1.05),
+      additive: false,
+    });
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_golden_aura', prog, targetCenterX, 132, 190, {
+      alpha: Math.min(1, alpha * 1.0),
+      additive: false,
+    });
+  } else if (vfxType === 'meteor_barrage') {
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_meteor_impact', prog, targetCenterX - 38, 142, 185, {
+      flipX: !isAlly,
+      alpha: Math.min(1, alpha * 1.05),
+      additive: false,
+    });
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_meteor_impact', Math.max(0, prog - 0.16), targetCenterX + 32, 166, 175, {
+      flipX: !isAlly,
+      alpha: Math.min(1, alpha * 1.0),
+      additive: false,
+    });
+  } else {
+    drawBlenderVfxStrip(ctx, pixelSprites, bKey, prog, targetCenterX, 148, 224, {
+      flipX: !isAlly,
+      alpha: Math.min(1, alpha * 1.08),
+      additive: false,
+    });
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_hit_clash', Math.min(0.99, prog * 1.35), targetCenterX, 156, 148, {
+      flipX: !isAlly,
+      alpha: alpha * 0.9,
+      additive: false,
+    });
+  }
 
   const pal = isAlly
     ? {
@@ -1593,6 +1763,7 @@ function drawHeroUltimateCutinBanner(
   battle: LiveBattleState,
   frontX: number,
   spiritPortraitImg: HTMLImageElement | HTMLCanvasElement | null,
+  comboPortraitImg: HTMLImageElement | HTMLCanvasElement | null,
   lang: Lang
 ): void {
   if (!battle.activeSpiritCard) return;
@@ -1605,6 +1776,7 @@ function drawHeroUltimateCutinBanner(
   const skillName = battle.activeSpiritCard.activeSkill
     ? t(battle.activeSpiritCard.activeSkill.name, lang)
     : tr('war.ult_fired', undefined, lang);
+  const hasCombo = Boolean(battle.comboPartnerCard && battle.comboBondName);
 
   ctx.save();
   ctx.imageSmoothingEnabled = false;
@@ -1613,7 +1785,14 @@ function drawHeroUltimateCutinBanner(
 
   // Diagonal Octopath slanted golden banner ribbon
   const barG = ctx.createLinearGradient(0, cutY, w, cutY);
-  barG.addColorStop(0, battle.lastSkillWasPerfect ? 'rgba(202, 138, 4, 0.97)' : 'rgba(146, 64, 14, 0.96)');
+  barG.addColorStop(
+    0,
+    battle.lastSkillWasPerfect
+      ? 'rgba(202, 138, 4, 0.97)'
+      : hasCombo
+      ? 'rgba(180, 83, 9, 0.97)'
+      : 'rgba(146, 64, 14, 0.96)'
+  );
   barG.addColorStop(0.62, 'rgba(24, 18, 12, 0.94)');
   barG.addColorStop(1, 'rgba(24, 18, 12, 0)');
   ctx.fillStyle = barG;
@@ -1639,6 +1818,7 @@ function drawHeroUltimateCutinBanner(
   ctx.fillRect(0, cutY, barW, 2);
   ctx.fillRect(0, cutY + 56, Math.max(0, barW - 22), 2);
 
+  let textStartX = 72;
   if (isDrawableImage(spiritPortraitImg)) {
     const px = Math.round(-46 + slideIn * 58);
     ctx.fillStyle = '#1c1208';
@@ -1648,19 +1828,37 @@ function drawHeroUltimateCutinBanner(
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(spiritPortraitImg, px + 1, cutY + 5, 46, 48);
   }
+  if (hasCombo && isDrawableImage(comboPortraitImg)) {
+    const px2 = Math.round(-46 + slideIn * 114);
+    ctx.fillStyle = '#1c1208';
+    ctx.fillRect(px2 - 2, cutY + 6, 44, 46);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(px2 - 1, cutY + 7, 42, 44);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(comboPortraitImg, px2 + 1, cutY + 9, 38, 40);
+    textStartX = 122;
+  }
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fef08a';
-  ctx.font = '900 14px Inter, -apple-system, sans-serif';
+  ctx.font = '900 13.5px Inter, -apple-system, sans-serif';
   const titleBadge = battle.lastSkillWasPerfect
     ? tr('war.perfect_counter_tag', undefined, lang)
+    : hasCombo && battle.comboBondName
+    ? `✦ ${t(battle.comboBondName, lang)} (+${Math.round((battle.comboBonusPct ?? 0.3) * 100)}%)`
     : tr('war.ult_fired', undefined, lang);
-  ctx.fillText(`✦ ${heroName} · ${titleBadge}`, 72, cutY + 21);
+  ctx.fillText(`✦ ${heroName} · ${titleBadge}`, textStartX, cutY + 21);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 12px Inter, -apple-system, sans-serif';
-  ctx.fillText(skillName, 72, cutY + 42);
+  ctx.fillText(
+    hasCombo && battle.comboPartnerCard
+      ? `${skillName}  ×  ${t(battle.comboPartnerCard.name, lang)}`
+      : skillName,
+    textStartX,
+    cutY + 42
+  );
   ctx.restore();
 
   // Giant Impact Damage & Heal Callouts

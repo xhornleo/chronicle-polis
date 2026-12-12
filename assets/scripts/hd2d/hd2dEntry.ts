@@ -1918,7 +1918,11 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     const policyHash = Object.values(s.activePolicies ?? {}).join(',');
     const battleKey =
       app.activeTab === 'war' && s.liveBattle
-        ? `b:${s.liveBattle.finished ? 'fin' : Math.floor(app.fx.timeSec * 30)}:${s.liveBattle.formation}:${s.liveBattle.skillUsed ? 1 : 0}`
+        ? `b:${s.liveBattle.finished ? 'fin' : Math.floor(app.fx.timeSec * 45)}:${s.liveBattle.formation}:${s.liveBattle.skillUsed ? 1 : 0}`
+        : app.activeTab === 'war'
+        ? `wm:${Math.floor(app.fx.timeSec * 10)}`
+        : app.activeTab === 'council' && app.councilSubTab === 'seats' && app.engine.getCouncilResonancePairs().length > 0
+        ? `cr:${Math.floor(app.fx.timeSec * 12)}`
         : '';
     // IMPORTANT: `tech` scroll is handled 100% by `TechGpuScroller` on GPU -> NEVER include `drawer:tech`
     // scroll offset in `uiSig` so `uiSurface` stays completely frozen (0 uploads during Tech Tree scrolling!)
@@ -1948,9 +1952,15 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
       Math.round(s.population),
       Math.round(s.gold),
       Math.round(s.science),
+      Math.round(s.culture),
       army,
       Math.round(rates.goldPerSec),
       Math.round(rates.sciPerSec),
+      Math.round(rates.culturePerSec),
+      s.unlockedCivPolicyIds.length,
+      Math.floor(s.goldenAgeProgress),
+      s.happinessFestivalSec > 0 ? Math.floor(s.happinessFestivalSec) : 0,
+      s.victoryClaimedIds.length,
       s.packsAvailable,
       s.onlinePacksReady,
       s.warOrders,
@@ -1967,7 +1977,12 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
       policyHash,
       seatHash,
       cityHash,
-      s.rivalBoard.map((r) => (r.conquered ? '1' : '0')).join(''),
+      s.rivalBoard
+        .map(
+          (r) =>
+            `${r.conquered ? 1 : 0}${r.diplomacy?.tradeActive ? 1 : 0}${r.diplomacy?.researchPact ? 1 : 0}${r.diplomacy?.attitude?.[0] ?? 'g'}${Math.ceil(r.diplomacy?.tributeCooldownSec ?? 0)}`
+        )
+        .join(','),
       app.tutorial.step,
       app.tutorial.perkGuide ?? '',
       app.activeModal?.kind ?? '',
@@ -1996,7 +2011,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
       } else if (m.kind === 'settings') {
         mDetail = `set:${m.confirmResetArmed ? 1 : 0}:${m.feedbackMsg ?? ''}:${app.settings.bgmMuted ? 1 : 0}:${app.settings.muted ? 1 : 0}:${app.settings.timeScale}:${app.settings.seasonMode}:${app.mapCamera.zoom.toFixed(2)}:${app.settings.desktopClaimed ? 1 : 0}:${app.settings.sidebarClaimedDate ?? ''}:${hasReturnedFromSidebar() ? 1 : 0}`;
       } else if (m.kind === 'settlement') {
-        mDetail = `st:${m.settlementId}:${s.settlementLevels[m.settlementId]}:${s.settlementUpgrades?.[m.settlementId] ?? 1}:${Math.round(s.gold)}:${Math.round(s.science)}:${s.builtWonderIds.length}`;
+        mDetail = `st:${m.settlementId}:${s.settlementLevels[m.settlementId]}:${s.settlementUpgrades?.[m.settlementId] ?? 1}:${s.cityFocus?.[m.settlementId] ?? 'b'}:${Math.ceil(s.cityProjectCdSec?.festival ?? 0)}:${Math.ceil(s.cityProjectCdSec?.symposium ?? 0)}:${Math.ceil(s.cityProjectCdSec?.muster ?? 0)}:${Math.round(s.gold)}:${Math.round(s.science)}:${s.builtWonderIds.length}`;
       } else if (m.kind === 'daily_checkin') {
         mDetail = `dc:${m.day}:${m.streak}:${m.alreadyClaimed ? 1 : 0}:${m.notice ?? ''}`;
       } else if (m.kind === 'ttRetention') {
@@ -2004,7 +2019,9 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
       } else if (m.kind === 'seatPicker') {
         mDetail = `sp:${m.seatId}:${s.livingRoster.length}:${s.heroicSpirits.length}`;
       } else if (m.kind === 'policy') {
-        mDetail = `pol:${Object.values(s.activePolicies ?? {}).join(',')}:${s.unlockedTechIds.length}`;
+        mDetail = `pol:${m.subTab ?? 'trees'}:${Object.values(s.activePolicies ?? {}).join(',')}:${s.unlockedCivPolicyIds.length}:${Math.round(s.culture)}:${s.unlockedTechIds.length}`;
+      } else if (m.kind === 'victory') {
+        mDetail = `vic:${s.victoryBannerId ?? ''}:${s.victoryClaimedIds.length}:${s.conqueredCount}:${s.unlockedTechIds.length}:${s.unlockedCivPolicyIds.length}:${s.builtWonderIds.length}:${s.heroicSpirits.length}`;
       } else if (m.kind === 'crisis') {
         mDetail = `cr:${s.activeCrisis?.id ?? ''}:${Math.round(s.gold)}`;
       } else if (m.kind === 'techUnlock') {
@@ -2112,6 +2129,18 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     // Auto-surface tech unlock celebration modal
     if (app.state.recentTechUnlock && (!app.activeModal || app.activeModal.kind !== 'techUnlock')) {
       app.openModal({ kind: 'techUnlock', tech: app.state.recentTechUnlock });
+    }
+
+    // Auto-surface Civ V Victory celebration modal when any of the 4 victories is newly achieved!
+    if (
+      app.screenMode === 'game' &&
+      app.state.victoryBannerId &&
+      !app.activeModal &&
+      !app.packModal.open &&
+      !app.state.liveBattle
+    ) {
+      app.audio.playJackpot();
+      app.openModal({ kind: 'victory' });
     }
 
     // Auto-surface First Eternal Spirit Ascension Guidance modal once per player (deferred during Live Battle / Pack Rip)

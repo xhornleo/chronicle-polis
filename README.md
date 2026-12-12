@@ -59,10 +59,10 @@
 
 ## Why Play Chronicle Polis
 
-- **500 Historical Figures Across Civilizations** — 220 SS Eternal Legends and 280 S Historical Masters spanning East Asia, Europe, the Mediterranean, the Middle East, India, and the Americas. Every character ages naturally across their real historical lifespan; ascended SS legends enter the Pantheon as Eternal Spirits.
-- **Bite-Sized Civilization Progression** — Advance through **10 Historical Eras**, unlock **30 Eureka-boostable technologies**, enact government policies, construct world wonders, and grow your capital across **7 distinct HD-2D pixel tiers** alongside 7 specialized towns.
-- **Active Tactical Battles** — Counter rival empires on a pixel campaign map using Phalanx, Cavalry, and Volley formations. Trigger **Perfect Counter** interruptions during red-telegraphed boss strikes with hero Ultimates.
-- **Fair Play-to-Pull Web Economy** — Earn Humanity Packs naturally through **online playtime recharge** every 3 minutes up to 5 banked packs, **battle victories**, **Sanctum level-ups**, **era advancements**, **milestone quests**, **crisis resolutions**, and **7-day daily check-in**. Zero forced ads, zero paywalls.
+- **500 Historical Figures & Interactive Relationship Graph** — 220 SS Eternal Legends and 280 S Historical Masters spanning East Asia, Europe, the Mediterranean, the Middle East, India, and the Americas. Explore **26 Historical Bonds** covering alliances, rivalries, and mentorships directly in each Hero Dossier, trigger live **Council Resonance** links, and unleash **Bond Combo Ultimates** in combat.
+- **Civilization V-Inspired Strategic Depth** — Accumulate **Culture** to unlock **4 branching Social Policy Trees** (Tradition, Liberty, Honor, Rationalism with automatic Branch Finishers), manage **Empire Happiness** to trigger Golden Ages, direct **City Production Focus** & **City Projects** across 8 cities, negotiate **Trade Caravans, Research Pacts & Tribute**, and chase **4 Victory Paths** plus classic *"Just One More Turn"* endless play.
+- **Blender 3D VFX & Articulated Skeletal Battle Engine** — 4-frame animated pixel squads and multi-joint articulated Hero Generals clash with 7 headless **Blender 5.3 Cycles** 3D-to-HD-2D volumetric VFX strips (crescent slashes, meteor impacts, celestial astrolabes, geodesic shields, flaming arrow storms, hit clashes, and Golden Age pillars).
+- **Fair Play-to-Pull Web Economy** — Earn Humanity Packs naturally through **online playtime recharge** every 3 minutes up to 5 banked packs, **battle victories**, **Sanctum level-ups**, **era advancements**, **milestone quests**, **tribute**, and **7-day daily check-in**. Zero forced ads, zero paywalls.
 - **Built-In Trilingual UI** — Switch seamlessly between **English**, **简体中文**, and **Español** directly inside Settings.
 
 ---
@@ -71,7 +71,7 @@
 
 Chronicle Polis runs as a 100% client-side static Web App powered by a custom unified HD-2D renderer:
 
-- **Rendering Pipeline**: PixiJS v7 WebGL stage with multi-layer atmospheric lighting, 4-season `ColorMatrixFilter`, sunbeams, GPU card foil sweeps, and dirty-tracked Offscreen Canvas2D UI surfaces for crisp typography with minimal GPU uploads.
+- **Rendering Pipeline**: PixiJS v7 WebGL stage with multi-layer atmospheric lighting, 4-season `ColorMatrixFilter`, sunbeams, GPU card foil sweeps, headless **Blender 5.3** 3D-rendered HD-2D VFX spritesheets (`scripts/blender/render_vfx_sheets.py`), articulated multi-joint hero puppets (`pixelSkeletonRig.ts`), and dirty-tracked Offscreen Canvas2D UI surfaces.
 - **Modular Pixel Art Engine**: 24×24 combinatorial modular face and outfit atlases ensure unique, collision-free portraits across pulls without bloated sprite sheets.
 - **Audio Pool**: Recycled 5-channel HTML5 audio pool with 2 ambient BGM tracks and 19 custom SFX clips.
 - **Persistence & Hosting**: Versioned `localStorage` auto-save with offline idle earnings and Base64 save export/import; zero backend required, deployed globally on **Cloudflare Workers Static Assets** at [`polis.xhorn.win`](https://polis.xhorn.win).

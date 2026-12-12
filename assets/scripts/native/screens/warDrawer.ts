@@ -307,8 +307,9 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
     ctx.fillText(app.tr('war.battlefield_title'), contentX, cy + 8);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#b91c1c';
+    ctx.font = fontSpec(900, 9.8);
     ctx.fillText(
-      truncateText(ctx, `${app.t(b.rival.name)} · ${app.t(enemyFormDef.name)}`, arenaW * 0.54),
+      truncateText(ctx, `${app.t(b.rival.name)} · ${app.t(enemyFormDef.name)}`, arenaW * 0.62),
       contentX + arenaW,
       cy + 8
     );
@@ -325,6 +326,9 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       allyFullBody: getBattleFullBodySprite(b.activeSpiritCard, app),
       enemyPortrait: enemyGenCard ? app.getPortraitCanvas(enemyGenCard, 'headshot') : null,
       enemyFullBody: getBattleFullBodySprite(enemyGenCard, app),
+      comboPartnerPortrait: b.comboPartnerCard
+        ? app.getPortraitCanvas(b.comboPartnerCard, 'headshot')
+        : null,
     };
     renderDioramaBattlefield(
       surf.ctx,
@@ -626,13 +630,17 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         shadowBlur: isPerfectWindow ? 16 : isCharged ? 12 : 0,
       });
 
+      const comboPrefix =
+        b.comboPartnerCard && b.comboBondName
+          ? `🔗 ${app.t(b.comboBondName)} +${Math.round((b.comboBonusPct ?? 0.3) * 100)}% · `
+          : '';
       const statusText = b.finished
         ? `✦ ${heroSkillName} · ×${b.skillCastCount}`
         : isPerfectWindow
         ? app.tr('war.perfect_counter_cta')
         : isCharged
-        ? app.tr('war.ult_ready_cta', { sec: Math.max(0.1, b.autoCastTimer).toFixed(1) })
-        : `✦ ${heroSkillName} · ${app.tr('war.ult_charging')}`;
+        ? `${comboPrefix}${app.tr('war.ult_ready_cta', { sec: Math.max(0.1, b.autoCastTimer).toFixed(1) })}`
+        : `✦ ${comboPrefix}${heroSkillName} · ${app.tr('war.ult_charging')}`;
 
       ctx.font = fontSpec(900, isPerfectWindow ? 11.2 : 10.2);
       ctx.fillStyle = isPerfectWindow ? '#fef9c3' : '#fef3c7';
@@ -755,13 +763,14 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         vertical: true,
       });
 
-      const hitTop = Math.max(scrollRect.y, btnY);
-      const hitBot = Math.min(sheetBottom, btnY + btnH);
+      const hitTop = Math.max(scrollRect.y, btnY - 4);
+      const hitBot = Math.min(sheetBottom, btnY + btnH + 6);
       if (hitBot > hitTop + 4) {
         app.hits.addHit('battle-return-btn', contentX, hitTop, arenaW, hitBot - hitTop, () => {
           app.audio.playClick();
           app.engine.closeLiveBattle();
           app.saveNow(false);
+          app.markDirty();
         });
       }
     }
@@ -783,7 +792,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
   const rivalGap = 8;
   const adsEnabled = isRewardedAdUiEnabled();
   const adRowH = adsEnabled ? 40 : 0;
-  const rivalCardHeightOf = (r: RivalPolisDef) => (r.isGreatEmpire ? 104 : 78);
+  const rivalCardHeightOf = (r: RivalPolisDef) => (r.isGreatEmpire ? 138 : 112);
   const rivalsTotalH = s.rivalBoard.reduce((acc, r) => acc + rivalCardHeightOf(r) + rivalGap, 0);
 
   const totalContentH =
@@ -818,7 +827,10 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
     const surf = ensureWarMapSurface();
     const rivalSig = s.rivalBoard
       .slice(0, 3)
-      .map((r) => `${r.id}:${r.tier}:${r.formation}:${r.isGreatEmpire ? 1 : 0}:${r.enemyGeneralId || ''}:${r.conquered ? 1 : 0}`)
+      .map(
+        (r) =>
+          `${r.id}:${r.tier}:${r.formation}:${r.isGreatEmpire ? 1 : 0}:${r.enemyGeneralId || ''}:${r.conquered ? 1 : 0}:${r.diplomacy?.tradeActive ? 1 : 0}`
+      )
       .join(',');
     const staticKey = `${rivalSig}|${app.selectedFormation}|${app.lang}|${app.assets.loadedCount}`;
     const staticChanged = staticKey !== lastWarMapStaticKey;
@@ -1138,9 +1150,10 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       });
 
       // Left Crest or Enemy General HD-2D Pixel Portrait for Great Empires!
+      const mainAreaH = cardH - 34;
       const crestSize = isEmpire ? 54 : 42;
       const crestX = padX + 9;
-      const crestY = ry + (cardH - crestSize) * 0.5;
+      const crestY = ry + (mainAreaH - crestSize) * 0.5;
       if (isEmpire && r.enemyGeneralId) {
         const genCard = buildEnemyGeneralCard(r.enemyGeneralId);
         const genPortrait = genCard ? app.getPortraitCanvas(genCard, 'headshot') : null;
@@ -1179,7 +1192,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       const btnW = 68;
       const btnH = isEmpire ? 36 : 32;
       const btnX = padX + innerW - 9 - btnW;
-      const btnY = ry + (cardH - btnH) * 0.5;
+      const btnY = ry + (mainAreaH - btnH) * 0.5;
       const btnDisabled = Boolean(r.conquered) || s.warOrders <= 0;
 
       drawGlossyButton(ctx, btnX, btnY, btnW, btnH, {
@@ -1214,7 +1227,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
       ctx.save();
       ctx.beginPath();
-      ctx.rect(infoX, ry + 4, infoW, cardH - 8);
+      ctx.rect(infoX, ry + 4, infoW, mainAreaH - 6);
       ctx.clip();
 
       const counterTxt = isWinCounter
@@ -1362,10 +1375,170 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       ctx.restore(); // end middle clip
       ctx.restore(); // end conquered alpha
 
-      // Hit region for FIGHT button (and tapping whole card if unconquered)
+      // ── CIV V DIPLOMACY ACTION STRIP (Attitude · Trade Caravan · Research Pact · Tribute) ──
+      const dip = r.diplomacy ?? {
+        attitude: r.conquered ? 'vassal' : r.tier === 'easy' ? 'friendly' : 'guarded',
+        tradeActive: false,
+        researchPact: false,
+        tributeCooldownSec: 0,
+      };
+      const dipY = ry + mainAreaH + 2;
+      const dipH = 26;
+      const dipX = padX + 9;
+      const dipW = innerW - 18;
+
+      ctx.fillStyle = '#ece4d4';
+      ctx.fillRect(dipX, dipY - 3, dipW, 1);
+
+      const attLabel =
+        dip.attitude === 'vassal'
+          ? app.lang === 'zh'
+            ? '附庸'
+            : 'Vassal'
+          : dip.attitude === 'friendly'
+          ? app.lang === 'zh'
+            ? '友好'
+            : 'Friendly'
+          : dip.attitude === 'hostile'
+          ? app.lang === 'zh'
+            ? '敌对'
+            : 'Hostile'
+          : app.lang === 'zh'
+          ? '戒备'
+          : 'Guarded';
+      const attBg =
+        dip.attitude === 'vassal'
+          ? '#dcfce7'
+          : dip.attitude === 'friendly'
+          ? '#e0f2fe'
+          : dip.attitude === 'hostile'
+          ? '#fee2e2'
+          : '#f1f5f9';
+      const attFg =
+        dip.attitude === 'vassal'
+          ? '#15803d'
+          : dip.attitude === 'friendly'
+          ? '#0369a1'
+          : dip.attitude === 'hostile'
+          ? '#b91c1c'
+          : '#475569';
+
+      const attW = 46;
+      fillRoundRect(ctx, dipX, dipY + 2, attW, dipH - 4, 6, attBg);
+      ctx.font = fontSpec(800, 8.3);
+      ctx.fillStyle = attFg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(truncateText(ctx, attLabel, attW - 4), dipX + attW * 0.5, dipY + dipH * 0.5);
+
+      const dGap = 4;
+      const actX0 = dipX + attW + 5;
+      const actW = (dipX + dipW - actX0 - dGap * 2) / 3;
+      const tradeCount = app.engine.getActiveTradeRouteCount();
+      const maxTrades = app.engine.getMaxTradeRoutes();
+      const canTrade = dip.tradeActive || (dip.attitude !== 'hostile' && tradeCount < maxTrades);
+      const pactCost = app.engine.getResearchPactCost();
+      const canPact = !r.conquered && !dip.researchPact && dip.attitude !== 'hostile' && s.gold >= pactCost;
+      const tribCheck = app.engine.canDemandTribute(r.id);
+
+      const dipBtns: {
+        key: string;
+        label: string;
+        bg: string;
+        fg: string;
+        border: string;
+        enabled: boolean;
+        onTap: () => void;
+      }[] = [
+        {
+          key: 'trade',
+          label: dip.tradeActive
+            ? app.lang === 'zh'
+              ? '✓ 商队中'
+              : '✓ Trade'
+            : app.lang === 'zh'
+            ? `商队 ${tradeCount}/${maxTrades}`
+            : `Trade ${tradeCount}/${maxTrades}`,
+          bg: dip.tradeActive ? '#fef3c7' : canTrade ? '#fffbeb' : '#f1f5f9',
+          fg: dip.tradeActive ? '#b45309' : canTrade ? '#92400e' : '#94a3b8',
+          border: dip.tradeActive ? '#f59e0b' : canTrade ? '#fcd34d' : '#cbd5e1',
+          enabled: canTrade,
+          onTap: () => {
+            if (app.engine.toggleTradeCaravan(r.id)) {
+              app.audio.playCoin();
+              app.saveNow(false);
+              app.markDirty();
+            }
+          },
+        },
+        {
+          key: 'pact',
+          label: dip.researchPact
+            ? app.lang === 'zh'
+              ? '✓ 科研+16%'
+              : '✓ +16% Sci'
+            : app.lang === 'zh'
+            ? `协定 ${fmtCompact(pactCost)}G`
+            : `Pact ${fmtCompact(pactCost)}G`,
+          bg: dip.researchPact ? '#dbeafe' : canPact ? '#eff6ff' : '#f1f5f9',
+          fg: dip.researchPact ? '#1d4ed8' : canPact ? '#2563eb' : '#94a3b8',
+          border: dip.researchPact ? '#3b82f6' : canPact ? '#93c5fd' : '#cbd5e1',
+          enabled: canPact,
+          onTap: () => {
+            if (app.engine.signResearchPact(r.id)) {
+              app.audio.playQuestClaim();
+              app.saveNow(false);
+              app.markDirty();
+            }
+          },
+        },
+        {
+          key: 'tribute',
+          label:
+            dip.tributeCooldownSec > 0
+              ? `${Math.ceil(dip.tributeCooldownSec)}s`
+              : app.lang === 'zh'
+              ? '索贡 +1包'
+              : 'Tribute +1P',
+          bg: tribCheck.ok ? '#dcfce7' : '#f1f5f9',
+          fg: tribCheck.ok ? '#15803d' : '#94a3b8',
+          border: tribCheck.ok ? '#4ade80' : '#cbd5e1',
+          enabled: tribCheck.ok,
+          onTap: () => {
+            const res = app.engine.demandTribute(r.id);
+            if (res.ok) {
+              app.audio.playJackpot();
+              app.spawnParticles(actX0 + actW * 2.5, dipY + 12, 16, ['#fde047', '#4ade80'], 110);
+              app.saveNow(false);
+              app.markDirty();
+            }
+          },
+        },
+      ];
+
+      dipBtns.forEach((db, dIdx) => {
+        const bx = actX0 + dIdx * (actW + dGap);
+        fillRoundRect(ctx, bx, dipY + 2, actW, dipH - 4, 6, db.bg);
+        strokeRoundRect(ctx, bx, dipY + 2, actW, dipH - 4, 6, db.border, 1);
+        ctx.font = fontSpec(800, 8.2);
+        ctx.fillStyle = db.fg;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, db.label, actW - 4), bx + actW * 0.5, dipY + dipH * 0.5);
+
+        if (db.enabled) {
+          const hitTop = Math.max(scrollRect.y, dipY);
+          const hitBot = Math.min(sheetBottom, dipY + dipH);
+          if (hitBot > hitTop + 3) {
+            app.hits.addHit(`war-dip-${i}-${db.key}`, bx, hitTop, actW, hitBot - hitTop, db.onTap);
+          }
+        }
+      });
+
+      // Hit region for FIGHT button (upper main card body — keeps Diplomacy strip below clickable independently!)
       if (!btnDisabled) {
         const hitTop = Math.max(scrollRect.y, ry);
-        const hitBot = Math.min(sheetBottom, ry + cardH);
+        const hitBot = Math.min(sheetBottom, ry + mainAreaH);
         if (hitBot > hitTop + 4) {
           const rivalId = r.id;
           app.hits.addHit(`war-fight-${i}`, padX, hitTop, innerW, hitBot - hitTop, () => {

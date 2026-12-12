@@ -95,6 +95,7 @@ function hydrateSavedState(rawState: Partial<GameState>, freshTemplate: GameStat
     timeScale: rawState.timeScale === 2 ? 2 : 1,
     gold: safeNonNegNum(rawState.gold, freshTemplate.gold, 0),
     science: safeNonNegNum(rawState.science, freshTemplate.science, 0),
+    culture: safeNonNegNum(rawState.culture, freshTemplate.culture, 0),
     population: Math.min(safePopCap, safeNonNegNum(rawState.population, freshTemplate.population, 0)),
     popCap: safePopCap,
     soldiers: safeNonNegNum(rawState.soldiers, freshTemplate.soldiers, 0),
@@ -106,6 +107,19 @@ function hydrateSavedState(rawState: Partial<GameState>, freshTemplate: GameStat
     warOrderRegenSec: safeNonNegInt(rawState.warOrderRegenSec, freshTemplate.warOrderRegenSec, 0, 3600),
     eraScore: safeNonNegNum(rawState.eraScore, freshTemplate.eraScore, 0),
     eraScoreTarget: safeNonNegNum(rawState.eraScoreTarget, freshTemplate.eraScoreTarget, 1),
+    goldenAgeProgress: safeNonNegNum(rawState.goldenAgeProgress, freshTemplate.goldenAgeProgress, 0),
+    goldenAgeTarget: safeNonNegNum(rawState.goldenAgeTarget, freshTemplate.goldenAgeTarget, 50),
+    happinessFestivalSec: safeNonNegNum(rawState.happinessFestivalSec, freshTemplate.happinessFestivalSec, 0),
+    greatEmpiresDefeated: safeNonNegInt(rawState.greatEmpiresDefeated, freshTemplate.greatEmpiresDefeated, 0),
+    unlockedCivPolicyIds: Array.isArray(rawState.unlockedCivPolicyIds)
+      ? rawState.unlockedCivPolicyIds.filter((id): id is string => typeof id === 'string')
+      : freshTemplate.unlockedCivPolicyIds,
+    victoryClaimedIds: Array.isArray(rawState.victoryClaimedIds)
+      ? (rawState.victoryClaimedIds.filter((id): id is GameState['victoryClaimedIds'][number] => typeof id === 'string'))
+      : freshTemplate.victoryClaimedIds,
+    victoryBannerId: null,
+    cityFocus: { ...freshTemplate.cityFocus, ...(rawState.cityFocus ?? {}) },
+    cityProjectCdSec: { ...freshTemplate.cityProjectCdSec, ...(rawState.cityProjectCdSec ?? {}) },
     sanctumLevel: safeNonNegInt(rawState.sanctumLevel, freshTemplate.sanctumLevel, 1, 15),
     sanctumXp: safeNonNegInt(rawState.sanctumXp, freshTemplate.sanctumXp, 0),
     tributePerSec: safeNonNegNum(rawState.tributePerSec, freshTemplate.tributePerSec, 0),

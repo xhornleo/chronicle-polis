@@ -350,7 +350,8 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
             rowW += (rows[rows.length - 1].length > 1 ? 5 : 0) + chipW;
           }
         }
-        const cardH = 48 + rows.length * 22 + (rows.length - 1) * 4 + 8;
+        const hasLore = Boolean(b.lore);
+        const cardH = (hasLore ? 64 : 48) + rows.length * 22 + (rows.length - 1) * 4 + 8;
         return { bondIdx: idx, rows, cardH };
       });
       cachedBondsKey = bondsKey;
@@ -520,27 +521,37 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
     }
     curY += seatHeaderH + 8;
 
-    // 6 Council Seat Slots (2×3 Grid)
+    // 6 Council Seat Slots (2×3 Grid) + Glowing Bond Resonance Links!
     const seatGap = 6;
     const seatW = (innerW - seatGap) * 0.5;
     const seatH = 58;
+    const resonancePairs = app.engine.getCouncilResonancePairs();
+    const resonantSeatIds = new Set<string>();
+    for (const rp of resonancePairs) {
+      resonantSeatIds.add(rp.seatA);
+      resonantSeatIds.add(rp.seatB);
+    }
+    const seatCenters = new Map<string, { x: number; y: number }>();
+
     COUNCIL_SEATS.forEach((seat, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const sx = padX + col * (seatW + seatGap);
       const sy = curY + row * (seatH + seatGap);
+      seatCenters.set(seat.id, { x: sx + seatW * 0.5, y: sy + seatH * 0.5 });
 
       if (sy + seatH >= cullTop && sy <= cullBot) {
         const card = app.engine.getCouncilCard(seat.id);
         const score = app.engine.getSeatScore(seat.id);
+        const isResonant = Boolean(card && resonantSeatIds.has(seat.id));
 
         drawShadowCard(ctx, sx, sy, seatW, seatH, {
-          bg: '#ffffff',
-          borderColor: UI_COLORS.cardBorder,
-          borderWidth: 1,
+          bg: isResonant ? '#fffdf5' : '#ffffff',
+          borderColor: isResonant ? '#f59e0b' : UI_COLORS.cardBorder,
+          borderWidth: isResonant ? 1.5 : 1,
           radius: 11,
-          shadowColor: 'rgba(32, 26, 16, 0.04)',
-          shadowBlur: 6,
+          shadowColor: isResonant ? 'rgba(245, 158, 11, 0.16)' : 'rgba(32, 26, 16, 0.04)',
+          shadowBlur: isResonant ? 10 : 6,
           shadowOffsetY: 2,
         });
 
@@ -554,7 +565,16 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
           ctx.clip();
           ctx.drawImage(headshot, 0, 0, headshot.width, headshot.height, avX, avY, 40, 40);
           ctx.restore();
-          strokeRoundRect(ctx, avX + 0.5, avY + 0.5, 39, 39, 7.5, 'rgba(0,0,0,0.14)', 1);
+          strokeRoundRect(
+            ctx,
+            avX + 0.5,
+            avY + 0.5,
+            39,
+            39,
+            7.5,
+            isResonant ? '#f59e0b' : 'rgba(0,0,0,0.14)',
+            isResonant ? 1.5 : 1
+          );
         } else {
           ctx.save();
           ctx.strokeStyle = '#cfc5b4';
@@ -578,8 +598,12 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.font = fontSpec(800, 9.5);
-        ctx.fillStyle = '#b4690e';
-        ctx.fillText(truncateText(ctx, app.t(seat.name), tw), tx, sy + 8);
+        ctx.fillStyle = isResonant ? '#d97706' : '#b4690e';
+        ctx.fillText(
+          truncateText(ctx, isResonant ? `✦ ${app.t(seat.name)}` : app.t(seat.name), tw),
+          tx,
+          sy + 8
+        );
 
         ctx.font = fontSpec(800, 11);
         ctx.fillStyle = UI_COLORS.ink;
@@ -599,7 +623,7 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
           `${score}${ageSuffix}`,
           {
             primaryColor: '#64748b',
-            secondaryColor: '#334155',
+            secondaryColor: isResonant ? '#b45309' : '#334155',
             primaryFont: fontSpec(600, 9.3),
             secondaryFont: fontSpec(800, 9.3),
             align: 'left',
@@ -618,6 +642,47 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         }
       }
     });
+
+    // Draw glowing resonance energy filaments connecting bonded seated officials!
+    if (resonancePairs.length > 0 && curY + 3 * seatH >= cullTop && curY <= cullBot) {
+      ctx.save();
+      for (const rp of resonancePairs) {
+        const pA = seatCenters.get(rp.seatA);
+        const pB = seatCenters.get(rp.seatB);
+        if (!pA || !pB) continue;
+        const relCol =
+          rp.bond.relationType === 'rivalry'
+            ? '#ef4444'
+            : rp.bond.relationType === 'mentorship'
+            ? '#0ea5e9'
+            : '#f59e0b';
+        ctx.strokeStyle = relCol;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([5, 4]);
+        ctx.lineDashOffset = -app.fx.timeSec * 20;
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Midpoint glowing resonance badge
+        const mx = (pA.x + pB.x) * 0.5;
+        const my = (pA.y + pB.y) * 0.5;
+        const label = `✦ ${app.t(rp.bond.name)} +15%`;
+        ctx.globalAlpha = 0.96;
+        ctx.font = fontSpec(900, 8.2);
+        const lw = Math.min(innerW - 24, ctx.measureText(label).width + 14);
+        fillRoundRect(ctx, mx - lw * 0.5, my - 9, lw, 18, 9, '#1c1208');
+        strokeRoundRect(ctx, mx - lw * 0.5, my - 9, lw, 18, 9, relCol, 1.3);
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, label, lw - 8), mx, my + 0.5);
+      }
+      ctx.restore();
+    }
     curY += 3 * seatH + 2 * seatGap + 14;
 
     // Living Roster Header
@@ -819,12 +884,53 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
           });
         }
 
-        // Title + Progress Status
+        // Title + Relationship Archetype Tag + Progress Status
+        const relTag =
+          b.relationType === 'rivalry'
+            ? app.lang === 'zh'
+              ? '宿敌'
+              : app.lang === 'es'
+              ? 'RIVAL'
+              : 'RIVAL'
+            : b.relationType === 'mentorship'
+            ? app.lang === 'zh'
+              ? '师承'
+              : app.lang === 'es'
+              ? 'MENTOR'
+              : 'MENTOR'
+            : app.lang === 'zh'
+            ? '同盟'
+            : app.lang === 'es'
+            ? 'ALIANZA'
+            : 'ALLY';
+        const relBg =
+          b.relationType === 'rivalry'
+            ? '#fee2e2'
+            : b.relationType === 'mentorship'
+            ? '#e0f2fe'
+            : '#fef3c7';
+        const relInk =
+          b.relationType === 'rivalry'
+            ? '#b91c1c'
+            : b.relationType === 'mentorship'
+            ? '#0369a1'
+            : '#b45309';
+
         ctx.textBaseline = 'middle';
         ctx.font = fontSpec(900, 12);
         ctx.fillStyle = UI_COLORS.ink;
         ctx.textAlign = 'left';
-        ctx.fillText(truncateText(ctx, app.t(b.name), innerW - 84), padX + 11, by + 16);
+        const titleStr = truncateText(ctx, app.t(b.name), innerW - 134);
+        ctx.fillText(titleStr, padX + 11, by + 16);
+
+        const titleW = ctx.measureText(titleStr).width;
+        const badgeX = padX + 16 + titleW;
+        ctx.font = fontSpec(800, 8.2);
+        const badgeW = Math.max(32, ctx.measureText(relTag).width + 10);
+        fillRoundRect(ctx, badgeX, by + 8.5, badgeW, 15, 7.5, relBg);
+        ctx.fillStyle = relInk;
+        ctx.textAlign = 'center';
+        ctx.fillText(relTag, badgeX + badgeW * 0.5, by + 16.5);
 
         ctx.font = fontSpec(900, 10.2);
         ctx.fillStyle = isDone ? '#15803d' : '#b45309';
@@ -835,14 +941,23 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
           by + 16
         );
 
-        // Effect line
-        ctx.font = fontSpec(800, 10);
+        // Effect + Battle Combo Synergy line
+        const comboStr = b.comboBonusPct ? ` · ⚡ Ult +${Math.round(b.comboBonusPct * 100)}%` : '';
+        ctx.font = fontSpec(800, 9.8);
         ctx.fillStyle = '#b45309';
         ctx.textAlign = 'left';
-        ctx.fillText(truncateText(ctx, `✦ ${app.t(b.desc)}`, innerW - 22), padX + 11, by + 33);
+        ctx.fillText(truncateText(ctx, `✦ ${app.t(b.desc)}${comboStr}`, innerW - 22), padX + 11, by + 33);
 
-        // Member hero status pills
+        // Evocative historical lore subtitle
         let chipY = by + 46;
+        if (b.lore) {
+          ctx.font = fontSpec(500, 9.1);
+          ctx.fillStyle = '#64748b';
+          ctx.fillText(truncateText(ctx, app.t(b.lore), innerW - 22), padX + 11, by + 48);
+          chipY = by + 61;
+        }
+
+        // Member hero status pills (tapping owned hero jumps right into their Dossier!)
         for (const row of bp.rows) {
           let chipX = padX + 11;
           for (const ch of row) {
@@ -870,6 +985,19 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(truncateText(ctx, ch.label, ch.w - 10), chipX + ch.w * 0.5, chipY + 10.5);
+            if (ch.owned) {
+              const foundCard =
+                s.livingRoster.find((c) => c.templateId === ch.id) ??
+                s.heroicSpirits.find((c) => c.templateId === ch.id);
+              const hitTop = Math.max(scrollRect.y, chipY);
+              const hitBot = Math.min(sheetBottom, chipY + 20);
+              if (foundCard && hitBot > hitTop + 3) {
+                app.hits.addHit(`bond-member-${b.id}-${ch.id}`, chipX, hitTop, ch.w, hitBot - hitTop, () => {
+                  app.audio.playClick();
+                  app.openDossier(foundCard.uid);
+                });
+              }
+            }
             chipX += ch.w + 5;
           }
           chipY += 24;

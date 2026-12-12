@@ -59,10 +59,10 @@
 
 ## Características Principales
 
-- **500 Figuras Históricas de Todas las Civilizaciones** — 220 Leyendas Eternas SS y 280 Maestros Históricos S de Asia Oriental, Europa, el Mediterráneo, Oriente Medio, India y América. Cada personaje envejece según su esperanza de vida real, y las leyendas SS ascienden al Panteón como Espíritus Eternos.
-- **Progresión de Civilización Ágil** — Avanza por **10 Eras Históricas**, desbloquea **30 tecnologías con impulsos Eureka**, activa políticas de gobierno, construye maravillas del mundo y evoluciona tu capital por **7 niveles visuales HD-2D** junto a 7 ciudades especializadas.
-- **Combate Táctico Activo** — Enfréntate a imperios rivales en un mapa de campaña pixelado con formaciones de Falange, Caballería y Descarga. Ejecuta **Contraataques Perfectos** interrumpiendo los ataques cargados del enemigo con habilidades definitivas.
-- **Economía Justa Basada en Juego** — Consigue Sobres de Humanidad mediante **recarga por tiempo en línea** cada 3 minutos hasta 5 sobres acumulados, **victorias en batalla**, **mejoras del Santuario**, **cambios de era**, **misiones**, **crisis** y **bono diario de 7 días**. Sin anuncios forzados ni muros de pago.
+- **500 Figuras Históricas y Red Interactiva de Vínculos** — 220 Leyendas Eternas SS y 280 Maestros Históricos S con **26 Vínculos Históricos** (alianzas, rivalidades y legados) visibles como grafo interactivo en cada expediente, enlaces de resonancia en el Consejo y **Ultimates Combinadas** en combate.
+- **Profundidad Estratégica estilo Civilization V** — Genera **Cultura** para desbloquear **4 árboles ramificados de Políticas Sociales** (Tradición, Libertad, Honor, Racionalismo con maestrías automáticas), gestiona la **Felicidad** y la Edad de Oro, asigna **Enfoques y Proyectos de Ciudad**, gestiona **Caravanas Comerciales, Pactos Científicos y Tributos**, y persigue **4 Rutas de Victoria** más el modo *"Solo un turno más"*.
+- **VFX 3D en Blender y Combate Esquelético Articulado** — Escuadrones pixel animados de 4 fotogramas, Generales articulados por capas y 7 tiras volumétricas HD-2D renderizadas en **Blender 5.3 Cycles** (cortes de espada, meteoros, astrolabios arcanos, escudos geodésicos, lluvias de flechas y pilares dorados).
+- **Economía Justa Basada en Juego** — Consigue Sobres mediante **recarga en línea** cada 3 minutos hasta 5 sobres, **victorias**, **tributos diplomáticos**, **mejoras del Santuario**, **cambios de era**, **misiones** y **bono diario de 7 días**. Sin anuncios forzados ni muros de pago.
 - **Interfaz Trilingüe Integrada** — Cambia al instante entre **Español**, **English** y **简体中文** desde Ajustes.
 
 ---
@@ -71,7 +71,7 @@
 
 Chronicle Polis funciona 100% del lado del cliente como Web App estática con un motor HD-2D unificado:
 
-- **Motor de Renderizado**: Escena WebGL con PixiJS v7, iluminación atmosférica multicapa, filtro estacional de 4 estaciones, haces de luz, efectos holográficos de cartas y capas Canvas2D fuera de pantalla con detección de cambios.
+- **Motor de Renderizado y VFX**: Escena WebGL con PixiJS v7, iluminación atmosférica multicapa, filtro estacional de 4 estaciones, haces de luz, spritesheets VFX 3D renderizados en **Blender 5.3** (`scripts/blender/render_vfx_sheets.py`), marionetas articuladas (`pixelSkeletonRig.ts`) y capas Canvas2D fuera de pantalla.
 - **Sistema Modular de Retratos Pixel**: Atlas combinatorios de 24×24 rostros y atuendos para generar retratos únicos sin duplicados manteniendo un paquete ligero de menos de 9 MB.
 - **Sistema de Audio**: Pool reciclado de 5 canales con 2 pistas de música ambiental y 19 efectos de sonido MP3.
 - **Persistencia y Hosting**: Guardado automático versionado en `localStorage` con ganancias offline y códigos Base64 para exportar/importar partidas, desplegado en **Cloudflare Workers Static Assets** en [`polis.xhorn.win`](https://polis.xhorn.win).

@@ -1,5 +1,5 @@
-import { formatNum, REGION_NAMES } from '../../core/gameData';
-import { getAgeMultiplier, shardsNeededForLevel } from '../../core/gameEngine';
+import { formatNum, HEROIC_SPIRITS, REGION_NAMES } from '../../core/gameData';
+import { buildEnemyGeneralCard, getAgeMultiplier, shardsNeededForLevel } from '../../core/gameEngine';
 import { renderAgeCurveCanvas, renderFullRadarCanvas } from '../../core/portraitRenderer';
 import { Lang, PersonCard, Rarity } from '../../core/types';
 import { isRewardedAdUiEnabled } from '../../core/webAdProvider';
@@ -603,6 +603,194 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
     }
 
     cursorY += skBoxH + 10;
+  }
+
+  // ── SECTION C3: Interactive Hero Relationship Network (Historical Bonds & Combo Partners!) ──
+  const heroBonds = card.templateId ? app.engine.getBondsForHero(card.templateId) : [];
+  if (heroBonds.length > 0) {
+    const relTitle =
+      app.lang === 'zh'
+        ? '人物历史关联 · 羁绊共鸣网络'
+        : app.lang === 'es'
+        ? 'VÍNCULOS HISTÓRICOS Y SINERGIA'
+        : 'HISTORICAL RELATIONS & SYNERGY';
+    const itemH = 82;
+    const relBoxH = 30 + heroBonds.length * itemH + (heroBonds.length - 1) * 8 + 10;
+
+    drawShadowCard(ctx, innerX, cursorY, innerW, relBoxH, {
+      bg: '#ffffff',
+      borderColor: '#e4ddd0',
+      borderWidth: 1,
+      radius: 13,
+      shadowColor: 'rgba(32, 26, 16, 0.06)',
+      shadowBlur: 10,
+      shadowOffsetY: 3,
+    });
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = fontSpec(900, 9.5);
+    ctx.fillStyle = '#b45309';
+    ctx.fillText(relTitle, innerX + 11, cursorY + 10);
+
+    let rY = cursorY + 28;
+    const ownedSet = new Set(s.everOwnedTemplateIds);
+
+    for (const hb of heroBonds) {
+      const b = hb.bond;
+      const relColor =
+        b.relationType === 'rivalry'
+          ? '#dc2626'
+          : b.relationType === 'mentorship'
+          ? '#0284c7'
+          : '#d97706';
+      const relLabel =
+        b.relationType === 'rivalry'
+          ? app.lang === 'zh'
+            ? '宿敌交锋'
+            : app.lang === 'es'
+            ? 'RIVALIDAD'
+            : 'RIVALRY'
+          : b.relationType === 'mentorship'
+          ? app.lang === 'zh'
+            ? '跨世师承'
+            : app.lang === 'es'
+            ? 'LEGADO'
+            : 'MENTOR'
+          : app.lang === 'zh'
+          ? '历史同盟'
+          : app.lang === 'es'
+          ? 'ALIANZA'
+          : 'ALLIANCE';
+
+      drawLinearPill(
+        ctx,
+        innerX + 9,
+        rY,
+        innerW - 18,
+        itemH,
+        hb.active ? ['#fffbeb', '#fef3c7'] : ['#f8fafc', '#f1f5f9'],
+        {
+          radius: 10,
+          borderColor: hb.active ? '#f59e0b' : '#cbd5e1',
+          borderWidth: hb.active ? 1.4 : 1,
+        }
+      );
+
+      // Header: Bond Name + Relation pill + Effect
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = fontSpec(900, 10.6);
+      ctx.fillStyle = '#18202f';
+      ctx.fillText(truncateText(ctx, `${app.t(b.name)}`, innerW - 140), innerX + 17, rY + 14);
+
+      ctx.font = fontSpec(800, 8.6);
+      ctx.fillStyle = relColor;
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        `${relLabel} · ${hb.active ? '✓' : `${hb.ownedMembers.length}/${b.memberIds.length}`}`,
+        innerX + innerW - 17,
+        rY + 14
+      );
+
+      // Interactive Visual Node Chain (Portrait Medallions linked by colored synergy lines!)
+      const nodeCount = b.memberIds.length;
+      const nodeAreaX = innerX + 20;
+      const nodeAreaW = innerW - 40;
+      const spacing = nodeCount > 1 ? Math.min(108, (nodeAreaW - 32) / (nodeCount - 1)) : 0;
+      const startX = nodeAreaX + (nodeAreaW - spacing * (nodeCount - 1)) * 0.5;
+      const nodeCy = rY + 46;
+
+      // Connecting synergy filaments between medallions
+      if (nodeCount > 1) {
+        ctx.save();
+        ctx.strokeStyle = hb.active ? relColor : '#94a3b8';
+        ctx.lineWidth = hb.active ? 2.2 : 1.5;
+        ctx.setLineDash(hb.active ? [] : [4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(startX, nodeCy - 4);
+        ctx.lineTo(startX + spacing * (nodeCount - 1), nodeCy - 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      b.memberIds.forEach((mId, mIdx) => {
+        const nx = startX + mIdx * spacing;
+        const isSelf = mId === card.templateId;
+        const isOwned = ownedSet.has(mId);
+        const liveCard =
+          s.livingRoster.find((c) => c.templateId === mId) ??
+          s.heroicSpirits.find((c) => c.templateId === mId) ??
+          null;
+        const tpl = HEROIC_SPIRITS.find((h) => h.id === mId);
+        const portSource = liveCard ?? buildEnemyGeneralCard(mId);
+        const avSize = 28;
+        const avX = nx - avSize * 0.5;
+        const avY = nodeCy - 4 - avSize * 0.5;
+
+        ctx.save();
+        if (!isOwned) ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.arc(nx, nodeCy - 4, avSize * 0.5, 0, Math.PI * 2);
+        ctx.fillStyle = isOwned ? '#fef3c7' : '#cbd5e1';
+        ctx.fill();
+        if (portSource) {
+          const hs = app.getPortraitCanvas(portSource, 'headshot');
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(nx, nodeCy - 4, avSize * 0.5 - 1, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(hs, 0, 0, hs.width, hs.height, avX, avY, avSize, avSize);
+          ctx.restore();
+        }
+        ctx.lineWidth = isSelf ? 2.4 : 1.6;
+        ctx.strokeStyle = isSelf ? '#f59e0b' : isOwned ? relColor : '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(nx, nodeCy - 4, avSize * 0.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Name label under medallion
+        ctx.font = fontSpec(isSelf ? 900 : 700, 8.2);
+        ctx.fillStyle = isOwned ? '#1e293b' : '#94a3b8';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const nm = tpl ? app.t(tpl.name) : mId;
+        ctx.fillText(truncateText(ctx, nm, Math.max(52, spacing - 4)), nx, nodeCy + 11);
+
+        // Tap any owned partner medallion to jump directly to their Dossier!
+        if (!isSelf && liveCard) {
+          pendingHits.push({
+            id: `dossier-rel-${b.id}-${mId}`,
+            x: avX - 6,
+            localY: avY - 4,
+            w: avSize + 12,
+            h: avSize + 20,
+            onTap: () => {
+              app.audio.playClick();
+              app.openDossier(liveCard.uid);
+            },
+          });
+        }
+      });
+
+      // Effect + Combo line at bottom of relation card
+      ctx.font = fontSpec(800, 8.6);
+      ctx.fillStyle = '#92400e';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const comboTag = b.comboBonusPct ? ` · ⚡ Ult +${Math.round(b.comboBonusPct * 100)}%` : '';
+      ctx.fillText(
+        truncateText(ctx, `✦ ${app.t(b.desc)}${comboTag}`, innerW - 30),
+        innerX + innerW * 0.5,
+        rY + itemH - 4
+      );
+
+      rY += itemH + 8;
+    }
+
+    cursorY += relBoxH + 10;
   }
 
   // ── SECTION D: Full-Width White `6-STAT RADAR` Card ──

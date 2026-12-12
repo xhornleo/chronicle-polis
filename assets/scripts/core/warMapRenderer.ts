@@ -372,11 +372,9 @@ export function renderWarCampaignMapPulseOverlay(
   ctx.save();
   ctx.imageSmoothingEnabled = false;
 
-  // 1. Marching pixel vanguard markers along unconquered routes
+  // 1. Marching pixel vanguard markers & animated Civ V golden Trade Caravans!
   rivals.slice(0, 3).forEach((r, idx) => {
-    if (r.conquered) return;
     const target = WAR_RIVAL_NODES[idx];
-    const { beats } = evaluateRouteMatchup(selectedFormation, r.formation);
     const sx = WAR_CAPITAL_POS.x + 24;
     const sy = WAR_CAPITAL_POS.y;
     const ex = target.x - 24;
@@ -384,6 +382,30 @@ export function renderWarCampaignMapPulseOverlay(
     const midX = (sx + ex) * 0.5;
     const midY = (sy + ey) * 0.5 - (idx === 0 ? 20 : idx === 2 ? -18 : 10);
 
+    // Animated golden trade caravan wagon shuttling back and forth on active diplomatic trade routes!
+    if (r.diplomacy?.tradeActive) {
+      const cyc = (timeSec * 0.28 + idx * 0.37) % 2;
+      const tt = cyc <= 1 ? cyc : 2 - cyc;
+      const ott = 1 - tt;
+      const cx = Math.round(ott * ott * sx + 2 * ott * tt * midX + tt * tt * ex);
+      const cy = Math.round(ott * ott * sy + 2 * ott * tt * midY + tt * tt * ey);
+      // Golden glow trail + pixel caravan wagon
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.fillRect(cx - 7, cy - 6, 14, 12);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(cx - 5, cy - 4, 10, 8);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(cx - 4, cy - 3, 8, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 2, cy - 2, 4, 2);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(cx - 4, cy + 2, 2, 2);
+      ctx.fillRect(cx + 2, cy + 2, 2, 2);
+      return;
+    }
+
+    if (r.conquered) return;
+    const { beats } = evaluateRouteMatchup(selectedFormation, r.formation);
     const mt = (timeSec * 0.42 + idx * 0.31) % 1;
     const omt = 1 - mt;
     const mx = Math.round(omt * omt * sx + 2 * omt * mt * midX + mt * mt * ex);

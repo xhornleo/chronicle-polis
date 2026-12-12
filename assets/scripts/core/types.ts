@@ -74,8 +74,85 @@ export interface HistoricalBondDef {
   name: BiText;
   desc: BiText;
   memberIds: string[];
-  effectType: 'army_pct' | 'gold_pct' | 'sci_pct' | 'pop_pct';
+  effectType: 'army_pct' | 'gold_pct' | 'sci_pct' | 'pop_pct' | 'culture_pct';
   value: number;
+  /** Relationship archetype rendered in Hero Dossier Graph & Council Resonance links */
+  relationType?: 'alliance' | 'rivalry' | 'mentorship';
+  /** Short evocative historical flavor quote */
+  lore?: BiText;
+  /** Extra Battle Ultimate damage multiplier when active with a bonded partner */
+  comboBonusPct?: number;
+}
+
+export type CivPolicyBranchId = 'tradition' | 'liberty' | 'honor' | 'rationalism';
+
+export type CivPolicyEffect =
+  | 'capital_pct'
+  | 'wonder_disc'
+  | 'happiness_flat'
+  | 'growth_pct'
+  | 'city_disc'
+  | 'trade_slot'
+  | 'pack_speed'
+  | 'army_pct'
+  | 'kill_culture'
+  | 'war_order_speed'
+  | 'loot_crit'
+  | 'happy_sci_pct'
+  | 'eureka_extra'
+  | 'council_score_pct'
+  | 'golden_all_pct';
+
+export interface CivPolicyNodeDef {
+  id: string;
+  branch: CivPolicyBranchId;
+  /** 0 = Branch Opener, 1..3 = Tenets, 4 = Automatic Branch Finisher */
+  tier: 0 | 1 | 2 | 3 | 4;
+  name: BiText;
+  desc: BiText;
+  effect: CivPolicyEffect;
+  value: number;
+  prereqId?: string;
+  isOpener?: boolean;
+  isFinisher?: boolean;
+}
+
+export type CityFocusId = 'balanced' | 'growth' | 'gold' | 'science' | 'culture' | 'military';
+export type CityProjectId = 'festival' | 'symposium' | 'muster';
+export type DiplomaticAttitude = 'friendly' | 'guarded' | 'hostile' | 'vassal';
+
+export interface RivalDiplomacyState {
+  attitude: DiplomaticAttitude;
+  tradeActive: boolean;
+  researchPact: boolean;
+  tributeCooldownSec: number;
+}
+
+export type VictoryId = 'domination' | 'science' | 'culture' | 'grandeur';
+
+export interface VictoryDef {
+  id: VictoryId;
+  name: BiText;
+  subtitle: BiText;
+  desc: BiText;
+  accent: string;
+}
+
+export interface HappinessBreakdown {
+  total: number;
+  mood: 'jubilant' | 'content' | 'unhappy';
+  sources: {
+    base: number;
+    wonders: number;
+    cities: number;
+    policies: number;
+    council: number;
+    festival: number;
+    popPressure: number;
+  };
+  growthMul: number;
+  combatMul: number;
+  goldenPtsPerSec: number;
 }
 
 export interface MilestoneQuestDef {
@@ -321,6 +398,8 @@ export interface RivalPolisDef {
   enemySkillName?: BiText;
   enemySkillDesc?: BiText;
   enemySkillVfx?: SkillVfxType;
+  /** Civ V Diplomacy state: Trade Caravans, Research Pacts, Tribute, Attitude */
+  diplomacy?: RivalDiplomacyState;
 }
 
 export interface CrisisChoice {
@@ -438,6 +517,10 @@ export interface LiveBattleState {
   /** Hit recoil flash timers for Allied & Enemy Generals */
   allyGeneralHitTimer: number;
   enemyGeneralHitTimer: number;
+  /** Bond Synergy Combo partner (when Active SS Spirit shares an active Historical Bond!) */
+  comboPartnerCard?: PersonCard | null;
+  comboBondName?: BiText | null;
+  comboBonusPct?: number;
   finished: boolean;
   won: boolean;
   lines: BiText[];
@@ -445,7 +528,21 @@ export interface LiveBattleState {
 
 export interface VisualFxEvent {
   id: number;
-  type: 'tech_unlock' | 'era_up' | 'star_up' | 'ascend' | 'peak_reached' | 'crisis_win' | 'crisis_fail' | 'new_pull' | 'eureka' | 'golden_age' | 'wonder';
+  type:
+    | 'tech_unlock'
+    | 'era_up'
+    | 'star_up'
+    | 'ascend'
+    | 'peak_reached'
+    | 'crisis_win'
+    | 'crisis_fail'
+    | 'new_pull'
+    | 'eureka'
+    | 'golden_age'
+    | 'wonder'
+    | 'policy'
+    | 'diplomacy'
+    | 'victory';
   title: BiText;
   subtitle: BiText;
   settlement?: SettlementId;
@@ -464,6 +561,8 @@ export interface GameState {
   food: number;
   gold: number;
   science: number;
+  /** Civ V Culture resource used to adopt branching Social Policies */
+  culture: number;
   soldiers: number;
   packsAvailable: number;
   /** Online playtime accumulator (seconds) toward the next free Humanity Pack */
@@ -495,10 +594,22 @@ export interface GameState {
   eurekaTechIds: string[];
   /** Civ VI 3-Slot Government Policy Cards (Military / Economic / Science) */
   activePolicies: Record<PolicySlotType, string>;
-  /** Civ VI Era Score & Golden Age */
+  /** Civ V Branching Social Policy Trees (Tradition / Liberty / Honor / Rationalism) */
+  unlockedCivPolicyIds: string[];
+  /** Civ VI Era Score & Civ V Happiness Golden Age Engine */
   eraScore: number;
   eraScoreTarget: number;
+  goldenAgeProgress: number;
+  goldenAgeTarget: number;
   goldenAgeSec: number;
+  /** Civ V City Focus per settlement & Empire City Project cooldowns */
+  cityFocus: Record<SettlementId, CityFocusId>;
+  cityProjectCdSec: Record<CityProjectId, number>;
+  happinessFestivalSec: number;
+  /** Civ V 4 Victory Tracks + "Just One More Turn" Legacy Prestige */
+  victoryClaimedIds: VictoryId[];
+  victoryBannerId: VictoryId | null;
+  greatEmpiresDefeated: number;
   /** Civ VI Iconic Wonders built on continental settlements */
   builtWonderIds: string[];
   /** Direct Gold-invested City Upgrade Levels (Lv.1..10 per settlement!) */
