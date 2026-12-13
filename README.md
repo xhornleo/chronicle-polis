@@ -103,39 +103,6 @@ Chronicle Polis runs as a 100% client-side static Web App powered by a custom un
 
 ---
 
-## Quick Start
-
-Requires **Node.js 18+**.
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/xhornleo/chronicle-polis.git
-cd chronicle-polis
-
-# 2. Install dependencies
-npm install
-
-# 3. Start local dev server (http://127.0.0.1:4179)
-npm run preview
-```
-
-### Build & Deploy to Cloudflare Workers
-
-```bash
-# Type-check & build self-contained static bundle into dist-web/
-npm run typecheck
-npm run build:web
-
-# Preview production bundle locally (http://127.0.0.1:4180)
-npm run preview:web
-
-# Deploy directly to Cloudflare Workers (configured in wrangler.jsonc)
-npx wrangler login
-npm run deploy:web
-```
-
----
-
 ## Project Structure
 
 ```text

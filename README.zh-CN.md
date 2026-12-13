@@ -103,39 +103,6 @@
 
 ---
 
-## 本地运行与部署
-
-环境要求：**Node.js 18 及以上**。
-
-```bash
-# 1. 克隆仓库
-git clone https://github.com/xhornleo/chronicle-polis.git
-cd chronicle-polis
-
-# 2. 安装依赖
-npm install
-
-# 3. 启动本地开发服务器，默认地址 http://127.0.0.1:4179
-npm run preview
-```
-
-### 打包与部署到 Cloudflare Workers
-
-```bash
-# 类型检查并打包完整静态产物至 dist-web/
-npm run typecheck
-npm run build:web
-
-# 本地预览正式构建产物，默认地址 http://127.0.0.1:4180
-npm run preview:web
-
-# 登录 Cloudflare 并一键部署，域名与资源目录已配置在 wrangler.jsonc
-npx wrangler login
-npm run deploy:web
-```
-
----
-
 ## 目录结构
 
 ```text

@@ -103,39 +103,6 @@ Chronicle Polis funciona 100% del lado del cliente como Web App estática con un
 
 ---
 
-## Inicio Rápido
-
-Requiere **Node.js 18+**.
-
-```bash
-# 1. Clonar el repositorio
-git clone https://github.com/xhornleo/chronicle-polis.git
-cd chronicle-polis
-
-# 2. Instalar dependencias
-npm install
-
-# 3. Iniciar servidor de desarrollo (http://127.0.0.1:4179)
-npm run preview
-```
-
-### Compilar y Desplegar en Cloudflare Workers
-
-```bash
-# Verificar tipos y compilar el paquete estático en dist-web/
-npm run typecheck
-npm run build:web
-
-# Previsualizar compilación de producción (http://127.0.0.1:4180)
-npm run preview:web
-
-# Desplegar en Cloudflare Workers (configurado en wrangler.jsonc)
-npx wrangler login
-npm run deploy:web
-```
-
----
-
 ## Estructura del Proyecto
 
 ```text
