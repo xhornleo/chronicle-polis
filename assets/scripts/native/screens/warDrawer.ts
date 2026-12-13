@@ -441,7 +441,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       );
 
       const eGenName = b.rival.enemyGeneralName ? app.t(b.rival.enemyGeneralName) : '';
-      const ePrefix = eGenName ? `👑 ${eGenName} · ${enemySkillLabel}` : `👑 ${enemySkillLabel}`;
+      const ePrefix = eGenName ? `★ ${eGenName} · ${enemySkillLabel}` : `★ ${enemySkillLabel}`;
       ctx.font = fontSpec(800, 8.8);
       ctx.fillStyle = isWindup ? '#fef08a' : '#991b1b';
       ctx.textAlign = 'left';
@@ -1242,8 +1242,8 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       const counterCol = isWinCounter ? '#15803d' : isLoseCounter ? '#dc2626' : '#64748b';
 
       if (isEmpire) {
-        // Line 1: 👑 GREAT EMPIRE pill + Empire Name + Counter badge
-        const empTag = `👑 ${app.tr('war.great_empire_tag')}`;
+        // Line 1: GREAT EMPIRE pill + Empire Name + Counter badge
+        const empTag = `★ ${app.tr('war.great_empire_tag')}`;
         ctx.font = fontSpec(900, 7.8);
         const tagW = Math.min(98, ctx.measureText(empTag).width + 12);
         drawLinearPill(ctx, infoX, ry + 8, tagW, 14, ['#b91c1c', '#7f1d1d'], {
@@ -1288,7 +1288,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         // Line 4: Enemy Signature Skill Preview Pill!
         const skName = r.enemySkillName ? app.t(r.enemySkillName) : '';
         const sep = app.lang === 'zh' ? '：' : ': ';
-        const skLine = `⚡ ${app.tr('war.enemy_skill_prefix')}${sep}${skName}`;
+        const skLine = `✦ ${app.tr('war.enemy_skill_prefix')}${sep}${skName}`;
         fillRoundRect(ctx, infoX, ry + 57, infoW, 16, 5, '#fef2f2');
         strokeRoundRect(ctx, infoX, ry + 57, infoW, 16, 5, '#fca5a5', 0.9);
         ctx.font = fontSpec(800, 8.6);

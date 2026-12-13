@@ -13,6 +13,7 @@ import {
   GreatEmpireDef,
   HeroicTemplate,
   HistoricalBondDef,
+  Lang,
   MilestoneQuestDef,
   OccupationKey,
   PolicyCardDef,
@@ -768,6 +769,38 @@ export const AGES: AgeDef[] = [
     gridLabel: '8-City Utopia',
   },
 ];
+
+const AGE_GRID_LABELS_ZH: readonly string[] = [
+  '1 座城邦',
+  '3 座城邦',
+  '5 座城邦',
+  '6 座城邦',
+  '7 座城邦',
+  '8 座城邦',
+  '8 城商道',
+  '8 城工坊',
+  '8 城王冠',
+  '8 城理想国',
+];
+
+const AGE_GRID_LABELS_ES: readonly string[] = [
+  '1 Ciudad',
+  '3 Ciudades',
+  '5 Ciudades',
+  '6 Ciudades',
+  '7 Ciudades',
+  '8 Ciudades',
+  '8 Ciudades · Seda',
+  '8 Ciudades · Forja',
+  '8 Ciudades · Corona',
+  '8 Ciudades · Utopía',
+];
+
+export function formatAgeGridLabel(age: AgeDef, lang: Lang): string {
+  if (lang === 'zh') return AGE_GRID_LABELS_ZH[age.index] ?? `${age.settlementCount} 座城邦`;
+  if (lang === 'es') return AGE_GRID_LABELS_ES[age.index] ?? `${age.settlementCount} Ciudades`;
+  return age.gridLabel;
+}
 
 export const TECH_NODES: TechNodeDef[] = [
   // === Age 1: River Tribe ===

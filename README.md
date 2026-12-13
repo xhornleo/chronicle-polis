@@ -18,39 +18,63 @@
 
 ## Live Gameplay Showcase
 
-> **From thatched-roof camp to floating golden metropolis in minutes — zero downloads, instant browser play.**
+> **From thatched-roof camp to 8-city HD-2D pixel empire in minutes — zero downloads, instant browser play.**
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="https://polis.xhorn.win/media/clip_01_gacha.gif" alt="Pack Opening Gacha" width="230" /><br />
-      <strong>Foil Pack Gacha</strong><br />
-      <sub>Rip 1× or 5× packs with GPU holo bursts and 6-pack pity</sub>
+      <img src="https://polis.xhorn.win/media/demo_01_realm.gif" alt="Living 8-City HD-2D Continent" width="230" /><br />
+      <strong>Living HD-2D Continent</strong><br />
+      <sub>8 pixel cities, caravans, rivers, pixel expansion rings & Imperial Scrolls</sub>
     </td>
     <td align="center" width="33%">
-      <img src="https://polis.xhorn.win/media/clip_03_civ_evolution.gif" alt="7-Tier Capital Evolution" width="230" /><br />
-      <strong>7-Tier Pixel Empire</strong><br />
-      <sub>Watch your camp evolve into a golden metropolis with sky pillars</sub>
+      <img src="https://polis.xhorn.win/media/demo_02_battle.gif" alt="Skeletal Battle and Blender 3D VFX" width="230" /><br />
+      <strong>Blender 3D VFX Boss Clashes</strong><br />
+      <sub>Articulated generals, live formation counters & Bond Combo Ultimates</sub>
     </td>
     <td align="center" width="33%">
-      <img src="https://polis.xhorn.win/media/clip_04_war_boss.gif" alt="Boss Battle and Ultimates" width="230" /><br />
-      <strong>Tactical Boss Clashes</strong><br />
-      <sub>Shift formations live and interrupt enemy windups with Ultimates</sub>
+      <img src="https://polis.xhorn.win/media/demo_03_gacha.gif" alt="Foil Pack Gacha Reveal" width="230" /><br />
+      <strong>Foil Pack Gacha Sanctum</strong><br />
+      <sub>Rip 1× or 5× packs with GPU holo sweeps and 6-pack guaranteed pity</sub>
     </td>
   </tr>
 </table>
 
+### High-Resolution HD-2D Screenshots
+
 <table>
   <tr>
-    <td align="center" width="50%">
-      <img src="https://polis.xhorn.win/media/clip_02_hero_dossier.gif" alt="Historical Hero Dossier" width="230" /><br />
-      <strong>500-Hero Living Codex</strong><br />
-      <sub>Modular HD-2D pixel portraits, real biographies, lifespans, and peak-age curves</sub>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_02_realm.png" alt="8-City HD-2D Realm Map" width="230" /><br />
+      <strong>8-City Panoramic Realm</strong><br />
+      <sub>Dark-Oak & Antique-Gold RPG HUD with Civ V Culture & Happiness bar</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="https://polis.xhorn.win/media/clip_05_onboarding.gif" alt="30-Second Onboarding" width="230" /><br />
-      <strong>30-Second Fast Start</strong><br />
-      <sub>Guided opening pull, council seating, and first battle within one minute</sub>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_03_battle.png" alt="Live HD-2D Pixel Battlefield" width="230" /><br />
+      <strong>Live HD-2D Battlefield</strong><br />
+      <sub>Aegis Shield Dome, Perfect Counter Cut-Ins & Bond Combo Synergies</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_04_policies.png" alt="Civilization V Social Policy Trees" width="230" /><br />
+      <strong>Civ V Social Policy Trees</strong><br />
+      <sub>Tradition, Liberty, Honor & Rationalism branches + 3-Slot Gov Cards</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_05_dossier.png" alt="Hero Dossier and Relationship Graph" width="230" /><br />
+      <strong>500-Hero Relationship Graph</strong><br />
+      <sub>Interactive Alliance, Rivalry & Mentorship medallions + 6-stat radar</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_06_pack.png" alt="SS Eternal Legend Pack Reveal" width="230" /><br />
+      <strong>Holographic SS & S Pulls</strong><br />
+      <sub>Modular HD-2D pixel portraits & fair play-to-pull recharge economy</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_01_title.png" alt="Chronicle Polis HD-2D Title Screen" width="230" /><br />
+      <strong>HD-2D Tabletop Presentation</strong><br />
+      <sub>Gilded bronze frame, pixel-riveted plaques & instant Web play</sub>
     </td>
   </tr>
 </table>
@@ -61,7 +85,7 @@
 
 - **500 Historical Figures & Interactive Relationship Graph** — 220 SS Eternal Legends and 280 S Historical Masters spanning East Asia, Europe, the Mediterranean, the Middle East, India, and the Americas. Explore **26 Historical Bonds** covering alliances, rivalries, and mentorships directly in each Hero Dossier, trigger live **Council Resonance** links, and unleash **Bond Combo Ultimates** in combat.
 - **Civilization V-Inspired Strategic Depth** — Accumulate **Culture** to unlock **4 branching Social Policy Trees** (Tradition, Liberty, Honor, Rationalism with automatic Branch Finishers), manage **Empire Happiness** to trigger Golden Ages, direct **City Production Focus** & **City Projects** across 8 cities, negotiate **Trade Caravans, Research Pacts & Tribute**, and chase **4 Victory Paths** plus classic *"Just One More Turn"* endless play.
-- **Blender 3D VFX & Articulated Skeletal Battle Engine** — 4-frame animated pixel squads and multi-joint articulated Hero Generals clash with 7 headless **Blender 5.3 Cycles** 3D-to-HD-2D volumetric VFX strips (crescent slashes, meteor impacts, celestial astrolabes, geodesic shields, flaming arrow storms, hit clashes, and Golden Age pillars).
+- **Blender 3D VFX, Panoramic HD-2D Continent & Articulated Battle Engine** — Hand-crafted HD-2D terrain with 8 unlockable pixel cities, animated caravans, caravels, eagles, volumetric clouds, Dark-Oak & Antique-Gold RPG UI chrome, 4-frame animated squads, multi-joint articulated Hero Generals, and 10 headless **Blender 5.3 Cycles** 3D-to-HD-2D VFX spritesheets (7 combat ultimates + 3 living-realm effects).
 - **Fair Play-to-Pull Web Economy** — Earn Humanity Packs naturally through **online playtime recharge** every 3 minutes up to 5 banked packs, **battle victories**, **Sanctum level-ups**, **era advancements**, **milestone quests**, **tribute**, and **7-day daily check-in**. Zero forced ads, zero paywalls.
 - **Built-In Trilingual UI** — Switch seamlessly between **English**, **简体中文**, and **Español** directly inside Settings.
 
@@ -119,7 +143,7 @@ chronicle-polis/
 ├── index.html                    # Responsive Web shell (desktop cabinet + mobile fullscreen)
 ├── vite.config.ts                # Vite build + automatic art/audio asset bundler -> dist-web/
 ├── wrangler.jsonc                # Cloudflare Workers Static Assets config (polis.xhorn.win)
-├── docs/media/                   # Live gameplay GIFs for README showcase
+├── docs/media/                   # Live gameplay GIFs & high-res HD-2D screenshots for README showcase
 └── assets/
     ├── art/                      # Backdrops & HD-2D pixel atlases, cities, units, wonders
     ├── resources/audio/          # 2 BGM tracks + 19 SFX MP3 clips

@@ -942,7 +942,14 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         );
 
         // Effect + Battle Combo Synergy line
-        const comboStr = b.comboBonusPct ? ` · ⚡ Ult +${Math.round(b.comboBonusPct * 100)}%` : '';
+        const comboPct = b.comboBonusPct ? Math.round(b.comboBonusPct * 100) : 0;
+        const comboStr = comboPct
+          ? app.lang === 'zh'
+            ? ` · 合击大招 +${comboPct}%`
+            : app.lang === 'es'
+            ? ` · Definitiva +${comboPct}%`
+            : ` · Combo Ult +${comboPct}%`
+          : '';
         ctx.font = fontSpec(800, 9.8);
         ctx.fillStyle = '#b45309';
         ctx.textAlign = 'left';

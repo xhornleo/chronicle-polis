@@ -1246,8 +1246,9 @@ function renderSignatureSkillVfx(
       alpha: Math.min(1, alpha * 1.05),
       additive: false,
     });
-    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_golden_aura', prog, targetCenterX, 132, 190, {
-      alpha: Math.min(1, alpha * 1.0),
+    drawBlenderVfxStrip(ctx, pixelSprites, 'vfx_hit_clash', Math.min(0.99, prog * 1.25), targetCenterX, 152, 180, {
+      flipX: !isAlly,
+      alpha: Math.min(1, alpha * 0.96),
       additive: false,
     });
   } else if (vfxType === 'meteor_barrage') {
@@ -1490,29 +1491,37 @@ function renderSignatureSkillVfx(
       ctx.restore();
     }
 
-    // Shattering vertical golden/crimson lightning pillar + flying pixel debris!
+    // Crisp HD-2D impact shockwave ring + jagged pixel lightning arcs & flying sparks (no blocky solid pillar!)
     if (prog > 0.22) {
       const lp = Math.min(1, (prog - 0.22) / 0.65);
       const lAlpha = Math.max(0, (1 - lp * 0.85) * alpha);
-      const pillarW = Math.round(58 * (1 - lp * 0.55));
-      ctx.globalAlpha = lAlpha;
-      ctx.fillStyle = pal.deep;
-      ctx.fillRect(targetCenterX - pillarW, 0, pillarW * 2, 206);
-      ctx.fillStyle = pal.main;
-      ctx.fillRect(targetCenterX - Math.round(pillarW * 0.65), 0, Math.round(pillarW * 1.3), 206);
-      ctx.fillStyle = pal.core;
-      ctx.fillRect(targetCenterX - Math.round(pillarW * 0.28), 0, Math.round(pillarW * 0.56), 206);
+      const shockR = Math.round(20 + lp * 78);
+      ctx.globalAlpha = lAlpha * 0.9;
+      ctx.strokeStyle = pal.bright;
+      ctx.lineWidth = Math.max(2, 4 * (1 - lp * 0.5));
+      ctx.beginPath();
+      ctx.ellipse(targetCenterX, 182, shockR, Math.round(shockR * 0.34), 0, 0, Math.PI * 2);
+      ctx.stroke();
 
-      // Jagged pixel lightning bolt down center
-      for (let ly = 10; ly < 200; ly += 14) {
+      ctx.strokeStyle = pal.core;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(targetCenterX, 182, Math.round(shockR * 0.68), Math.round(shockR * 0.22), 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Crisp stepped pixel lightning crackle arcing downward
+      ctx.globalAlpha = lAlpha;
+      for (let ly = 36; ly < 192; ly += 14) {
         const zig = ((Math.floor(ly / 14 + prog * 18) % 3) - 1) * 14;
-        ctx.fillStyle = pal.bright;
-        ctx.fillRect(targetCenterX + zig - 3, ly, 6, 14);
+        ctx.fillStyle = pal.main;
+        ctx.fillRect(targetCenterX + zig - 3, ly, 6, 12);
+        ctx.fillStyle = pal.core;
+        ctx.fillRect(targetCenterX + zig - 1, ly + 1, 2, 10);
       }
 
       // Flying pixel debris & sparks
-      for (let d = 0; d < 14; d++) {
-        const ang = (d / 14) * Math.PI * 2;
+      for (let d = 0; d < 16; d++) {
+        const ang = (d / 16) * Math.PI * 2;
         const dist = 16 + lp * 96;
         const dx = Math.round(targetCenterX + Math.cos(ang) * dist);
         const dy = Math.round(176 + Math.sin(ang) * dist * 0.6 - lp * 28);
@@ -1575,24 +1584,44 @@ function renderSignatureSkillVfx(
       ctx.fillRect(hx - 1, hy - 1, 2, 2);
     }
 
-    // Twin towering heavenly judgment beams blasting opposing lines!
-    const beamOffsets = [-34, 34];
-    for (const bo of beamOffsets) {
-      const bx = targetCenterX + bo;
-      const bw = Math.round(28 * (1 - prog * 0.35));
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.fillStyle = pal.deep;
-      ctx.fillRect(bx - bw, 0, bw * 2, 198);
+    // Refined HD-2D radiant shockwave & falling pixel star-lances striking enemy ranks (zero chunky vertical bars!)
+    const lanceOffsets = [-42, 0, 42];
+    for (let li = 0; li < lanceOffsets.length; li++) {
+      const bx = targetCenterX + lanceOffsets[li];
+      const lp = Math.max(0, Math.min(1, (prog - li * 0.06) / 0.78));
+      if (lp <= 0) continue;
+      const tipY = Math.round(48 + Math.min(1, lp * 2.2) * 142);
+      const streakH = Math.round(44 * (1 - lp * 0.45));
+
+      ctx.globalAlpha = alpha * (1 - lp * 0.45);
+      // Thin crisp pixel spear streak
+      ctx.fillStyle = pal.main;
+      ctx.fillRect(bx - 3, Math.max(24, tipY - streakH), 6, streakH);
       ctx.fillStyle = pal.bright;
-      ctx.fillRect(bx - Math.round(bw * 0.62), 0, Math.round(bw * 1.24), 198);
+      ctx.fillRect(bx - 2, Math.max(24, tipY - streakH + 4), 4, Math.max(8, streakH - 4));
       ctx.fillStyle = pal.core;
-      ctx.fillRect(bx - Math.round(bw * 0.28), 0, Math.round(bw * 0.56), 198);
-      // Ground blast ring
-      const ringW = Math.round(24 + prog * 54);
-      ctx.fillStyle = pal.bright;
-      ctx.fillRect(bx - ringW, 192, ringW * 2, 5);
-      ctx.fillStyle = pal.core;
-      ctx.fillRect(bx - Math.round(ringW * 0.6), 194, Math.round(ringW * 1.2), 2);
+      ctx.fillRect(bx - 1, Math.max(24, tipY - streakH + 8), 2, Math.max(6, streakH - 8));
+
+      // Expanding crisp impact shockwave ellipse + pixel sparks on touchdown
+      if (lp > 0.35) {
+        const ip = (lp - 0.35) / 0.65;
+        const ringR = Math.round(14 + ip * 44);
+        ctx.globalAlpha = alpha * (1 - ip * 0.85);
+        ctx.strokeStyle = ip < 0.35 ? pal.core : pal.bright;
+        ctx.lineWidth = Math.max(1.5, 3.2 * (1 - ip));
+        ctx.beginPath();
+        ctx.ellipse(bx, 186, ringR, Math.round(ringR * 0.34), 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp 4-point pixel burst sparks
+        for (let k = 0; k < 4; k++) {
+          const ang = k * (Math.PI * 0.5) + ip * 1.4;
+          const sx = Math.round(bx + Math.cos(ang) * (10 + ip * 28));
+          const sy = Math.round(182 - ip * 32 + Math.sin(ang) * 10);
+          ctx.fillStyle = k % 2 === 0 ? pal.core : pal.bright;
+          ctx.fillRect(sx - 2, sy - 2, 4, 4);
+        }
+      }
     }
   } else {
     // 5. ARCANE NOVA: Spinning luminous pixel rune circles under enemy troops
@@ -1614,7 +1643,7 @@ function renderSignatureSkillVfx(
     ctx.ellipse(targetCenterX, 182, mainR, Math.round(mainR * 0.34), 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 5 erupting arcane fire / starlight pillars!
+    // 5 crisp rising starlight rune sparks & thin translucent threads (zero chunky vertical blocks!)
     const pillars = [-64, -32, 0, 32, 64];
     for (let i = 0; i < pillars.length; i++) {
       const px = targetCenterX + pillars[i];
@@ -1623,19 +1652,19 @@ function renderSignatureSkillVfx(
       const pp = Math.max(0, Math.min(1, (prog - pDelay) / 0.72));
       if (pp <= 0) continue;
 
-      const pH = Math.round(Math.sin(Math.min(1, pp * 1.4) * Math.PI * 0.5) * 186);
-      const pw = Math.round((16 - Math.abs(i - 2) * 2) * (1 - pp * 0.35));
-
-      ctx.globalAlpha = alpha * (1 - pp * 0.35);
+      const pH = Math.round(Math.sin(Math.min(1, pp * 1.4) * Math.PI * 0.5) * 112);
+      ctx.globalAlpha = alpha * (1 - pp * 0.5) * 0.75;
       ctx.fillStyle = runeDeep;
-      ctx.fillRect(px - pw, py - pH, pw * 2, pH);
+      ctx.fillRect(px - 3, py - pH, 6, pH);
       ctx.fillStyle = runeCol;
-      ctx.fillRect(px - Math.round(pw * 0.65), py - pH, Math.round(pw * 1.3), pH);
+      ctx.fillRect(px - 2, py - pH, 4, pH);
       ctx.fillStyle = runeCore;
-      ctx.fillRect(px - Math.round(pw * 0.28), py - pH, Math.round(pw * 0.56), pH);
-      // Base rune ring per pillar
+      ctx.fillRect(px - 1, py - pH, 2, pH);
+      // Base pixel star glyph
+      ctx.globalAlpha = alpha * (1 - pp * 0.35);
       ctx.fillStyle = runeCore;
-      ctx.fillRect(px - pw - 4, py - 2, (pw + 4) * 2, 4);
+      ctx.fillRect(px - 6, py - 2, 12, 4);
+      ctx.fillRect(px - 2, py - 6, 4, 12);
     }
 
     // Swirling vortex sparks rising skyward
@@ -1667,7 +1696,7 @@ function drawBattleHudPills(
 
   // Top-left Wave / Great Empire Badge
   const waveTxt = battle.isGreatEmpire
-    ? `👑 ${tr('war.great_empire_tag', undefined, lang)} · ${battle.wave === 2 ? 'II' : 'I'}`
+    ? `★ ${tr('war.great_empire_tag', undefined, lang)} · ${battle.wave === 2 ? 'II' : 'I'}`
     : battle.wave === 2
     ? tr('war.wave_2', undefined, lang)
     : tr('war.wave_1', undefined, lang);
@@ -1950,7 +1979,7 @@ function drawEnemyUltimateCutinBanner(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fca5a5';
   ctx.font = '900 14px Inter, -apple-system, sans-serif';
-  ctx.fillText(`👑 ${genName} · ${tr('war.enemy_ult_fired', undefined, lang)}`, w - 72, cutY + 21);
+  ctx.fillText(`★ ${genName} · ${tr('war.enemy_ult_fired', undefined, lang)}`, w - 72, cutY + 21);
 
   ctx.fillStyle = '#fef08a';
   ctx.font = '800 12px Inter, -apple-system, sans-serif';

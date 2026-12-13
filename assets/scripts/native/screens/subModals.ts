@@ -328,8 +328,15 @@ function drawSegmentedControl(
   clipMinY: number,
   clipMaxY: number
 ): void {
-  fillRoundRect(ctx, x, y, w, h, 9, '#ece5d8');
-  const pad = 2;
+  drawPixelFrame(ctx, x, y, w, h, {
+    bgTop: '#ece3d0',
+    bgBottom: '#e1d6be',
+    borderColor: '#b89658',
+    outerInk: 'rgba(66, 46, 24, 0.45)',
+    cut: 4,
+    offsetShadow: false,
+  });
+  const pad = 2.5;
   const gap = 2;
   const itemW = (w - pad * 2 - gap * (items.length - 1)) / items.length;
   const itemH = h - pad * 2;
@@ -338,27 +345,25 @@ function drawSegmentedControl(
     const ix = x + pad + idx * (itemW + gap);
     const iy = y + pad;
     if (it.active) {
-      drawShadowCard(ctx, ix, iy, itemW, itemH, {
-        bg: '#ffffff',
-        borderColor: 'rgba(228, 221, 208, 0.45)',
-        borderWidth: 0.6,
-        radius: 7,
-        shadowColor: 'rgba(0, 0, 0, 0.1)',
-        shadowBlur: 4,
-        shadowOffsetY: 1,
+      drawPixelFrame(ctx, ix, iy, itemW, itemH, {
+        bgTop: '#2a1d13',
+        bgBottom: '#1a120b',
+        borderColor: '#d4a24c',
+        cut: 3,
+        offsetShadow: false,
       });
     }
     const cx = ix + itemW * 0.5;
     const cy = iy + itemH * 0.5 + 0.5;
     ctx.font = fontSpec(800, items.length >= 5 ? 8.8 : 9.8);
-    ctx.fillStyle = it.active ? '#9a5d0a' : '#64748b';
+    ctx.fillStyle = it.active ? '#fde68a' : '#574635';
     ctx.textBaseline = 'middle';
 
     if (it.icon) {
       const tw = ctx.measureText(it.label).width;
       const total = Math.min(itemW - 6, 11 + tw);
       const sx = cx - total * 0.5;
-      drawVectorIcon(ctx, it.icon, sx + 4.5, cy - 0.5, 9.5, it.active ? '#9a5d0a' : '#64748b', 1.8);
+      drawVectorIcon(ctx, it.icon, sx + 4.5, cy - 0.5, 9.5, it.active ? '#fde68a' : '#574635', 1.8);
       ctx.textAlign = 'left';
       ctx.fillText(truncateText(ctx, it.label, itemW - 15), sx + 11, cy);
     } else {
@@ -1857,6 +1862,10 @@ function renderPolicyModal(
         ? canAdoptAny
           ? `文化已就绪！点选下方任意可解锁政策（消耗 ${fmtCompact(nextCost)} 文化）`
           : `下一项社会政策需 ${fmtCompact(nextCost)} 文化`
+        : app.lang === 'es'
+        ? canAdoptAny
+          ? `¡Política lista! Elige una doctrina abajo (${fmtCompact(nextCost)} Cul)`
+          : `Siguiente política social: ${fmtCompact(nextCost)} Cultura`
         : canAdoptAny
         ? `Policy Ready! Tap any available tenet below (${fmtCompact(nextCost)} Cul)`
         : `Next Social Policy costs ${fmtCompact(nextCost)} Culture`;
@@ -2144,16 +2153,15 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
     12 + (celebH ? celebH + 10 : 0) + auraH + 10 + list.length * (itemH + 8) + 10 + 42;
 
   const title = activeBannerDef
-    ? `🏆 ${app.t(activeBannerDef.name)}`
+    ? app.t(activeBannerDef.name)
     : app.lang === 'zh'
-    ? '🏆 文明史诗胜利总览'
+    ? '文明史诗胜利总览'
     : app.lang === 'es'
-    ? '🏆 RUTAS DE VICTORIA'
-    : '🏆 CIVILIZATION VICTORIES';
+    ? 'RUTAS DE VICTORIA'
+    : 'CIVILIZATION VICTORIES';
 
   const frame = drawBottomSheetFrame(ctx, app, title, contentH, {
-    headerBg: activeBannerDef ? '#fffbeb' : undefined,
-    titleColor: activeBannerDef ? '#b45309' : UI_COLORS.ink,
+    icon: 'crown',
     onClose: () => {
       app.audio.playClick();
       if (s.victoryBannerId) app.engine.dismissVictoryBanner();
@@ -2212,6 +2220,8 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
     const contMsg =
       app.lang === 'zh'
         ? '点击下方「再来一回合」继续冲刺剩余史诗胜利！'
+        : app.lang === 'es'
+        ? 'Pulsa «Solo un turno más» para lograr las 4 Victorias.'
         : 'Tap "Just One More Turn" below to pursue all 4 Victories!';
     ctx.fillText(truncateText(ctx, contMsg, bw - 20), bx + bw * 0.5, cy + 80);
     cy += celebH + 10;
@@ -2230,6 +2240,8 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
   ctx.fillText(
     app.lang === 'zh'
       ? `文明遗产光环：+${legacyPct}% 全产出与军力 (${s.victoryClaimedIds.length}/4)`
+      : app.lang === 'es'
+      ? `Prestigio de Legado: +${legacyPct}% Prod. y Ejército (${s.victoryClaimedIds.length}/4)`
       : `Legacy Prestige: +${legacyPct}% All Output & Army (${s.victoryClaimedIds.length}/4)`,
     bx + 12,
     cy + 11
@@ -2239,6 +2251,8 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
   const moodStr =
     app.lang === 'zh'
       ? `帝国满意度 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 黄金时代进度 ${Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100)}%`
+      : app.lang === 'es'
+      ? `Felicidad ${happy.total >= 0 ? `+${happy.total}` : happy.total} · Edad de Oro ${Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100)}%`
       : `Happiness ${happy.total >= 0 ? `+${happy.total}` : happy.total} · Golden Age ${Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100)}%`;
   ctx.fillText(truncateText(ctx, moodStr, bw - 24), bx + 12, cy + 33);
   cy += auraH + 10;
@@ -2264,7 +2278,13 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
     ctx.fillStyle = v.claimed ? '#15803d' : v.def.accent;
     ctx.textAlign = 'right';
     ctx.fillText(
-      v.claimed ? (app.lang === 'zh' ? '★ 已达成' : '★ WON') : `${Math.round(v.pct * 100)}%`,
+      v.claimed
+        ? app.lang === 'zh'
+          ? '★ 已达成'
+          : app.lang === 'es'
+          ? '★ LOGRADA'
+          : '★ WON'
+        : `${Math.round(v.pct * 100)}%`,
       bx + bw - 12,
       cy + 11
     );

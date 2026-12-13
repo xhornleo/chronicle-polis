@@ -14,6 +14,7 @@ import {
   COUNCIL_SEATS,
   CRISIS_EVENTS,
   FORMATIONS,
+  formatAgeGridLabel,
   formatNum,
   GREAT_EMPIRES,
   HEROIC_SPIRITS,
@@ -1890,16 +1891,16 @@ export class GameEngine {
         'era_up',
         { en: `ERA ASCENSION: ${nextAge.name.en}`, zh: `时代跃迁：${nextAge.name.zh}`, es: `NUEVA ERA: ${t(nextAge.name, 'es')}` },
         {
-          en: `Territory expanded to ${nextAge.gridLabel} (+3 Packs)!`,
-          zh: `大陆疆域扩张至 ${nextAge.gridLabel}，获赠 3 卡包！`,
-          es: `¡Territorio expandido a ${nextAge.gridLabel} (+3 Sobres)!`,
+          en: `Territory expanded to ${formatAgeGridLabel(nextAge, 'en')} (+3 Packs)!`,
+          zh: `大陆疆域扩张至 ${formatAgeGridLabel(nextAge, 'zh')}，获赠 3 卡包！`,
+          es: `¡Territorio expandido a ${formatAgeGridLabel(nextAge, 'es')} (+3 Sobres)!`,
         },
         'capital'
       );
       this.pushTicker({
-        en: `ERA ASCENSION! Your realm entered ${nextAge.name.en} (${nextAge.gridLabel})!`,
-        zh: `时代跃迁！文明步入【${nextAge.name.zh}】，大陆版图大幅扩张！`,
-        es: `¡ASCENSO DE ERA! Tu reino entró en ${t(nextAge.name, 'es')} (${nextAge.gridLabel}).`,
+        en: `ERA ASCENSION! Your realm entered ${nextAge.name.en} (${formatAgeGridLabel(nextAge, 'en')})!`,
+        zh: `时代跃迁！文明步入【${nextAge.name.zh}】，疆域扩张至${formatAgeGridLabel(nextAge, 'zh')}！`,
+        es: `¡ASCENSO DE ERA! Tu reino entró en ${t(nextAge.name, 'es')} (${formatAgeGridLabel(nextAge, 'es')}).`,
       });
     }
   }

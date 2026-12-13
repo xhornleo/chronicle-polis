@@ -18,39 +18,63 @@
 
 ## Gameplay en Vivo
 
-> **De un campamento de paja a una metrópolis dorada flotante en minutos, directo en tu navegador y sin descargas.**
+> **De un campamento fluvial a un imperio pixel HD-2D de 8 ciudades en minutos, directo en tu navegador y sin descargas.**
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="https://polis.xhorn.win/media/clip_01_gacha.gif" alt="Apertura de sobres" width="230" /><br />
+      <img src="https://polis.xhorn.win/media/demo_01_realm.gif" alt="Continente vivo HD-2D de 8 ciudades" width="230" /><br />
+      <strong>Continente HD-2D Vivo</strong><br />
+      <sub>8 ciudades pixel, caravanas, ríos, ondas de expansión y pergaminos imperiales</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/demo_02_battle.gif" alt="Batallas con VFX 3D en Blender" width="230" /><br />
+      <strong>Batallas con VFX 3D Blender</strong><br />
+      <sub>Generales articulados, formaciones en vivo y Ultimates combinadas</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/demo_03_gacha.gif" alt="Apertura de sobres holográficos" width="230" /><br />
       <strong>Sobres Holográficos</strong><br />
       <sub>Abre 1× o 5× sobres con destellos GPU y garantía cada 6 sobres</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="https://polis.xhorn.win/media/clip_03_civ_evolution.gif" alt="Evolución de 7 niveles" width="230" /><br />
-      <strong>Imperio Pixel de 7 Niveles</strong><br />
-      <sub>Haz crecer tu capital desde aldea tribal hasta metrópolis dorada</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="https://polis.xhorn.win/media/clip_04_war_boss.gif" alt="Batallas tácticas contra jefes" width="230" /><br />
-      <strong>Batallas contra Grandes Imperios</strong><br />
-      <sub>Cambia formaciones en tiempo real y corta ataques con Ultimates</sub>
     </td>
   </tr>
 </table>
 
+### Capturas HD-2D en Alta Resolución
+
 <table>
   <tr>
-    <td align="center" width="50%">
-      <img src="https://polis.xhorn.win/media/clip_02_hero_dossier.gif" alt="Expediente de héroes históricos" width="230" /><br />
-      <strong>Códice de 500 Figuras Históricas</strong><br />
-      <sub>Retratos pixel HD-2D modulares, biografías reales y curvas de apogeo</sub>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_02_realm.png" alt="Mapa HD-2D de 8 ciudades" width="230" /><br />
+      <strong>Reino Panorámico de 8 Ciudades</strong><br />
+      <sub>Interfaz RPG en roble oscuro y oro con barra de Cultura y Felicidad</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="https://polis.xhorn.win/media/clip_05_onboarding.gif" alt="Inicio rápido en 30 segundos" width="230" /><br />
-      <strong>Inicio Rápido en 30 Segundos</strong><br />
-      <sub>Tu primer sobre legendario, consejo y batalla en menos de un minuto</sub>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_03_battle.png" alt="Campo de batalla pixel HD-2D" width="230" /><br />
+      <strong>Campo de Batalla HD-2D</strong><br />
+      <sub>Cúpula Aegis, contragolpes perfectos y sinergias históricas</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_04_policies.png" alt="Árboles de Políticas Sociales estilo Civ V" width="230" /><br />
+      <strong>Políticas Sociales estilo Civ V</strong><br />
+      <sub>Tradición, Libertad, Honor y Racionalismo + Cartas de Gobierno</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_05_dossier.png" alt="Expediente de héroe y red de vínculos" width="230" /><br />
+      <strong>Red de Vínculos de 500 Héroes</strong><br />
+      <sub>Medallones de alianzas, rivalidades y legados + radar de 6 atributos</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_06_pack.png" alt="Revelación de cartas SS y S" width="230" /><br />
+      <strong>Cartas SS y S Holográficas</strong><br />
+      <sub>Retratos pixel HD-2D modulares y economía justa sin anuncios forzados</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="https://polis.xhorn.win/media/shot_en_01_title.png" alt="Pantalla de título HD-2D" width="230" /><br />
+      <strong>Presentación RPG de Sobremesa</strong><br />
+      <sub>Marco de bronce antiguo, placas biseladas y juego instantáneo Web</sub>
     </td>
   </tr>
 </table>
@@ -61,7 +85,7 @@
 
 - **500 Figuras Históricas y Red Interactiva de Vínculos** — 220 Leyendas Eternas SS y 280 Maestros Históricos S con **26 Vínculos Históricos** (alianzas, rivalidades y legados) visibles como grafo interactivo en cada expediente, enlaces de resonancia en el Consejo y **Ultimates Combinadas** en combate.
 - **Profundidad Estratégica estilo Civilization V** — Genera **Cultura** para desbloquear **4 árboles ramificados de Políticas Sociales** (Tradición, Libertad, Honor, Racionalismo con maestrías automáticas), gestiona la **Felicidad** y la Edad de Oro, asigna **Enfoques y Proyectos de Ciudad**, gestiona **Caravanas Comerciales, Pactos Científicos y Tributos**, y persigue **4 Rutas de Victoria** más el modo *"Solo un turno más"*.
-- **VFX 3D en Blender y Combate Esquelético Articulado** — Escuadrones pixel animados de 4 fotogramas, Generales articulados por capas y 7 tiras volumétricas HD-2D renderizadas en **Blender 5.3 Cycles** (cortes de espada, meteoros, astrolabios arcanos, escudos geodésicos, lluvias de flechas y pilares dorados).
+- **Continente HD-2D, VFX 3D en Blender y Combate Esquelético Articulado** — Terreno HD-2D con 8 ciudades desbloqueables, caravanas, carabelas, interfaz RPG en roble oscuro y oro antiguo, escuadrones pixel animados de 4 fotogramas, Generales articulados por capas y 10 tiras HD-2D renderizadas en **Blender 5.3 Cycles** (7 de combate + 3 de entorno vivo).
 - **Economía Justa Basada en Juego** — Consigue Sobres mediante **recarga en línea** cada 3 minutos hasta 5 sobres, **victorias**, **tributos diplomáticos**, **mejoras del Santuario**, **cambios de era**, **misiones** y **bono diario de 7 días**. Sin anuncios forzados ni muros de pago.
 - **Interfaz Trilingüe Integrada** — Cambia al instante entre **Español**, **English** y **简体中文** desde Ajustes.
 
@@ -119,7 +143,7 @@ chronicle-polis/
 ├── index.html                    # Contenedor Web responsivo (escritorio centrado + móvil pantalla completa)
 ├── vite.config.ts                # Configuración de Vite + copia automática de arte y audio -> dist-web/
 ├── wrangler.jsonc                # Configuración de Cloudflare Workers Static Assets (polis.xhorn.win)
-├── docs/media/                   # GIFs de gameplay para la documentación
+├── docs/media/                   # GIFs de gameplay y capturas HD-2D para la documentación
 └── assets/
     ├── art/                      # Fondos y atlas pixel HD-2D de ciudades, unidades y maravillas
     ├── resources/audio/          # 2 pistas BGM + 19 efectos de sonido MP3

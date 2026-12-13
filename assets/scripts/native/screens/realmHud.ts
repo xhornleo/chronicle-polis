@@ -1363,45 +1363,48 @@ export function drawTopLevelPerkButton(ctx: CanvasRenderingContext2D, opts: TopL
     badgeFg = '#064E3B';
   }
 
-  // Glossy gradient body + subtle breathing glow shadow
-  const grad = ctx.createLinearGradient(x, y, x + w * 0.35, y + h);
+  // Chamfered HD-2D pixel RPG plaque with crisp dark-ink drop shadow & antique rim
+  const ch = 4;
+  ctx.fillStyle = 'rgba(10, 6, 3, 0.58)';
+  traceChamferedRect(ctx, x, y + 2.5, w, h, ch);
+  ctx.fill();
+
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
   grad.addColorStop(0, gradStops[0]);
   grad.addColorStop(0.55, gradStops[1]);
   grad.addColorStop(1, gradStops[2]);
 
   ctx.shadowColor = glowColor;
-  ctx.shadowBlur = 10 + pulse * 5;
+  ctx.shadowBlur = 8 + pulse * 4;
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 2;
+  ctx.shadowOffsetY = 1;
   ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, ch);
   ctx.fill();
 
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  // Clipped top glossy sheen + bottom 3D tactile bevel
+  // Clipped top pixel specular highlight + bottom bevel groove
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, ch);
   ctx.clip();
-  const sheen = ctx.createLinearGradient(x, y, x, y + h * 0.52);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.30)');
-  sheen.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(x, y, w, h * 0.52);
-
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.fillRect(x, y, w, 2.5);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
   ctx.fillRect(x, y + h - 2.5, w, 2.5);
   ctx.restore();
 
-  // Crisp breathing gold/sky rim border
+  // Outer dark pixel ink outline + inner antique rim border
+  ctx.strokeStyle = '#181009';
+  ctx.lineWidth = 1.8;
+  traceChamferedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, ch);
+  ctx.stroke();
+
   ctx.strokeStyle = rimColor;
-  ctx.lineWidth = theme === 'daily' ? 1.6 : 1.35;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, Math.max(0, r - 0.75));
+  ctx.lineWidth = theme === 'daily' ? 1.4 : 1.2;
+  traceChamferedRect(ctx, x + 2, y + 2, w - 4, h - 4, Math.max(2, ch - 1.5));
   ctx.stroke();
 
   const cy = y + h * 0.5;
@@ -1726,6 +1729,8 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     const culTxt =
       app.lang === 'zh'
         ? `文化 ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' · 可采纳' : ''}`
+        : app.lang === 'es'
+        ? `CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`
         : `CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`;
     ctx.save();
     ctx.font = fontSpec(800, 9.0);
@@ -1765,9 +1770,13 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     const hapTxt = isGa
       ? app.lang === 'zh'
         ? `黄金时代 ${Math.ceil(s.goldenAgeSec)}s`
+        : app.lang === 'es'
+        ? `EDAD ORO ${Math.ceil(s.goldenAgeSec)}s`
         : `GOLDEN ${Math.ceil(s.goldenAgeSec)}s`
       : app.lang === 'zh'
       ? `满意 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 盛世 ${gaPct}%`
+      : app.lang === 'es'
+      ? `FEL ${happy.total >= 0 ? `+${happy.total}` : happy.total} · EO ${gaPct}%`
       : `HAP ${happy.total >= 0 ? `+${happy.total}` : happy.total} · GA ${gaPct}%`;
     ctx.save();
     ctx.font = fontSpec(800, 9.0);

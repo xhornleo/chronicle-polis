@@ -865,41 +865,48 @@ export function renderDioramaTerritory(
     }
 
     // Crisp stepped pixel-framed heraldry ribbon cleanly above the city
-    const fallbackLabel = t({ en: 'Construction Complete', zh: '建设落成', es: 'Construcción completa' }, state.lang);
-    const rawPulseText = state.mapPulseLabel ? `◆ ${t(state.mapPulseLabel, state.lang)} ◆` : `◆ ${fallbackLabel} ◆`;
-    ctx.font = '800 17px "PingFang SC", -apple-system, sans-serif';
-    ctx.textAlign = 'center';
-    const maxPillW = Math.min(410, w - 56);
-    let labelText = rawPulseText;
-    if (ctx.measureText(labelText).width + 32 > maxPillW) {
-      let trimmed = rawPulseText.replace(/\s*◆$/, '');
-      while (trimmed.length > 4 && ctx.measureText(`${trimmed}… ◆`).width + 32 > maxPillW) {
-        trimmed = trimmed.slice(0, -1);
+    // Skip duplicate ribbon text when top Proclamation Scroll (`state.fxBanner`) is already displaying!
+    if (!state.fxBanner) {
+      const fallbackLabel = t({ en: 'Construction Complete', zh: '建设落成', es: 'Construcción completa' }, state.lang);
+      const rawPulseText = state.mapPulseLabel ? `◆ ${t(state.mapPulseLabel, state.lang)} ◆` : `◆ ${fallbackLabel} ◆`;
+      ctx.font = '800 16px "PingFang SC", -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      // Clamp cleanly inside visible portrait crop around map center (never clips off left/right screen bezels!)
+      const safeHalfViewport = Math.min(w * 0.5 - 24, 192);
+      const maxPillW = Math.min(340, safeHalfViewport * 2 - 12);
+      let labelText = rawPulseText;
+      if (ctx.measureText(labelText).width + 32 > maxPillW) {
+        let trimmed = rawPulseText.replace(/\s*◆$/, '');
+        while (trimmed.length > 4 && ctx.measureText(`${trimmed}… ◆`).width + 32 > maxPillW) {
+          trimmed = trimmed.slice(0, -1);
+        }
+        labelText = `${trimmed}… ◆`;
       }
-      labelText = `${trimmed}… ◆`;
+      const textW = Math.min(maxPillW, Math.max(170, Math.ceil(ctx.measureText(labelText).width) + 32));
+      const pillH = 34;
+      const minBx = w * 0.5 - safeHalfViewport + textW / 2;
+      const maxBx = w * 0.5 + safeHalfViewport - textW / 2;
+      const bx = Math.round(Math.max(minBx, Math.min(maxBx, p.x)));
+      const by = Math.round(Math.max(168, p.y - 112 - Math.sin(prog * Math.PI) * 8));
+      const rx0 = Math.round(bx - textW / 2);
+      const ry0 = Math.round(by - pillH / 2);
+
+      ctx.globalAlpha = alpha;
+      // Stepped pixel border box (outer dark ink -> inner antique gold -> dark oak fill)
+      ctx.fillStyle = '#0d0905';
+      ctx.fillRect(rx0 + 4, ry0, textW - 8, pillH);
+      ctx.fillRect(rx0, ry0 + 4, textW, pillH - 8);
+      ctx.fillStyle = '#c9983e';
+      ctx.fillRect(rx0 + 4, ry0 + 2, textW - 8, pillH - 4);
+      ctx.fillRect(rx0 + 2, ry0 + 4, textW - 4, pillH - 8);
+      ctx.fillStyle = 'rgba(26, 19, 13, 0.96)';
+      ctx.fillRect(rx0 + 6, ry0 + 4, textW - 12, pillH - 8);
+      ctx.fillRect(rx0 + 4, ry0 + 6, textW - 8, pillH - 12);
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelText, bx, by + 1);
     }
-    const textW = Math.min(maxPillW, Math.max(180, Math.ceil(ctx.measureText(labelText).width) + 32));
-    const pillH = 36;
-    const bx = Math.round(Math.max(textW / 2 + 16, Math.min(w - textW / 2 - 16, p.x)));
-    const by = Math.round(Math.max(168, p.y - 112 - Math.sin(prog * Math.PI) * 8));
-    const rx0 = Math.round(bx - textW / 2);
-    const ry0 = Math.round(by - pillH / 2);
-
-    ctx.globalAlpha = alpha;
-    // Stepped pixel border box (outer dark ink -> inner antique gold -> dark oak fill)
-    ctx.fillStyle = '#0d0905';
-    ctx.fillRect(rx0 + 4, ry0, textW - 8, pillH);
-    ctx.fillRect(rx0, ry0 + 4, textW, pillH - 8);
-    ctx.fillStyle = '#c9983e';
-    ctx.fillRect(rx0 + 4, ry0 + 2, textW - 8, pillH - 4);
-    ctx.fillRect(rx0 + 2, ry0 + 4, textW - 4, pillH - 8);
-    ctx.fillStyle = 'rgba(26, 19, 13, 0.96)';
-    ctx.fillRect(rx0 + 6, ry0 + 4, textW - 12, pillH - 8);
-    ctx.fillRect(rx0 + 4, ry0 + 6, textW - 8, pillH - 12);
-
-    ctx.fillStyle = '#fef3c7';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(labelText, bx, by + 1);
     ctx.restore();
   }
 

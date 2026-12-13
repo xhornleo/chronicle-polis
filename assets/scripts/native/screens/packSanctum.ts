@@ -8,6 +8,7 @@ import {
   drawGlassPill,
   drawGlossyButton,
   drawLinearPill,
+  drawPixelFrame,
   fontSpec,
   truncateText,
 } from '../uiPrimitives';
@@ -918,17 +919,20 @@ export function renderPackSanctum(ctx: CanvasRenderingContext2D, app: NativeAppC
     ctx.fillText(msTxt, 10 + spW + 8, spY + spH * 0.53);
   }
 
-  // Right crisp circular/pill `✕` close button cleanly to the LEFT of TT capsule
+  // Right Dark-Oak & Antique-Gold chamfered pixel `×` close button cleanly to the LEFT of TT capsule
   const closeW = 28;
-  const closeH = 24;
+  const closeH = 26;
   const closeX = headerRight - closeW;
   const closeY = topY + (headerH - closeH) * 0.5;
   ctx.save();
-  ctx.fillStyle = '#e6dfd1';
-  ctx.beginPath();
-  ctx.roundRect(closeX, closeY, closeW, closeH, 12);
-  ctx.fill();
-  drawVectorIcon(ctx, 'close', closeX + closeW * 0.5, closeY + closeH * 0.5, 11, '#475569', 2.2);
+  drawPixelFrame(ctx, closeX, closeY, closeW, closeH, {
+    bgTop: '#2b1e13',
+    bgBottom: '#18100a',
+    borderColor: '#C9983E',
+    cut: 3,
+    offsetShadow: false,
+  });
+  drawVectorIcon(ctx, 'close', closeX + closeW * 0.5, closeY + closeH * 0.5, 10.5, '#F5DFA4', 2.1);
   ctx.restore();
 
   const handleCloseSanctum = () => {

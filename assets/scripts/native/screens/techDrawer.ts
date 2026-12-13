@@ -1,4 +1,4 @@
-import { AGES, formatNum, TECH_NODES } from '../../core/gameData';
+import { AGES, formatAgeGridLabel, formatNum, TECH_NODES } from '../../core/gameData';
 import { SettlementId, TechLane, TechNodeDef } from '../../core/types';
 import { createOffscreenCanvas } from '../nativeEnv';
 import { NativeAppContext } from '../nativeTypes';
@@ -397,7 +397,7 @@ export function drawTechBandAt(
   const rightW = ctx.measureText(rightText).width;
   const leftMaxW = Math.max(80, innerW - bandPad * 2 - rightW - 8);
   const roman = ROMAN_AGES[plan.ageIdx] ?? String(plan.ageIdx + 1);
-  const leftText = `${roman} · ${app.t(age.name)} · ${age.gridLabel}`;
+  const leftText = `${roman} · ${app.t(age.name)} · ${formatAgeGridLabel(age, app.lang)}`;
 
   ctx.textAlign = 'left';
   ctx.fillText(truncateText(ctx, leftText, leftMaxW), bandOriginX + bandPad, headerY);

@@ -787,7 +787,14 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
       ctx.fillStyle = '#92400e';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      const comboTag = b.comboBonusPct ? ` · ⚡ Ult +${Math.round(b.comboBonusPct * 100)}%` : '';
+      const comboPct = b.comboBonusPct ? Math.round(b.comboBonusPct * 100) : 0;
+      const comboTag = comboPct
+        ? app.lang === 'zh'
+          ? ` · 合击大招 +${comboPct}%`
+          : app.lang === 'es'
+          ? ` · Definitiva +${comboPct}%`
+          : ` · Combo Ult +${comboPct}%`
+        : '';
       ctx.fillText(
         truncateText(ctx, `✦ ${app.t(b.desc)}${comboTag}`, innerW - 30),
         innerX + innerW * 0.5,

@@ -12,6 +12,7 @@ import {
   drawDividerWithDiamond,
   drawGlassPill,
   fontSpec,
+  traceChamferedRect,
   truncateText,
 } from '../uiPrimitives';
 import { drawVectorIcon } from '../vectorIcons';
@@ -172,61 +173,55 @@ function drawTitlePrimaryCta(
   label: string,
   timeSec: number
 ): void {
-  const r = 15;
+  const ch = 6;
   ctx.save();
 
-  // Warm amber outer glow (matches CSS box-shadow: 0 10px 28px rgba(245,158,11,0.52), 0 0 20px rgba(254,240,138,0.35))
-  const grad = ctx.createLinearGradient(x, y, x + w, y + h * 0.4);
-  grad.addColorStop(0.0, '#FEF08A');
-  grad.addColorStop(0.48, '#F59E0B');
-  grad.addColorStop(1.0, '#D97706');
-
-  ctx.shadowColor = 'rgba(245, 158, 11, 0.58)';
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  // Crisp HD-2D antique bronze-gold tactile offset drop shadow
+  ctx.fillStyle = 'rgba(12, 7, 3, 0.72)';
+  traceChamferedRect(ctx, x, y + 4, w, h, ch);
   ctx.fill();
 
-  // Soft secondary golden halo glow
-  ctx.shadowColor = 'rgba(254, 240, 138, 0.42)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 0;
+  // Rich burnished imperial gold gradient plaque
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0.0, '#FEF08A');
+  grad.addColorStop(0.38, '#F5B932');
+  grad.addColorStop(0.84, '#D97706');
+  grad.addColorStop(1.0, '#B45309');
+
+  ctx.shadowColor = 'rgba(245, 158, 11, 0.36)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = grad;
+  traceChamferedRect(ctx, x, y, w, h, ch);
   ctx.fill();
 
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  // Clip inside button for glossy top highlight + animated diagonal sheen sweep
+  // Clip inside chamfered plaque for top bevel highlight, bottom groove & diagonal sheen sweep
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, ch);
   ctx.clip();
 
-  const topSheen = ctx.createLinearGradient(x, y, x, y + h * 0.52);
-  topSheen.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-  topSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = topSheen;
-  ctx.fillRect(x, y, w, h * 0.52);
+  ctx.fillStyle = 'rgba(255, 253, 232, 0.42)';
+  ctx.fillRect(x, y, w, 3);
 
-  // Subtle bottom tactile edge
-  ctx.fillStyle = 'rgba(120, 53, 15, 0.16)';
-  ctx.fillRect(x, y + h - 3, w, 3);
+  ctx.fillStyle = 'rgba(92, 41, 8, 0.36)';
+  ctx.fillRect(x, y + h - 4, w, 4);
 
-  // Animated diagonal sheen every 3.2s (matching CSS @keyframes ctaSheen)
-  const phase = (timeSec % 3.2) / 3.2;
-  if (phase > 0.6) {
-    const p = (phase - 0.6) / 0.4;
-    const sheenW = w * 0.42;
+  // Animated diagonal sheen every 3.4s
+  const phase = (timeSec % 3.4) / 3.4;
+  if (phase > 0.62) {
+    const p = (phase - 0.62) / 0.38;
+    const sheenW = w * 0.38;
     const sx = x - sheenW + p * (w + sheenW * 2.2);
     ctx.save();
     ctx.transform(1, 0, -0.42, 1, sx, y);
     const sg = ctx.createLinearGradient(0, 0, sheenW, 0);
     sg.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    sg.addColorStop(0.5, 'rgba(255, 255, 255, 0.46)');
+    sg.addColorStop(0.5, 'rgba(255, 252, 224, 0.42)');
     sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = sg;
     ctx.fillRect(0, 0, sheenW, h);
@@ -234,18 +229,29 @@ function drawTitlePrimaryCta(
   }
   ctx.restore();
 
-  // Crisp cream/white highlight border (`2px solid #FEF3C7`)
-  ctx.strokeStyle = '#FEF3C7';
+  // Outer dark-iron rim + inner warm ivory-gold bevel
+  ctx.strokeStyle = '#3A210B';
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(x + 1, y + 1, w - 2, h - 2, r - 1);
+  traceChamferedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, ch);
   ctx.stroke();
 
-  // Bold dark ink `#1C1917` text
-  ctx.fillStyle = '#1C1917';
+  ctx.strokeStyle = '#FEF3C7';
+  ctx.lineWidth = 1.4;
+  traceChamferedRect(ctx, x + 2.5, y + 2.5, w - 5, h - 5, Math.max(2, ch - 2));
+  ctx.stroke();
+
+  // Four antique pixel brass corner rivets
+  ctx.fillStyle = '#78350F';
+  ctx.fillRect(x + 7, y + 7, 2.5, 2.5);
+  ctx.fillRect(x + w - 9.5, y + 7, 2.5, 2.5);
+  ctx.fillRect(x + 7, y + h - 9.5, 2.5, 2.5);
+  ctx.fillRect(x + w - 9.5, y + h - 9.5, 2.5, 2.5);
+
+  // Bold dark ink `#1C1208` engraved text
+  ctx.fillStyle = '#1C1208';
   ctx.font = fontSpec(900, 14.5);
   ctx.textBaseline = 'middle';
-  drawSpacedCenteredText(ctx, label, x + w * 0.5, y + h * 0.51, 1.5);
+  drawSpacedCenteredText(ctx, label, x + w * 0.5, y + h * 0.5, 1.5);
 
   ctx.restore();
 }
@@ -458,12 +464,12 @@ export function renderTitleScreen(
   const rightLimit = w - app.safe.row1RightClear - 4;
   const setX = Math.max(12, rightLimit - setW);
 
-  // Settings pill (with crisp vector gear icon — zero emoji!)
+  // Settings button (Dark-Oak & Antique-Gold chamfered RPG pill with crisp vector gear icon)
   drawGlassPill(ctx, setX, barY, setW, barH, {
-    bg: 'rgba(15, 23, 38, 0.72)',
-    borderColor: 'rgba(255, 255, 255, 0.26)',
-    borderWidth: 1,
-    radius: barH * 0.5,
+    bg: 'rgba(28, 20, 13, 0.88)',
+    borderColor: '#C9983E',
+    borderWidth: 1.2,
+    radius: 4,
   });
   ctx.save();
   ctx.font = fontSpec(800, 11);
