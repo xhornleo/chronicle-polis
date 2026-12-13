@@ -17,8 +17,10 @@ import { NativeAppContext } from '../nativeTypes';
 import {
   drawGlossyButton,
   drawLinearPill,
+  drawPixelFrame,
   drawShadowCard,
   fontSpec,
+  traceChamferedRect,
   truncateText,
   wrapTextLines,
 } from '../uiPrimitives';
@@ -164,23 +166,23 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
   const cardW = w;
   const cardH = maxSheetH;
   const cardTop = h - cardH;
-  const sheetRadii: [number, number, number, number] = [22, 22, 0, 0];
+  const sheetRadii: [number, number, number, number] = [6, 6, 0, 0];
 
   drawShadowCard(ctx, cardX, cardTop, cardW, cardH, {
-    bg: '#faf5eb',
-    borderColor: '#dfd3bc',
+    bg: '#f3ebd8',
+    borderColor: '#B8893A',
     borderWidth: 1.5,
     radius: sheetRadii,
-    shadowColor: 'rgba(0, 0, 0, 0.52)',
-    shadowBlur: 34,
+    shadowColor: 'rgba(0, 0, 0, 0.55)',
+    shadowBlur: 24,
     shadowOffsetY: -6,
   });
 
   // Absorb taps inside the modal sheet so backdrop scrim above `cardTop` cleanly dismisses
   app.hits.addHit('dossier-card-surface', cardX, cardTop, cardW, cardH, () => {});
 
-  // 3. Fixed Top Drag Handle Pill + Header (does NOT scroll away!)
-  const headerH = 54;
+  // 3. Carved Dark-Oak & Antique-Gold Dossier Header (NO iOS drag bar!)
+  const headerH = 50;
   const pctOfPeak = Math.round(getAgeMultiplier(card) * 100);
   const badgeText = card.isAscendedSpirit
     ? `SS · ${app.tr('card.eternal_spirit')} Lv.${card.level}`
@@ -188,49 +190,54 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
   const pillStyle = getRarityPillStyle(card.rarity);
 
   ctx.save();
-  // Clip header to top rounded corners
-  ctx.beginPath();
-  ctx.roundRect(cardX, cardTop, cardW, headerH, sheetRadii);
+  traceChamferedRect(ctx, cardX + 1, cardTop + 1, cardW - 2, headerH - 1, [5, 5, 0, 0]);
   ctx.clip();
-  ctx.fillStyle = '#faf5eb';
+  const hGrad = ctx.createLinearGradient(cardX, cardTop, cardX, cardTop + headerH);
+  hGrad.addColorStop(0, '#2c1f14');
+  hGrad.addColorStop(1, '#1a120b');
+  ctx.fillStyle = hGrad;
   ctx.fillRect(cardX, cardTop, cardW, headerH);
+  ctx.fillStyle = '#D4A24C';
+  ctx.fillRect(cardX, cardTop + 1, cardW, 2);
 
-  // Subtle top drag handle pill (36×4px rounded warm gray bar centered 8px from top)
-  ctx.fillStyle = '#c8bfb0';
-  ctx.beginPath();
-  ctx.roundRect(cardX + (cardW - 36) * 0.5, cardTop + 8, 36, 4, 2);
-  ctx.fill();
+  const headerRowMidY = cardTop + headerH * 0.5 + 1;
 
-  const headerRowMidY = cardTop + 33;
-
-  // Compact left rarity pill sized tightly to text
+  // Compact left rarity crest sized tightly to text
   ctx.font = fontSpec(900, 9.2);
   const maxBadgeW = cardW - 76;
   const badgeTextW = ctx.measureText(badgeText).width;
   const badgeW = Math.min(maxBadgeW, Math.ceil(badgeTextW) + 14);
-  const badgeH = 20;
+  const badgeH = 22;
   const badgeX = cardX + 14;
   const badgeY = headerRowMidY - badgeH * 0.5;
-  drawLinearPill(ctx, badgeX, badgeY, badgeW, badgeH, pillStyle.colors, { radius: 5.5 });
+  drawLinearPill(ctx, badgeX, badgeY, badgeW, badgeH, pillStyle.colors, {
+    radius: 3,
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+  });
   ctx.fillStyle = pillStyle.text;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(truncateText(ctx, badgeText, badgeW - 8), badgeX + badgeW * 0.5, badgeY + badgeH * 0.53);
+  ctx.fillText(truncateText(ctx, badgeText, badgeW - 8), badgeX + badgeW * 0.5, badgeY + badgeH * 0.52);
 
-  // Fixed right circular `✕` close button
-  const closeW = 28;
+  // Crisp square pixel-beveled `✕` close button
+  const closeW = 24;
   const closeH = 24;
   const closeX = cardX + cardW - 14 - closeW;
   const closeY = headerRowMidY - closeH * 0.5;
-  ctx.fillStyle = '#e6dfd1';
-  ctx.beginPath();
-  ctx.roundRect(closeX, closeY, closeW, closeH, 12);
-  ctx.fill();
-  drawVectorIcon(ctx, 'close', closeX + closeW * 0.5, closeY + closeH * 0.5, 11, '#475569', 2.2);
+  drawPixelFrame(ctx, closeX, closeY, closeW, closeH, {
+    cut: 2,
+    bgTop: '#382819',
+    bgBottom: '#1c130b',
+    borderColor: '#C9983E',
+    borderWidth: 1.1,
+    offsetShadow: false,
+  });
+  drawVectorIcon(ctx, 'close', closeX + closeW * 0.5, closeY + closeH * 0.5, 10.5, '#F5DFA4', 2.1);
 
-  // Header bottom hairline + Octopath pixel filigree jewel
-  ctx.fillStyle = '#e5ded0';
-  ctx.fillRect(cardX, cardTop + headerH - 1, cardW, 1);
+  // Header bottom engraved gold rule + Octopath pixel filigree jewel
+  ctx.fillStyle = '#C9983E';
+  ctx.fillRect(cardX, cardTop + headerH - 2, cardW, 1.8);
   drawPixelDivider(
     ctx,
     cardX + 18,

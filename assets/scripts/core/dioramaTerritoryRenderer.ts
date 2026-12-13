@@ -590,15 +590,14 @@ export function renderDioramaTerritory(
     ctx.ellipse(cx + 3, cy + size * 0.19, size * 0.54, size * 0.28, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle warm sunlit lantern/hearth ambiance radiating onto surrounding meadow
-    const hearthPulse = 0.14 + Math.sin(timeSec * 3.4 + cx * 0.05) * 0.04;
-    const hG = ctx.createRadialGradient(cx, cy + size * 0.02, size * 0.06, cx, cy + size * 0.02, size * 0.62);
-    hG.addColorStop(0, `rgba(254, 215, 110, ${(hearthPulse * (isCapital ? 1.35 : 0.95)).toFixed(3)})`);
-    hG.addColorStop(0.65, `rgba(245, 158, 11, ${(hearthPulse * 0.35).toFixed(3)})`);
+    // Whisper-soft warm lantern tint at city base (never obscures crisp pixel buildings)
+    const hearthPulse = 0.055 + Math.sin(timeSec * 3.1 + cx * 0.05) * 0.015;
+    const hG = ctx.createRadialGradient(cx, cy + size * 0.08, size * 0.08, cx, cy + size * 0.08, size * 0.52);
+    hG.addColorStop(0, `rgba(254, 215, 110, ${(hearthPulse * (isCapital ? 1.15 : 0.85)).toFixed(3)})`);
     hG.addColorStop(1, 'rgba(245, 158, 11, 0)');
     ctx.fillStyle = hG;
     ctx.beginPath();
-    ctx.ellipse(cx, cy + size * 0.04, size * 0.62, size * 0.36, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + size * 0.1, size * 0.52, size * 0.28, 0, 0, Math.PI * 2);
     ctx.fill();
 
     let drawW = size * 1.08;
@@ -784,17 +783,17 @@ export function renderDioramaTerritory(
     drawWorldEntitySprite(ctx, worldSprites, 'eagle', flapFrame, ex, ey, zoom, true, timeSec + eIdx);
   }
 
-  // Blender 5.3 Volumetric Golden-Hour Sunbeams drifting gently from the alpine sun
-  const sunbeamAlpha = Math.max(0.08, (1 - sw.winter * 0.72) * (state.goldenAgeSec > 0 ? 0.58 : 0.36 + sw.summer * 0.14));
-  const beam1 = pos(0.24, 0.24);
-  const beam2 = pos(0.44, 0.34);
-  drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_realm_sunbeams', (timeSec * 0.18) % 1, beam1.x, beam1.y, 330 * zoom, {
+  // Blender 5.3 Volumetric Golden-Hour Sunbeams drifting delicately from the alpine sun
+  const sunbeamAlpha = Math.max(0.05, (1 - sw.winter * 0.72) * (state.goldenAgeSec > 0 ? 0.26 : 0.18 + sw.summer * 0.06));
+  const beam1 = pos(0.22, 0.22);
+  const beam2 = pos(0.42, 0.30);
+  drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_realm_sunbeams', (timeSec * 0.16) % 1, beam1.x, beam1.y, 300 * zoom, {
     alpha: sunbeamAlpha,
     additive: true,
     rotation: 0.18,
   });
-  drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_realm_sunbeams', (timeSec * 0.18 + 0.45) % 1, beam2.x, beam2.y, 280 * zoom, {
-    alpha: sunbeamAlpha * 0.65,
+  drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_realm_sunbeams', (timeSec * 0.16 + 0.45) % 1, beam2.x, beam2.y, 240 * zoom, {
+    alpha: sunbeamAlpha * 0.55,
     additive: true,
     rotation: 0.14,
   });
@@ -815,109 +814,114 @@ export function renderDioramaTerritory(
 
   renderSeasonAtmosphere(ctx, w, h, sw, timeSec, state.goldenAgeSec > 0);
 
-  // 8. GRAND CONSTRUCTION SKY-PILLAR SPOTLIGHT (crisp 2.0s celebration beam!)
+  // 8. CRISP HD-2D PIXEL CELEBRATION VFX (Expanding Perimeter Rings + Rising Pixel Cross-Stars, NEVER blocks city art!)
   if (state.mapPulseTimer > 0) {
     const p = getDioramaSettlementPos(state.mapPulseSettlement, panX, panY, zoom);
     const totalDur = 2.0;
     const prog = Math.max(0, Math.min(1, 1 - state.mapPulseTimer / totalDur));
     const elapsed = prog * totalDur;
-    // Crisp 2.0s envelope: fast 0–0.2s ease-in, radiant 0.2–1.4s peak, clean 1.4–2.0s fade-out
-    const fadeIn = elapsed < 0.2 ? elapsed / 0.2 : 1;
-    const fadeOut = elapsed > 1.4 ? Math.max(0, (2.0 - elapsed) / 0.6) : 1;
+    const fadeIn = elapsed < 0.18 ? elapsed / 0.18 : 1;
+    const fadeOut = elapsed > 1.35 ? Math.max(0, (2.0 - elapsed) / 0.65) : 1;
     const alpha = fadeIn * fadeOut;
 
     ctx.save();
-    const beamW = 82 + Math.sin(timeSec * 10) * 10;
-    const beamG = ctx.createLinearGradient(p.x - beamW, 0, p.x + beamW, 0);
-    beamG.addColorStop(0, 'rgba(251, 191, 36, 0)');
-    beamG.addColorStop(0.28, `rgba(251, 191, 36, ${(0.28 * alpha).toFixed(2)})`);
-    beamG.addColorStop(0.5, `rgba(255, 253, 224, ${(0.72 * alpha).toFixed(2)})`);
-    beamG.addColorStop(0.72, `rgba(251, 191, 36, ${(0.28 * alpha).toFixed(2)})`);
-    beamG.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.fillStyle = beamG;
-    ctx.fillRect(p.x - beamW, 0, beamW * 2, p.y + 18);
+    ctx.imageSmoothingEnabled = false;
 
-    const discG = ctx.createRadialGradient(p.x, p.y, 10, p.x, p.y, 138);
-    discG.addColorStop(0, `rgba(255, 251, 210, ${(0.72 * alpha).toFixed(2)})`);
-    discG.addColorStop(0.5, `rgba(245, 158, 11, ${(0.34 * alpha).toFixed(2)})`);
-    discG.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = discG;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 8, 140, 86, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    for (let ring = 0; ring < 3; ring++) {
-      const rp = (prog * 1.9 + ring * 0.33) % 1;
+    // 2 crisp expanding antique-gold & sky-azure perimeter rings around city foundation
+    for (let ring = 0; ring < 2; ring++) {
+      const rp = (prog * 1.45 + ring * 0.45) % 1;
       const ra = (1 - rp) * alpha;
-      const rx = 36 + rp * 185;
-      const ry = rx * 0.62;
+      const rx = 54 + rp * 116;
+      const ry = rx * 0.54;
       ctx.strokeStyle =
-        ring % 2 === 0
-          ? `rgba(254, 240, 138, ${(ra * 0.95).toFixed(2)})`
-          : `rgba(56, 189, 248, ${(ra * 0.85).toFixed(2)})`;
-      ctx.lineWidth = 5.5 * (1 - rp) + 1.5;
+        ring === 0
+          ? `rgba(245, 204, 102, ${(ra * 0.82).toFixed(2)})`
+          : `rgba(125, 211, 252, ${(ra * 0.62).toFixed(2)})`;
+      ctx.lineWidth = 3 * (1 - rp) + 1.2;
+      ctx.setLineDash([8, 4]);
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 4, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y + 8, rx, ry, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
 
-    for (let i = 0; i < 18; i++) {
-      const spProg = (timeSec * 1.25 + i * 0.17) % 1;
-      const ang = timeSec * 2.4 + i * 0.9;
-      const rad = 24 + (1 - spProg * 0.5) * 72;
-      const sx = p.x + Math.cos(ang) * rad;
-      const sy = p.y + 10 - spProg * 210;
+    // 14 crisp stepped HD-2D pixel cross-stars (`+`) & diamond glints rising from city eaves
+    const px = 2;
+    for (let i = 0; i < 14; i++) {
+      const spProg = (prog * 1.4 + i * 0.13) % 1;
+      const ang = (i * Math.PI * 2) / 14 + prog * 1.6;
+      const rad = 44 + (i % 3) * 20;
+      const sx = Math.round(p.x + Math.cos(ang) * rad);
+      const sy = Math.round(p.y + 4 + Math.sin(ang) * rad * 0.45 - spProg * 118);
       const sa = Math.sin(spProg * Math.PI) * alpha;
-      ctx.fillStyle = i % 3 === 0 ? `rgba(255, 255, 255, ${sa.toFixed(2)})` : `rgba(254, 240, 138, ${sa.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 3.2 + (i % 3) * 1.4, 0, Math.PI * 2);
-      ctx.fill();
+      if (sa <= 0.05) continue;
+      ctx.globalAlpha = sa;
+      const col = i % 3 === 0 ? '#fffdf0' : i % 3 === 1 ? '#f5cb5c' : '#7dd3fc';
+      ctx.fillStyle = col;
+      ctx.fillRect(sx - px, sy, px * 3, px);
+      ctx.fillRect(sx, sy - px, px, px * 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(sx, sy, px, px);
     }
 
+    // Crisp stepped pixel-framed heraldry ribbon cleanly above the city
     const fallbackLabel = t({ en: 'Construction Complete', zh: '建设落成', es: 'Construcción completa' }, state.lang);
-    const rawPulseText = state.mapPulseLabel ? `✦ ${t(state.mapPulseLabel, state.lang)} ✦` : `✦ ${fallbackLabel} ✦`;
-    ctx.font = '900 20px Inter, -apple-system, sans-serif';
+    const rawPulseText = state.mapPulseLabel ? `◆ ${t(state.mapPulseLabel, state.lang)} ◆` : `◆ ${fallbackLabel} ◆`;
+    ctx.font = '800 17px "PingFang SC", -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    const maxPillW = Math.min(460, w - 48);
+    const maxPillW = Math.min(410, w - 56);
     let labelText = rawPulseText;
-    if (ctx.measureText(labelText).width + 40 > maxPillW) {
-      let trimmed = rawPulseText.replace(/\s*✦$/, '');
-      while (trimmed.length > 4 && ctx.measureText(`${trimmed}… ✦`).width + 40 > maxPillW) {
+    if (ctx.measureText(labelText).width + 32 > maxPillW) {
+      let trimmed = rawPulseText.replace(/\s*◆$/, '');
+      while (trimmed.length > 4 && ctx.measureText(`${trimmed}… ◆`).width + 32 > maxPillW) {
         trimmed = trimmed.slice(0, -1);
       }
-      labelText = `${trimmed}… ✦`;
+      labelText = `${trimmed}… ◆`;
     }
-    const textW = Math.min(maxPillW, Math.max(200, ctx.measureText(labelText).width + 40));
-    const bx = Math.max(textW / 2 + 16, Math.min(w - textW / 2 - 16, p.x));
-    const by = Math.max(150, p.y - 122 - Math.sin(prog * Math.PI) * 12);
+    const textW = Math.min(maxPillW, Math.max(180, Math.ceil(ctx.measureText(labelText).width) + 32));
+    const pillH = 36;
+    const bx = Math.round(Math.max(textW / 2 + 16, Math.min(w - textW / 2 - 16, p.x)));
+    const by = Math.round(Math.max(168, p.y - 112 - Math.sin(prog * Math.PI) * 8));
+    const rx0 = Math.round(bx - textW / 2);
+    const ry0 = Math.round(by - pillH / 2);
 
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = 'rgba(22, 18, 12, 0.92)';
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(bx - textW / 2, by - 24, textW, 46, 23);
-    ctx.fill();
-    ctx.stroke();
+    // Stepped pixel border box (outer dark ink -> inner antique gold -> dark oak fill)
+    ctx.fillStyle = '#0d0905';
+    ctx.fillRect(rx0 + 4, ry0, textW - 8, pillH);
+    ctx.fillRect(rx0, ry0 + 4, textW, pillH - 8);
+    ctx.fillStyle = '#c9983e';
+    ctx.fillRect(rx0 + 4, ry0 + 2, textW - 8, pillH - 4);
+    ctx.fillRect(rx0 + 2, ry0 + 4, textW - 4, pillH - 8);
+    ctx.fillStyle = 'rgba(26, 19, 13, 0.96)';
+    ctx.fillRect(rx0 + 6, ry0 + 4, textW - 12, pillH - 8);
+    ctx.fillRect(rx0 + 4, ry0 + 6, textW - 8, pillH - 12);
 
-    ctx.fillStyle = '#fef08a';
-    ctx.fillText(labelText, bx, by + 7);
+    ctx.fillStyle = '#fef3c7';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(labelText, bx, by + 1);
     ctx.restore();
-
-    // Layer Blender 3D Volumetric Golden Aura Pillar right over construction / wonder / era bursts!
-    drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_golden_aura', (timeSec * 0.9) % 1, p.x, p.y - 38, 220 * zoom, {
-      alpha: alpha * 0.88,
-      additive: false,
-    });
   }
 
-  // Persistent Blender 3D Golden Age Crown Pillar over Riverheart Capital during Golden Ages!
-  if (state.goldenAgeSec > 0 && vfxSprites) {
+  // Refined Golden Age Perimeter Pixel Glints around Riverheart Capital (NEVER washes out the capital sprite!)
+  if (state.goldenAgeSec > 0) {
     const capPos = getDioramaSettlementPos('capital', panX, panY, zoom);
-    drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_golden_aura', (timeSec * 0.45) % 1, capPos.x, capPos.y - 44, 196 * zoom, {
-      alpha: 0.56 + Math.sin(timeSec * 3.5) * 0.12,
-      additive: false,
-    });
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const px = 2;
+    for (let i = 0; i < 6; i++) {
+      const ang = timeSec * 0.72 + (i * Math.PI * 2) / 6;
+      const sx = Math.round(capPos.x + Math.cos(ang) * 92 * zoom);
+      const sy = Math.round(capPos.y - 10 + Math.sin(ang) * 52 * zoom + Math.sin(timeSec * 3.2 + i) * 4);
+      const twinkle = 0.4 + 0.55 * ((Math.sin(timeSec * 4.5 + i * 1.4) + 1) * 0.5);
+      ctx.globalAlpha = twinkle;
+      ctx.fillStyle = '#f5cb5c';
+      ctx.fillRect(sx - px, sy, px * 3, px);
+      ctx.fillRect(sx, sy - px, px, px * 3);
+      ctx.fillStyle = '#fffdf2';
+      ctx.fillRect(sx, sy, px, px);
+    }
+    ctx.restore();
   }
 
   // 9. Crisis VFX right over endangered Settlement

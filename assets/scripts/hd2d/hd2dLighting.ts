@@ -946,28 +946,24 @@ export class Hd2dLightingRig {
       const intensity = anchor.intensity ?? 1;
 
       sp.visible = true;
-      sp.position.set(anchor.x, anchor.y);
-      sp.width = diam;
-      sp.height = diam * 0.84; // slight isometric ground squash
-      sp.tint = parseColorHex(anchor.color, anchor.isCapital ? 0xffb838 : 0xff9f34);
-      sp.alpha = clamp((anchor.isCapital ? 0.34 : 0.28) * flicker * seasonalGlowBoost * intensity, 0, 0.62);
+      sp.position.set(anchor.x, anchor.y + 4);
+      sp.width = diam * 0.78;
+      sp.height = diam * 0.54; // subtle ground ambient warmth, never washes out pixel rooftops
+      sp.tint = parseColorHex(anchor.color, anchor.isCapital ? 0xf5b841 : 0xe89b38);
+      sp.alpha = clamp((anchor.isCapital ? 0.14 : 0.11) * flicker * seasonalGlowBoost * intensity, 0, 0.24);
     }
 
-    // Capital Citadel layered warm crown aura
+    // Capital Citadel whisper-soft ambient crown warmth (preserves crisp pixel details)
     if (capitalAnchor) {
-      const pulse = 0.82 + 0.18 * Math.sin(this.timeSec * 1.9);
+      const pulse = 0.85 + 0.15 * Math.sin(this.timeSec * 1.9);
       const baseR = capitalAnchor.radius ?? 68;
       this.capitalCrownHalo.visible = true;
-      this.capitalCrownHalo.position.set(capitalAnchor.x, capitalAnchor.y - 14);
-      this.capitalCrownHalo.width = baseR * 2.7 * (0.96 + 0.06 * pulse);
-      this.capitalCrownHalo.height = baseR * 2.2 * (0.96 + 0.06 * pulse);
-      this.capitalCrownHalo.alpha = clamp(0.24 * pulse * seasonalGlowBoost, 0, 0.45);
+      this.capitalCrownHalo.position.set(capitalAnchor.x, capitalAnchor.y - 6);
+      this.capitalCrownHalo.width = baseR * 2.1 * (0.96 + 0.04 * pulse);
+      this.capitalCrownHalo.height = baseR * 1.5 * (0.96 + 0.04 * pulse);
+      this.capitalCrownHalo.alpha = clamp(0.11 * pulse * seasonalGlowBoost, 0, 0.18);
 
-      this.capitalCoreHalo.visible = true;
-      this.capitalCoreHalo.position.set(capitalAnchor.x, capitalAnchor.y - 6);
-      this.capitalCoreHalo.width = baseR * 1.15 * (0.95 + 0.07 * pulse);
-      this.capitalCoreHalo.height = baseR * 1.0 * (0.95 + 0.07 * pulse);
-      this.capitalCoreHalo.alpha = clamp(0.32 * pulse * seasonalGlowBoost, 0, 0.55);
+      this.capitalCoreHalo.visible = false;
     } else {
       this.capitalCrownHalo.visible = false;
       this.capitalCoreHalo.visible = false;
@@ -1148,59 +1144,48 @@ export class Hd2dLightingRig {
           : 1.0;
       const shimmer = 0.88 + 0.12 * Math.sin(this.timeSec * 18 + i * 2.1);
 
-      // Vertical skyward light column
-      const colH = Math.max(pillar.y + 120, this.logicalH * 0.85);
-      const outerW = (76 + Math.sin(this.timeSec * 11) * 8) * (0.75 + 0.35 * env);
-      const coreW = 28 * (0.8 + 0.25 * shimmer);
+      // Refined HD-2D celebration ripple (NO blinding nuclear laser beam over pixel cities!)
+      slot.beamOuter.visible = false;
+      slot.beamCore.visible = false;
 
-      slot.beamOuter.position.set(0, 12);
-      slot.beamOuter.width = outerW;
-      slot.beamOuter.height = colH;
-      slot.beamOuter.tint = tint;
-      slot.beamOuter.alpha = clamp(0.76 * env * shimmer, 0, 0.95);
-
-      slot.beamCore.position.set(0, 12);
-      slot.beamCore.width = coreW;
-      slot.beamCore.height = colH;
-      slot.beamCore.alpha = clamp(0.92 * env, 0, 1);
-
-      // Ground hearth flare
-      const flareSize = 132 * (0.85 + 0.25 * shimmer) * (0.55 + 0.45 * env);
-      slot.baseFlare.position.set(0, 0);
+      // Subtle warm perimeter hearth shimmer beneath the settlement
+      const flareSize = 96 * (0.92 + 0.1 * shimmer) * (0.65 + 0.35 * env);
+      slot.baseFlare.visible = true;
+      slot.baseFlare.position.set(0, 6);
       slot.baseFlare.width = flareSize;
-      slot.baseFlare.height = flareSize * 0.62;
+      slot.baseFlare.height = flareSize * 0.54;
       slot.baseFlare.tint = tint;
-      slot.baseFlare.alpha = clamp(0.88 * env, 0, 1);
+      slot.baseFlare.alpha = clamp(0.22 * env, 0, 0.28);
 
-      // 3 staggered expanding isometric shockwave rings (energetic 2.0s pace)
+      // 3 crisp staggered expanding isometric ground rings around the settlement base
       for (let r = 0; r < slot.rings.length; r++) {
         const ring = slot.rings[r];
-        const rp = (pillar.elapsed * 1.15 + r * 0.33) % 1;
+        const rp = (pillar.elapsed * 1.05 + r * 0.33) % 1;
         const easeOut = 1 - Math.pow(1 - rp, 2.2);
-        const radius = 18 + easeOut * 116;
-        ring.position.set(0, 0);
+        const radius = 26 + easeOut * 88;
+        ring.position.set(0, 4);
         ring.width = radius * 2;
-        ring.height = radius * 1.12; // isometric ground perspective
+        ring.height = radius * 1.08;
         ring.tint = r === 0 ? 0xfffbeb : tint;
-        ring.alpha = clamp((1 - rp) * 0.82 * env, 0, 0.92);
+        ring.alpha = clamp((1 - rp) * 0.44 * env, 0, 0.52);
       }
 
-      // 14 rising golden sparks spiralling up the light beam
+      // 14 subtle rising golden sparks drifting upward from the eaves
       for (let s = 0; s < slot.sparks.length; s++) {
         const sp = slot.sparks[s];
         const seed = slot.sparkSeeds[s];
-        const spProg = (pillar.elapsed * 1.25 + seed.phase) % 1;
-        const riseY = -spProg * Math.min(colH * 0.72, 340);
-        const theta = seed.angle + pillar.elapsed * 4.4;
-        const swirlX = Math.cos(theta) * seed.radial * (1 - spProg * 0.35);
+        const spProg = (pillar.elapsed * 1.1 + seed.phase) % 1;
+        const riseY = -spProg * Math.min(this.logicalH * 0.24, 150);
+        const theta = seed.angle + pillar.elapsed * 2.8;
+        const swirlX = Math.cos(theta) * (24 + seed.radial * 0.65);
 
         const spFade =
           spProg < 0.15 ? spProg / 0.15 : spProg > 0.72 ? Math.max(0, (1 - spProg) / 0.28) : 1;
         sp.position.set(swirlX, riseY);
-        sp.scale.set(seed.scale * (0.8 + 0.3 * (1 - spProg)));
-        sp.rotation = theta * 0.5;
-        sp.tint = s % 3 === 0 ? 0xffffff : tint;
-        sp.alpha = clamp(0.95 * spFade * env, 0, 1);
+        sp.scale.set(seed.scale * 0.68 * (0.8 + 0.25 * (1 - spProg)));
+        sp.rotation = theta * 0.4;
+        sp.tint = s % 3 === 0 ? 0xfffdf2 : tint;
+        sp.alpha = clamp(0.62 * spFade * env, 0, 0.68);
       }
     }
   }

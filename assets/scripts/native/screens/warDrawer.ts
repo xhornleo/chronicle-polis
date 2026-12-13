@@ -211,12 +211,12 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
   // Edge-to-edge top-rounded warm parchment sheet
   drawShadowCard(ctx, 0, sheetTop, vw, sheetH, {
     bg: UI_COLORS.sheetBg,
-    borderColor: 'rgba(228, 221, 208, 0.85)',
-    borderWidth: 1,
-    radius: [22, 22, 0, 0],
-    shadowColor: 'rgba(8, 16, 28, 0.38)',
-    shadowBlur: 24,
-    shadowOffsetY: -6,
+    borderColor: '#B8893A',
+    borderWidth: 1.4,
+    radius: [6, 6, 0, 0],
+    shadowColor: 'rgba(10, 6, 3, 0.45)',
+    shadowBlur: 18,
+    shadowOffsetY: -4,
   });
 
   app.hits.addHit('war-sheet-bg', 0, sheetTop, vw, sheetH, () => {
@@ -281,7 +281,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(0, sheetTop, vw, sheetH, [22, 22, 0, 0]);
+    ctx.roundRect(0, sheetTop, vw, sheetH, [6, 6, 0, 0]);
     ctx.clip();
 
     const panelY = sheetTop + 12 - scrollState.offset;
@@ -781,7 +781,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
     app.scrolls.drawScrollbar(ctx, WAR_SCROLL_KEY);
     ctx.restore();
-    strokeRoundRect(ctx, 0.5, sheetTop + 0.5, vw - 1, sheetH, [22, 22, 0, 0], 'rgba(255,255,255,0.55)', 1);
+    strokeRoundRect(ctx, 0.5, sheetTop + 0.5, vw - 1, sheetH, [6, 6, 0, 0], 'rgba(212, 162, 76, 0.55)', 1);
     return;
   }
 
@@ -819,7 +819,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(0, sheetTop, vw, sheetH, [22, 22, 0, 0]);
+  ctx.roundRect(0, sheetTop, vw, sheetH, [6, 6, 0, 0]);
   ctx.clip();
 
   let curY = sheetTop + 12 - scrollState.offset;
@@ -1610,5 +1610,5 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
   app.scrolls.drawScrollbar(ctx, WAR_SCROLL_KEY);
   ctx.restore();
-  strokeRoundRect(ctx, 0.5, sheetTop + 0.5, vw - 1, sheetH, [22, 22, 0, 0], 'rgba(255,255,255,0.55)', 1);
+  strokeRoundRect(ctx, 0.5, sheetTop + 0.5, vw - 1, sheetH, [6, 6, 0, 0], 'rgba(212, 162, 76, 0.55)', 1);
 }

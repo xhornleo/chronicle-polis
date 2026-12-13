@@ -22,7 +22,9 @@ import { NativeAppContext, NativeMainTab } from '../nativeTypes';
 import {
   drawGlassPill,
   drawLinearPill,
+  drawPixelFrame,
   fontSpec,
+  traceChamferedRect,
   truncateText,
 } from '../uiPrimitives';
 import { drawVectorIcon, VectorIconName } from '../vectorIcons';
@@ -307,8 +309,7 @@ export function focusSettlementOnMap(
 
   const dPos = getDioramaSettlementPos(id, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
   const sPos = dioramaToScreen(dPos.x, dPos.y, tf);
-  app.spawnParticles(sPos.x, sPos.y, 26, ['#FDE047', '#F59E0B', '#FFFBEB'], 180);
-  app.spawnFloatText(sPos.x, sPos.y - 24, `✦ ${app.t(label)}`, '#FEF08A', 1.1);
+  app.spawnParticles(sPos.x, sPos.y, 18, ['#FDE047', '#F59E0B', '#FFFBEB'], 150);
   app.markDirty();
 }
 
@@ -416,45 +417,39 @@ function drawExtraSkyPillars(
     const p = dioramaToScreen(dPos.x, dPos.y, tf);
 
     ctx.save();
-    const beamW = 36 + Math.sin(timeSec * 8) * 5;
-    const beamG = ctx.createLinearGradient(p.x - beamW, 0, p.x + beamW, 0);
-    beamG.addColorStop(0, 'rgba(251, 191, 36, 0)');
-    beamG.addColorStop(0.3, `rgba(251, 191, 36, ${(0.28 * alpha).toFixed(3)})`);
-    beamG.addColorStop(0.5, `rgba(255, 253, 224, ${(0.72 * alpha).toFixed(3)})`);
-    beamG.addColorStop(0.7, `rgba(251, 191, 36, ${(0.28 * alpha).toFixed(3)})`);
-    beamG.addColorStop(1, 'rgba(251, 191, 36, 0)');
-    ctx.fillStyle = beamG;
-    ctx.fillRect(p.x - beamW, 0, beamW * 2, p.y + 10);
-
+    ctx.imageSmoothingEnabled = false;
+    // Subtle perimeter celebration rings + rising pixel cross-stars (zero blinding laser rectangle!)
     for (let ring = 0; ring < 2; ring++) {
-      const rp = (prog * 2.1 + ring * 0.45) % 1;
+      const rp = (prog * 1.55 + ring * 0.45) % 1;
       const ra = (1 - rp) * alpha;
-      const rx = 20 + rp * 86;
-      const ry = rx * 0.6;
+      const rx = 24 + rp * 64;
+      const ry = rx * 0.54;
       ctx.strokeStyle =
         ring === 0
-          ? `rgba(254, 240, 138, ${(ra * 0.92).toFixed(3)})`
-          : `rgba(56, 189, 248, ${(ra * 0.8).toFixed(3)})`;
-      ctx.lineWidth = 3 * (1 - rp) + 1;
+          ? `rgba(245, 204, 102, ${(ra * 0.8).toFixed(3)})`
+          : `rgba(125, 211, 252, ${(ra * 0.62).toFixed(3)})`;
+      ctx.lineWidth = 2.2 * (1 - rp) + 0.9;
+      ctx.setLineDash([5, 3]);
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 3, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y + 4, rx, ry, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
 
     if (pillar.label) {
-      const txt = `✦ ${pillar.label} ✦`;
-      ctx.font = fontSpec(900, 12);
-      const tw = Math.max(120, Math.ceil(ctx.measureText(txt).width) + 26);
+      const txt = truncateText(ctx, `◆ ${pillar.label} ◆`, app.viewport.width - 48);
+      ctx.font = fontSpec(800, 11);
+      const tw = Math.min(app.viewport.width - 28, Math.max(112, Math.ceil(ctx.measureText(txt).width) + 22));
       const bx = Math.max(tw * 0.5 + 12, Math.min(app.viewport.width - tw * 0.5 - 12, p.x));
-      const by = Math.max(app.safe.topInset + 96, p.y - 68 - Math.sin(prog * Math.PI) * 8);
+      const by = Math.max(app.safe.topInset + 118, p.y - 62 - Math.sin(prog * Math.PI) * 6);
       ctx.globalAlpha = alpha;
-      drawGlassPill(ctx, bx - tw * 0.5, by - 14, tw, 28, {
-        bg: 'rgba(22, 18, 12, 0.92)',
-        borderColor: '#FBBF24',
-        borderWidth: 1.8,
-        radius: 14,
+      drawImperialPanel(ctx, bx - tw * 0.5, by - 13, tw, 26, {
+        borderColor: '#D4A24C',
+        borderWidth: 1.2,
+        ornate: true,
+        shadowBlur: 6,
       });
-      ctx.fillStyle = '#FEF08A';
+      ctx.fillStyle = '#FEF3C7';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(txt, bx, by + 0.5);
@@ -487,84 +482,23 @@ function drawImperialPanel(
   h: number,
   opts: ImperialPanelOpts = {}
 ): void {
-  const r = opts.radius ?? 9;
-  const bgTop = opts.bgTop ?? 'rgba(30, 23, 17, 0.90)';
-  const bgBottom = opts.bgBottom ?? 'rgba(15, 11, 8, 0.93)';
-  const borderColor = opts.borderColor ?? 'rgba(209, 163, 74, 0.72)';
-  const borderWidth = opts.borderWidth ?? 1.1;
-
-  ctx.save();
-  if ((opts.shadowBlur ?? 8) > 0) {
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-    ctx.shadowBlur = opts.shadowBlur ?? 8;
-    ctx.shadowOffsetY = 2;
-  }
-
-  const grad = ctx.createLinearGradient(x, y, x, y + h);
-  grad.addColorStop(0, bgTop);
-  grad.addColorStop(1, bgBottom);
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  // Inner top specular ivory highlight & optional resource color strip
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.clip();
-  const topSpec = ctx.createLinearGradient(x, y, x, y + Math.min(10, h * 0.4));
-  topSpec.addColorStop(0, 'rgba(255, 246, 214, 0.14)');
-  topSpec.addColorStop(1, 'rgba(255, 246, 214, 0)');
-  ctx.fillStyle = topSpec;
-  ctx.fillRect(x, y, w, Math.min(10, h * 0.4));
-  if (opts.topAccentColor) {
-    ctx.fillStyle = opts.topAccentColor;
-    ctx.fillRect(x + 8, y + 0.5, Math.max(8, w - 16), 2);
-  }
-  ctx.restore();
-
-  // Outer carved bronze ink frame
-  ctx.strokeStyle = 'rgba(10, 7, 4, 0.76)';
-  ctx.lineWidth = 2.0;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, Math.max(0, r - 0.5));
-  ctx.stroke();
-
-  // Inner antique gold hairline bevel
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = borderWidth;
-  ctx.beginPath();
-  ctx.roundRect(x + 1.1, y + 1.1, w - 2.2, h - 2.2, Math.max(0, r - 1.1));
-  ctx.stroke();
-
-  // Optional tiny antique-gold diamond corner studs
-  if (opts.ornate && w >= 64 && h >= 22) {
-    ctx.fillStyle = '#F5D07B';
-    for (const [dx, dy] of [
-      [x + 6, y + h * 0.5],
-      [x + w - 6, y + h * 0.5],
-    ]) {
-      ctx.beginPath();
-      ctx.moveTo(dx, dy - 2.4);
-      ctx.lineTo(dx + 2.4, dy);
-      ctx.lineTo(dx, dy + 2.4);
-      ctx.lineTo(dx - 2.4, dy);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  ctx.restore();
+  drawPixelFrame(ctx, x, y, w, h, {
+    cut: opts.radius !== undefined && opts.radius <= 6 ? 2 : 3,
+    bgTop: opts.bgTop ?? 'rgba(34, 25, 17, 0.93)',
+    bgBottom: opts.bgBottom ?? 'rgba(17, 12, 8, 0.95)',
+    borderColor: opts.borderColor ?? 'rgba(209, 163, 74, 0.78)',
+    borderWidth: opts.borderWidth ?? 1.15,
+    topAccentColor: opts.topAccentColor,
+    ornate: opts.ornate,
+    rivets: !opts.ornate && w >= 68 && h >= 28,
+    offsetShadow: (opts.shadowBlur ?? 8) > 0,
+  });
 }
 
 function drawHarvestBubblePill(ctx: CanvasRenderingContext2D, b: PlacedBubble): void {
-  const bx = b.cx - b.w * 0.5;
-  const by = b.cy + b.bobOffset - b.h * 0.5;
-  const cy = b.cy + b.bobOffset;
+  const bx = Math.round(b.cx - b.w * 0.5);
+  const by = Math.round(b.cy + b.bobOffset - b.h * 0.5);
+  const cy = Math.round(b.cy + b.bobOffset);
 
   ctx.save();
   if (b.pulseScale !== 1) {
@@ -573,96 +507,76 @@ function drawHarvestBubblePill(ctx: CanvasRenderingContext2D, b: PlacedBubble): 
     ctx.translate(-b.cx, -cy);
   }
 
-  let fill: string | CanvasGradient;
-  let border = '#D99B26';
-  let textColor = '#3B2308';
+  let bgTop = '#FFFDF3';
+  let bgBottom = '#F3E3BC';
+  let border = '#C98A22';
+  let textColor = '#3B2006';
   let iconName: VectorIconName | null = 'coin';
   let iconColor = '#B45309';
 
   if (b.kind === 'pop') {
-    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
-    g.addColorStop(0, '#F6FFF8');
-    g.addColorStop(1, '#DCFCE7');
-    fill = g;
+    bgTop = '#F4FFF6';
+    bgBottom = '#D6F5DF';
     border = '#16A34A';
     textColor = '#14532D';
     iconName = 'pop';
     iconColor = '#15803D';
   } else if (b.kind === 'science') {
-    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
-    g.addColorStop(0, '#F5FAFF');
-    g.addColorStop(1, '#DBEAFE');
-    fill = g;
+    bgTop = '#F3F9FF';
+    bgBottom = '#D5E7FC';
     border = '#2563EB';
     textColor = '#1E3A8A';
     iconName = 'sci';
     iconColor = '#1D4ED8';
   } else if (b.kind === 'crisis') {
-    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
-    g.addColorStop(0, '#EF4444');
-    g.addColorStop(1, '#B91C1C');
-    fill = g;
-    border = '#FEF08A';
+    bgTop = '#DC2626';
+    bgBottom = '#991B1B';
+    border = '#FDE047';
     textColor = '#FFFFFF';
     iconName = 'warning';
     iconColor = '#FEF08A';
   } else if (b.kind === 'opportunity') {
-    const g = ctx.createLinearGradient(bx, by, bx + b.w, by + b.h);
-    g.addColorStop(0, '#F59E0B');
-    g.addColorStop(1, '#B45309');
-    fill = g;
-    border = '#FEF9C3';
+    bgTop = '#D97706';
+    bgBottom = '#92400E';
+    border = '#FEF3C7';
     textColor = '#FFFBEB';
     iconName = 'sparkle';
     iconColor = '#FEF9C3';
-  } else {
-    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
-    g.addColorStop(0, '#FFFDF5');
-    g.addColorStop(1, '#F6E6BC');
-    fill = g;
-    border = '#C98A22';
-    textColor = '#451A03';
-    iconName = 'coin';
-    iconColor = '#B45309';
   }
 
-  ctx.shadowColor = 'rgba(15, 10, 4, 0.42)';
-  ctx.shadowBlur = 10;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 3;
-
-  const r = b.h * 0.5;
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, b.w, b.h, r);
+  const cut = 3;
+  // Crisp pixel offset drop shadow
+  ctx.fillStyle = 'rgba(12, 8, 4, 0.42)';
+  traceChamferedRect(ctx, bx, by + 2, b.w, b.h, cut);
   ctx.fill();
 
-  // Tiny downward pointer crest anchoring medallion to the city below
-  ctx.beginPath();
-  ctx.moveTo(b.cx - 4.5, by + b.h - 1.5);
-  ctx.lineTo(b.cx, by + b.h + 4);
-  ctx.lineTo(b.cx + 4.5, by + b.h - 1.5);
-  ctx.closePath();
+  const grad = ctx.createLinearGradient(bx, by, bx, by + b.h);
+  grad.addColorStop(0, bgTop);
+  grad.addColorStop(1, bgBottom);
+  ctx.fillStyle = grad;
+  traceChamferedRect(ctx, bx, by, b.w, b.h, cut);
   ctx.fill();
 
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
+  // Crisp stepped pixel pointer arrow below tag
+  ctx.fillStyle = 'rgba(18, 12, 6, 0.85)';
+  ctx.fillRect(Math.round(b.cx - 4), by + b.h, 8, 2);
+  ctx.fillRect(Math.round(b.cx - 2), by + b.h + 2, 4, 2);
+  ctx.fillStyle = bgBottom;
+  ctx.fillRect(Math.round(b.cx - 3), by + b.h - 1, 6, 2);
+  ctx.fillRect(Math.round(b.cx - 1), by + b.h + 1, 2, 2);
 
-  // Outer bronze ink hairline + rich inner colored rim
-  ctx.strokeStyle = 'rgba(28, 18, 8, 0.55)';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.roundRect(bx + 0.5, by + 0.5, b.w - 1, b.h - 1, Math.max(0, r - 0.5));
+  // Outer pixel ink border + inner color trim
+  ctx.strokeStyle = 'rgba(20, 13, 6, 0.86)';
+  ctx.lineWidth = 2.0;
+  traceChamferedRect(ctx, bx + 0.5, by + 0.5, b.w - 1, b.h - 1, cut);
   ctx.stroke();
 
   ctx.strokeStyle = border;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.roundRect(bx + 1.2, by + 1.2, b.w - 2.4, b.h - 2.4, Math.max(0, r - 1.2));
+  ctx.lineWidth = 1.3;
+  traceChamferedRect(ctx, bx + 1.5, by + 1.5, b.w - 3, b.h - 3, Math.max(0, cut - 1));
   ctx.stroke();
 
-  ctx.font = fontSpec(900, 10.4);
+  ctx.font = fontSpec(900, 10.2);
   const txtW = ctx.measureText(b.label).width;
   const iconSz = iconName ? 11 : 0;
   const gap = iconName ? 3.5 : 0;
@@ -2106,35 +2020,41 @@ function drawNavBadge(
   icon: VectorIconName | null,
   style: 'red' | 'packs'
 ): void {
-  const h = 16;
+  const h = 15;
   ctx.save();
-  ctx.font = fontSpec(800, 9.2);
+  ctx.font = fontSpec(900, 8.8);
   const tw = text ? Math.ceil(ctx.measureText(text).width) : 0;
-  const w = icon ? 16 : Math.max(16, tw + 9);
-  const x = cx - w * 0.5;
-  const y = cy - h * 0.5;
+  const w = icon ? 15 : Math.max(15, tw + 8);
+  const x = Math.round(cx - w * 0.5);
+  const y = Math.round(cy - h * 0.5);
+
+  // Crisp square chamfered pixel RPG badge (replaces iOS circular red dot!)
+  ctx.fillStyle = '#0b0704';
+  traceChamferedRect(ctx, x - 0.5, y + 1, w + 1, h + 1, 2);
+  ctx.fill();
 
   if (style === 'packs') {
-    ctx.fillStyle = '#0F172A';
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, h * 0.5);
+    ctx.fillStyle = '#19120b';
+    traceChamferedRect(ctx, x, y, w, h, 2);
     ctx.fill();
-    ctx.strokeStyle = '#FDE047';
+    ctx.strokeStyle = '#F5D07B';
     ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.roundRect(x + 0.6, y + 0.6, w - 1.2, h - 1.2, h * 0.5 - 0.6);
+    traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, 1.5);
     ctx.stroke();
-    ctx.fillStyle = '#FDE047';
+    ctx.fillStyle = '#FEF08A';
   } else {
-    ctx.fillStyle = '#DC2626';
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, h * 0.5);
+    ctx.fillStyle = '#B91C1C';
+    traceChamferedRect(ctx, x, y, w, h, 2);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#FDE68A';
+    ctx.lineWidth = 1.0;
+    traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, 1.5);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
   }
 
   if (icon) {
-    drawVectorIcon(ctx, icon, cx, cy, 9.5, '#FFFFFF', 1.6);
+    drawVectorIcon(ctx, icon, cx, cy, 9, '#FFFDF5', 1.6);
   } else if (text) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -2144,36 +2064,35 @@ function drawNavBadge(
 }
 
 /**
- * Renders the pure-white 68px + safe.bottomInset Bottom Navigation Bar with monochrome
- * vector icons, warm cream `#F3ECE1` active pill, and raised luminous 3D gold PACKS button.
+ * Renders the Carved Dark-Oak & Burnished-Gold HD-2D Command Dock (replaces flat white iOS tab bar)
+ * with chamfered RPG command plaques and a raised Antique-Gold Relic Chest PACKS crest.
  */
 export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
   const layout = getRealmHudLayout(app);
   const nav = layout.navBar;
   const s = app.state;
 
-  // 1. Warm illuminated parchment bar with engraved antique-gold top trim
+  // 1. Dark carved-oak RPG command dock with double antique-gold top rail
   ctx.save();
-  ctx.shadowColor = 'rgba(20, 14, 6, 0.24)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = -4;
   const navGrad = ctx.createLinearGradient(nav.x, nav.y, nav.x, nav.y + nav.h);
-  navGrad.addColorStop(0, '#FBF5E8');
-  navGrad.addColorStop(1, '#EFE3CC');
+  navGrad.addColorStop(0, '#241a11');
+  navGrad.addColorStop(0.5, '#19120c');
+  navGrad.addColorStop(1, '#110c07');
   ctx.fillStyle = navGrad;
   ctx.fillRect(nav.x, nav.y, nav.w, nav.h);
+
+  // Subtle top outer shadow + triple pixel-engraved antique-gold trim bar
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillRect(nav.x, nav.y - 2, nav.w, 2);
+  ctx.fillStyle = '#C9983E';
+  ctx.fillRect(nav.x, nav.y, nav.w, 1.8);
+  ctx.fillStyle = '#523816';
+  ctx.fillRect(nav.x, nav.y + 1.8, nav.w, 1.2);
+  ctx.fillStyle = 'rgba(255, 245, 206, 0.12)';
+  ctx.fillRect(nav.x, nav.y + 3, nav.w, 1);
   ctx.restore();
 
-  // Double engraved antique gold & warm ivory top divider rule
-  ctx.save();
-  ctx.fillStyle = '#C79B46';
-  ctx.fillRect(nav.x, nav.y, nav.w, 1.5);
-  ctx.fillStyle = 'rgba(255, 253, 245, 0.85)';
-  ctx.fillRect(nav.x, nav.y + 1.5, nav.w, 1);
-  ctx.restore();
-
-  // 2. Four side tabs: Realm, Council, Tech, War
+  // 2. Four carved brass/obsidian RPG command plaques: Realm, Council, Tech, War
   const sideTabs: {
     id: Exclude<NativeMainTab, 'packs'>;
     icon: VectorIconName;
@@ -2211,39 +2130,41 @@ export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppCon
     const isActive = !app.packModal.open && app.activeTab === tab.id;
 
     if (isActive) {
-      // Warm gilded parchment crest pill with antique-gold accent underline
-      ctx.save();
-      const actG = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
-      actG.addColorStop(0, '#F6E8CC');
-      actG.addColorStop(1, '#E8D2A7');
-      ctx.fillStyle = actG;
-      ctx.beginPath();
-      ctx.roundRect(r.x + 2, r.y, r.w - 4, r.h, 11);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(180, 125, 38, 0.52)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = '#B45309';
-      ctx.beginPath();
-      ctx.roundRect(r.x + r.w * 0.5 - 12, r.y + r.h - 4, 24, 2.4, 1.2);
-      ctx.fill();
-      ctx.restore();
+      drawPixelFrame(ctx, r.x + 2, r.y + 1, r.w - 4, r.h - 2, {
+        cut: 3,
+        bgTop: '#47321b',
+        bgBottom: '#2a1d0f',
+        borderColor: '#F3CA6B',
+        borderWidth: 1.25,
+        topAccentColor: '#FDE68A',
+        rivets: false,
+        offsetShadow: false,
+      });
+    } else {
+      drawPixelFrame(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, {
+        cut: 2,
+        bgTop: 'rgba(38, 28, 19, 0.55)',
+        bgBottom: 'rgba(22, 16, 10, 0.65)',
+        borderColor: 'rgba(166, 127, 64, 0.28)',
+        borderWidth: 0.9,
+        offsetShadow: false,
+      });
     }
 
-    const fg = isActive ? '#6E3208' : '#5E5343';
+    const fg = isActive ? '#FEF3C7' : '#BFA984';
     const cx = r.x + r.w * 0.5;
-    drawVectorIcon(ctx, tab.icon, cx, r.y + 18, 19, fg, 2);
+    drawVectorIcon(ctx, tab.icon, cx, r.y + 18, 18, fg, 2);
 
     ctx.save();
     ctx.fillStyle = fg;
-    ctx.font = fontSpec(800, 9.8);
+    ctx.font = fontSpec(800, 9.6);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(app.tr(tab.labelKey), cx, r.y + 39);
     ctx.restore();
 
     if (tab.badgeText || tab.badgeIcon) {
-      drawNavBadge(ctx, r.x + r.w - 11, r.y + 7, tab.badgeText ?? null, tab.badgeIcon ?? null, 'red');
+      drawNavBadge(ctx, r.x + r.w - 9, r.y + 7, tab.badgeText ?? null, tab.badgeIcon ?? null, 'red');
     }
 
     app.hits.addHit(`nav-${tab.id}`, r.x, nav.y, r.w, BOTTOM_NAV_BASE_H, () => {
@@ -2254,52 +2175,25 @@ export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppCon
     });
   }
 
-  // 3. Raised Center Luminous 3D Gold PACKS Button (-12px protrusion above nav!)
+  // 3. Raised Center Royal Antique-Gold Pixel Relic Chest PACKS Crest (NO rounded iOS FAB!)
   const pr = layout.navTabs.packs;
-  const radius = 16;
-
   ctx.save();
-  const grad = ctx.createLinearGradient(pr.x, pr.y, pr.x + pr.w * 0.75, pr.y + pr.h);
-  grad.addColorStop(0.0, '#FBBF24');
-  grad.addColorStop(0.55, '#D97706');
-  grad.addColorStop(1.0, '#B45309');
+  drawPixelFrame(ctx, pr.x, pr.y, pr.w, pr.h, {
+    cut: 5,
+    bgTop: '#D99422',
+    bgBottom: '#8C4D0B',
+    borderColor: '#FEF0B3',
+    outerInk: '#0c0703',
+    borderWidth: 1.6,
+    topAccentColor: '#FFFBEB',
+    rivets: true,
+    offsetShadow: true,
+  });
 
-  ctx.shadowColor = 'rgba(184, 108, 14, 0.48)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(pr.x, pr.y, pr.w, pr.h, radius);
-  ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  // Glossy top bevel highlight clipped inside card
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(pr.x, pr.y, pr.w, pr.h, radius);
-  ctx.clip();
-  const sheen = ctx.createLinearGradient(pr.x, pr.y, pr.x, pr.y + pr.h * 0.48);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.30)');
-  sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(pr.x, pr.y, pr.w, pr.h * 0.48);
-  ctx.restore();
-
-  // Crisp cream/white highlight border (`#FFF5D6`)
-  ctx.strokeStyle = '#FFF5D6';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(pr.x + 1, pr.y + 1, pr.w - 2, pr.h - 2, radius - 1);
-  ctx.stroke();
-
-  // Crisp white `pack` vector icon + bold `PACKS` label
+  // Subtle inner dark recessed emblem frame behind icon
   const pcx = pr.x + pr.w * 0.5;
-  drawVectorIcon(ctx, 'pack', pcx, pr.y + 25, 20, '#FFFFFF', 2);
-  ctx.fillStyle = '#FFFFFF';
+  drawVectorIcon(ctx, 'pack', pcx, pr.y + 25, 20, '#FFFBEB', 2.1);
+  ctx.fillStyle = '#FFFBEB';
   ctx.font = fontSpec(900, 10);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -2308,7 +2202,7 @@ export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
   const totalPackBadge = s.packsAvailable + (s.onlinePacksReady ?? 0);
   if (totalPackBadge > 0) {
-    drawNavBadge(ctx, pr.x + pr.w - 4, pr.y + 4, String(totalPackBadge), null, 'packs');
+    drawNavBadge(ctx, pr.x + pr.w - 4, pr.y + 5, String(totalPackBadge), null, 'packs');
   }
 
   app.hits.addHit('nav-packs', pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4, () => {
@@ -2403,63 +2297,93 @@ export function renderFxOverlay(ctx: CanvasRenderingContext2D, app: NativeAppCon
     if (ageSec >= 3.6) {
       app.engine.clearFxBanner();
     } else {
-      const enterP = Math.min(1, ageSec / 0.24);
-      const slideY = (1 - enterP) * -12;
-      const bx = 14;
-      const bw = w - 28;
-      const bh = 54;
-      const by = nextBannerY + slideY;
+      // HD-2D Imperial Chronicle Proclamation Scroll (replaces clunky iOS push-notification banner!)
+      const enterP = Math.min(1, ageSec / 0.22);
+      const exitP = ageSec > 3.15 ? Math.max(0, (3.6 - ageSec) / 0.45) : 1;
+      const slideY = (1 - enterP) * -10;
+      const bx = 12;
+      const bw = w - 24;
+      const bh = 46;
+      const by = Math.round(nextBannerY + slideY);
+
+      const accent =
+        banner.type === 'tech_unlock' || banner.type === 'eureka'
+          ? { rim: '#60A5FA', crestBg: '#172554', icon: 'sci' as VectorIconName, titleCol: '#BAE6FD' }
+          : banner.type === 'crisis_win'
+          ? { rim: '#4ADE80', crestBg: '#14532D', icon: 'check' as VectorIconName, titleCol: '#BBF7D0' }
+          : banner.type === 'crisis_fail'
+          ? { rim: '#F87171', crestBg: '#7F1D1D', icon: 'warning' as VectorIconName, titleCol: '#FECACA' }
+          : banner.type === 'policy' || banner.type === 'ascend' || banner.type === 'star_up'
+          ? { rim: '#C084FC', crestBg: '#3B0764', icon: 'sparkle' as VectorIconName, titleCol: '#F5D0FE' }
+          : { rim: '#EAB308', crestBg: '#451A03', icon: 'crown' as VectorIconName, titleCol: '#FEF08A' };
 
       ctx.save();
-      ctx.globalAlpha = enterP;
-      const bg = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
-      bg.addColorStop(0, 'rgba(24, 32, 47, 0.96)');
-      bg.addColorStop(1, 'rgba(92, 52, 12, 0.95)');
+      ctx.globalAlpha = enterP * exitP;
 
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-      ctx.shadowBlur = 24;
-      ctx.shadowOffsetY = 8;
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.roundRect(bx, by, bw, bh, 14);
-      ctx.fill();
+      // Subtle gilded scroll ribbon end-caps flanking the proclamation plaque
+      ctx.fillStyle = '#0c0804';
+      ctx.fillRect(bx - 3, by + 7, 4, bh - 14);
+      ctx.fillRect(bx + bw - 1, by + 7, 4, bh - 14);
+      ctx.fillStyle = accent.rim;
+      ctx.fillRect(bx - 2, by + 9, 2, bh - 18);
+      ctx.fillRect(bx + bw, by + 9, 2, bh - 18);
 
-      ctx.shadowColor = 'rgba(251, 191, 36, 0.36)';
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 0;
-      ctx.strokeStyle = '#FBBF24';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(bx + 1, by + 1, bw - 2, bh - 2, 13);
-      ctx.stroke();
+      drawPixelFrame(ctx, bx, by, bw, bh, {
+        cut: 4,
+        bgTop: 'rgba(34, 24, 15, 0.96)',
+        bgBottom: 'rgba(18, 12, 8, 0.97)',
+        borderColor: accent.rim,
+        borderWidth: 1.35,
+        topAccentColor: accent.rim,
+        rivets: true,
+        offsetShadow: true,
+      });
 
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
+      // Left pixel-framed Heraldic Emblem Crest (28x28)
+      const crestSz = 28;
+      const crestX = bx + 9;
+      const crestY = by + Math.round((bh - crestSz) * 0.5);
+      drawPixelFrame(ctx, crestX, crestY, crestSz, crestSz, {
+        cut: 2,
+        bgTop: accent.crestBg,
+        bgBottom: '#0e0906',
+        borderColor: accent.rim,
+        borderWidth: 1.1,
+        offsetShadow: false,
+      });
+      drawVectorIcon(ctx, accent.icon, crestX + crestSz * 0.5, crestY + crestSz * 0.5, 14, accent.titleCol, 2.0);
 
-      // Close pill button on right (`#E6DFD1` with vector `close` icon)
-      const closeR = 12;
-      const closeCx = bx + bw - 22;
-      const closeCy = by + bh * 0.5;
-      ctx.fillStyle = '#E6DFD1';
-      ctx.beginPath();
-      ctx.arc(closeCx, closeCy, closeR, 0, Math.PI * 2);
-      ctx.fill();
-      drawVectorIcon(ctx, 'close', closeCx, closeCy, 11, '#475569', 2.2);
+      // Compact square pixel-beveled close button on right (NO iOS circular gray dot!)
+      const closeSz = 20;
+      const closeX = bx + bw - closeSz - 9;
+      const closeY = by + Math.round((bh - closeSz) * 0.5);
+      const closeCx = closeX + closeSz * 0.5;
+      const closeCy = closeY + closeSz * 0.5;
+      drawPixelFrame(ctx, closeX, closeY, closeSz, closeSz, {
+        cut: 2,
+        bgTop: '#322417',
+        bgBottom: '#1c140c',
+        borderColor: 'rgba(209, 163, 74, 0.55)',
+        borderWidth: 1.0,
+        offsetShadow: false,
+      });
+      drawVectorIcon(ctx, 'close', closeCx, closeCy, 9.5, '#E6D5B8', 2.0);
 
-      // Left title + subtitle
-      const maxTxtW = bw - 54;
+      // Chronicle title + subtitle
+      const txtX = crestX + crestSz + 9;
+      const maxTxtW = Math.max(80, closeX - txtX - 8);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = fontSpec(900, 12.2);
-      ctx.fillStyle = '#FEF08A';
-      ctx.fillText(truncateText(ctx, `✦ ${app.t(banner.title)}`, maxTxtW), bx + 13, by + 19);
+      ctx.font = fontSpec(900, 11.4);
+      ctx.fillStyle = accent.titleCol;
+      ctx.fillText(truncateText(ctx, app.t(banner.title), maxTxtW), txtX, by + 16);
 
-      ctx.font = fontSpec(600, 10.5);
-      ctx.fillStyle = '#E2E8F0';
-      ctx.fillText(truncateText(ctx, app.t(banner.subtitle), maxTxtW), bx + 13, by + 37);
+      ctx.font = fontSpec(600, 9.8);
+      ctx.fillStyle = '#E5D8BF';
+      ctx.fillText(truncateText(ctx, app.t(banner.subtitle), maxTxtW), txtX, by + 32);
       ctx.restore();
 
-      app.hits.addHit('fx-banner-close', closeCx - 18, closeCy - 18, 36, 36, () => {
+      app.hits.addHit('fx-banner-close', closeX - 8, closeY - 8, closeSz + 16, closeSz + 16, () => {
         app.audio.playClick();
         app.engine.clearFxBanner();
         app.markDirty();
@@ -2471,40 +2395,42 @@ export function renderFxOverlay(ctx: CanvasRenderingContext2D, app: NativeAppCon
     lastHandledFxBannerId = 0;
   }
 
-  // 4. Generic Short Toast Pill (`app.fx.toast`, cleanly below Row 2 HUD / Eureka Banner)
+  // 4. Chronicle Dispatch Toast Ribbon (`app.fx.toast`, stepped HD-2D pixel ribbon below HUD)
   if (fx.toast) {
     const t = fx.toast.elapsed / Math.max(0.01, fx.toast.duration);
     const alpha = t < 0.12 ? t / 0.12 : t > 0.8 ? (1 - t) / 0.2 : 1;
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    ctx.font = fontSpec(700, 11.5);
-    const label = truncateText(ctx, fx.toast.text, w - 56);
-    const tw = Math.min(w - 28, Math.ceil(ctx.measureText(label).width) + 28);
-    const tx = (w - tw) * 0.5;
-    const ty = nextBannerY;
+    ctx.font = fontSpec(800, 10.6);
+    const label = truncateText(ctx, fx.toast.text, w - 62);
+    const tw = Math.min(w - 28, Math.ceil(ctx.measureText(label).width) + 34);
+    const th = 28;
+    const tx = Math.round((w - tw) * 0.5);
+    const ty = Math.round(nextBannerY);
 
-    drawGlassPill(ctx, tx, ty, tw, 32, {
-      bg: 'rgba(15, 23, 38, 0.94)',
-      borderColor: fx.toast.color || '#FBBF24',
-      borderWidth: 1.5,
-      radius: 16,
-      shadowColor: 'rgba(0, 0, 0, 0.4)',
-      shadowBlur: 14,
+    drawPixelFrame(ctx, tx, ty, tw, th, {
+      cut: 3,
+      bgTop: 'rgba(32, 23, 15, 0.95)',
+      bgBottom: 'rgba(16, 11, 7, 0.97)',
+      borderColor: fx.toast.color || '#D4A24C',
+      borderWidth: 1.25,
+      ornate: true,
+      offsetShadow: true,
     });
-    ctx.fillStyle = '#FFFBEB';
+    ctx.fillStyle = '#FFF6DF';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, w * 0.5, ty + 16.5);
+    ctx.fillText(label, w * 0.5, ty + th * 0.5 + 0.5);
     ctx.restore();
   }
 
-  // 5. Power Surge Banner (`✦ POWER ▲ +XXX`)
+  // 5. Imperial Might Power Surge Crest (`◆ POWER ▲ +XXX ◆`)
   if (fx.powerSurge) {
     const ps = fx.powerSurge;
     const t = Math.min(1, ps.elapsed / Math.max(0.01, ps.duration));
     const alpha = t < 0.16 ? t / 0.16 : t > 0.75 ? (1 - t) / 0.25 : 1;
-    const scale = t < 0.18 ? 0.78 + (t / 0.18) * 0.3 : 1.08 - ((t - 0.18) / 0.82) * 0.1;
-    const riseY = t * 34;
+    const scale = t < 0.18 ? 0.82 + (t / 0.18) * 0.24 : 1.06 - ((t - 0.18) / 0.82) * 0.08;
+    const riseY = t * 30;
 
     const text =
       ps.label || app.tr('fx.power_surge', { delta: fmtCompact(Math.abs(ps.delta)) });
@@ -2513,27 +2439,19 @@ export function renderFxOverlay(ctx: CanvasRenderingContext2D, app: NativeAppCon
     ctx.translate(w * 0.5, h * 0.42 - riseY);
     ctx.scale(scale, scale);
 
-    ctx.font = fontSpec(900, 14);
-    const bw = Math.min(w - 36, Math.ceil(ctx.measureText(text).width) + 36);
-    const bh = 38;
-    const g = ctx.createLinearGradient(-bw * 0.5, -bh * 0.5, bw * 0.5, bh * 0.5);
-    g.addColorStop(0, 'rgba(16, 24, 38, 0.96)');
-    g.addColorStop(1, 'rgba(146, 64, 14, 0.95)');
-
-    ctx.shadowColor = 'rgba(251, 191, 36, 0.55)';
-    ctx.shadowBlur = 24;
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, 14);
-    ctx.fill();
-
-    ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#FEF08A';
+    ctx.font = fontSpec(900, 12.6);
+    const bw = Math.min(w - 36, Math.ceil(ctx.measureText(text).width) + 46);
+    const bh = 34;
+    drawPixelFrame(ctx, -bw * 0.5, -bh * 0.5, bw, bh, {
+      cut: 4,
+      bgTop: 'rgba(72, 24, 16, 0.96)',
+      bgBottom: 'rgba(28, 12, 8, 0.97)',
+      borderColor: '#F5CB5C',
+      borderWidth: 1.5,
+      ornate: true,
+      offsetShadow: true,
+    });
+    ctx.fillStyle = '#FEF3C7';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 0, 0.5);

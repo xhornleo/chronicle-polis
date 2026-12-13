@@ -9,21 +9,159 @@ export const FONT_SANS =
   '"PingFang SC", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
 
 export const UI_COLORS = {
-  sheetBg: '#f6f2e9',
-  cardBg: '#ffffff',
-  cardBorder: '#e4ddd0',
-  ink: '#18202f',
-  inkSoft: '#5c6678',
-  gold: '#c9861c',
-  goldBright: '#fcd34d',
+  sheetBg: '#f3ebd8',
+  cardBg: '#fbf6ea',
+  cardBorder: '#cbb997',
+  ink: '#1e160d',
+  inkSoft: '#5d503d',
+  gold: '#b87a14',
+  goldBright: '#f5d07b',
   blue: '#2563eb',
-  crimson: '#c93333',
+  crimson: '#b91c1c',
   emerald: '#15803d',
-  cyan: '#0891b2',
+  cyan: '#0e7490',
   purple: '#7c3aed',
-  hudGlass: 'rgba(15, 23, 38, 0.84)',
-  hudGlassSoft: 'rgba(13, 21, 35, 0.76)',
+  hudGlass: 'rgba(24, 18, 12, 0.92)',
+  hudGlassSoft: 'rgba(20, 14, 10, 0.84)',
 } as const;
+
+/**
+ * Traces a crisp octagonal pixel-RPG chamfered rectangle (replaces soft iOS pill/app curves).
+ */
+export function traceChamferedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  cut: number | [number, number, number, number] = 3
+): void {
+  const maxC = Math.max(0, Math.min(w * 0.45, h * 0.45));
+  const [tl, tr, br, bl] = Array.isArray(cut)
+    ? [Math.min(maxC, cut[0]), Math.min(maxC, cut[1]), Math.min(maxC, cut[2]), Math.min(maxC, cut[3])]
+    : [Math.min(maxC, cut), Math.min(maxC, cut), Math.min(maxC, cut), Math.min(maxC, cut)];
+  ctx.beginPath();
+  ctx.moveTo(x + tl, y);
+  ctx.lineTo(x + w - tr, y);
+  if (tr > 0) ctx.lineTo(x + w, y + tr);
+  ctx.lineTo(x + w, y + h - br);
+  if (br > 0) ctx.lineTo(x + w - br, y + h);
+  ctx.lineTo(x + bl, y + h);
+  if (bl > 0) ctx.lineTo(x, y + h - bl);
+  ctx.lineTo(x, y + tl);
+  if (tl > 0) ctx.lineTo(x + tl, y);
+  ctx.closePath();
+}
+
+export interface PixelFrameOpts {
+  cut?: number | [number, number, number, number];
+  bgTop?: string;
+  bgBottom?: string;
+  borderColor?: string;
+  outerInk?: string;
+  borderWidth?: number;
+  topAccentColor?: string;
+  rivets?: boolean;
+  ornate?: boolean;
+  offsetShadow?: boolean;
+}
+
+/**
+ * Authentic Octopath HD-2D / Pixel RPG stepped-corner window frame:
+ * crisp chamfered corners, dark pixel ink outline, burnished antique-gold inner trim,
+ * tactile top bevel highlight, and optional pixel corner rivets / side diamond studs.
+ */
+export function drawPixelFrame(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts: PixelFrameOpts = {}
+): void {
+  const cut = opts.cut ?? 3;
+  const bgTop = opts.bgTop ?? 'rgba(34, 25, 17, 0.94)';
+  const bgBottom = opts.bgBottom ?? 'rgba(18, 13, 9, 0.96)';
+  const borderColor = opts.borderColor ?? '#C9983E';
+  const outerInk = opts.outerInk ?? 'rgba(11, 7, 4, 0.92)';
+  const borderWidth = opts.borderWidth ?? 1.15;
+
+  ctx.save();
+  // Crisp pixel offset drop shadow (NO mushy iOS blur!)
+  if (opts.offsetShadow !== false) {
+    ctx.fillStyle = 'rgba(8, 5, 3, 0.38)';
+    traceChamferedRect(ctx, x, y + 2, w, h, cut);
+    ctx.fill();
+  }
+
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0, bgTop);
+  grad.addColorStop(1, bgBottom);
+  ctx.fillStyle = grad;
+  traceChamferedRect(ctx, x, y, w, h, cut);
+  ctx.fill();
+
+  // Inner top pixel specular edge & optional top ledger color bar
+  ctx.save();
+  traceChamferedRect(ctx, x, y, w, h, cut);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255, 246, 214, 0.12)';
+  ctx.fillRect(x + 2, y + 1.5, Math.max(2, w - 4), 1.5);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.fillRect(x + 2, y + h - 2.5, Math.max(2, w - 4), 2);
+  if (opts.topAccentColor) {
+    ctx.fillStyle = opts.topAccentColor;
+    ctx.fillRect(x + 4, y + 1, Math.max(4, w - 8), 2);
+  }
+  ctx.restore();
+
+  // Outer crisp dark pixel ink outline
+  ctx.strokeStyle = outerInk;
+  ctx.lineWidth = 2.0;
+  traceChamferedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, cut);
+  ctx.stroke();
+
+  // Inner antique-gold / brass frame rim
+  const innerCut = Array.isArray(cut)
+    ? ([Math.max(0, cut[0] - 1), Math.max(0, cut[1] - 1), Math.max(0, cut[2] - 1), Math.max(0, cut[3] - 1)] as [
+        number,
+        number,
+        number,
+        number,
+      ])
+    : Math.max(0, cut - 1);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = borderWidth;
+  traceChamferedRect(ctx, x + 1.4, y + 1.4, w - 2.8, h - 2.8, innerCut);
+  ctx.stroke();
+
+  // Crisp 2x2px antique brass corner rivets
+  if (opts.rivets && w >= 28 && h >= 18) {
+    ctx.fillStyle = '#F5D88E';
+    ctx.fillRect(Math.round(x + 3.5), Math.round(y + 3.5), 2, 2);
+    ctx.fillRect(Math.round(x + w - 5.5), Math.round(y + 3.5), 2, 2);
+    ctx.fillRect(Math.round(x + 3.5), Math.round(y + h - 5.5), 2, 2);
+    ctx.fillRect(Math.round(x + w - 5.5), Math.round(y + h - 5.5), 2, 2);
+  }
+
+  // Optional side pixel diamond filigree studs
+  if (opts.ornate && w >= 68 && h >= 20) {
+    ctx.fillStyle = '#F5D07B';
+    for (const [dx, dy] of [
+      [x + 6, y + h * 0.5],
+      [x + w - 6, y + h * 0.5],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 2.2);
+      ctx.lineTo(dx + 2.2, dy);
+      ctx.lineTo(dx, dy + 2.2);
+      ctx.lineTo(dx - 2.2, dy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
 
 export function fontSpec(weight: number | string, sizePx: number, family = FONT_SANS): string {
   return `${weight} ${sizePx}px ${family}`;
@@ -87,7 +225,7 @@ export function drawLinearPill(
   colors: readonly string[],
   opts: LinearPillOpts = {}
 ): void {
-  const r = opts.radius ?? h * 0.5;
+  const cut = Math.min(4, Math.max(1.5, (opts.radius ?? 4) * 0.35));
   ctx.save();
 
   const grad = opts.vertical
@@ -103,25 +241,19 @@ export function drawLinearPill(
   }
 
   if (opts.shadowColor && (opts.shadowBlur ?? 0) > 0) {
-    ctx.shadowColor = opts.shadowColor;
-    ctx.shadowBlur = opts.shadowBlur ?? 10;
-    ctx.shadowOffsetY = opts.shadowOffsetY ?? 3;
+    ctx.fillStyle = 'rgba(14, 9, 4, 0.24)';
+    traceChamferedRect(ctx, x, y + 2, w, h, cut);
+    ctx.fill();
   }
 
   ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, cut);
   ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
 
   if (opts.borderColor) {
     ctx.strokeStyle = opts.borderColor;
-    ctx.lineWidth = opts.borderWidth ?? 1;
-    ctx.beginPath();
-    ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, Math.max(0, r - 0.5));
+    ctx.lineWidth = opts.borderWidth ?? 1.1;
+    traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, Math.max(0, cut - 0.5));
     ctx.stroke();
   }
 
@@ -158,63 +290,55 @@ export function drawGlossyButton(
   h: number,
   opts: GlossyButtonOpts
 ): void {
-  const r = opts.radius ?? Math.min(14, h * 0.5);
+  const cut = Math.min(4, Math.max(2, Math.round(h * 0.1)));
   const disabled = Boolean(opts.disabled);
   const colors = disabled
-    ? ['#cbd5e1', '#94a3b8']
-    : opts.colors ?? ['#fef08a', '#f59e0b', '#d97706'];
-  const textColor = disabled ? '#475569' : opts.textColor ?? '#1a1204';
+    ? ['#cfc6b4', '#b5aa96']
+    : opts.colors ?? ['#e7b547', '#c57f16', '#9a5a0a'];
+  const textColor = disabled ? '#6b6050' : opts.textColor ?? '#1a1204';
   const borderColor = disabled
-    ? 'rgba(148, 163, 184, 0.6)'
-    : opts.borderColor ?? 'rgba(255, 251, 235, 0.85)';
+    ? 'rgba(138, 126, 108, 0.7)'
+    : opts.borderColor ?? 'rgba(255, 245, 204, 0.86)';
 
   ctx.save();
 
-  // Outer glow + main multi-stop fill
+  // Crisp pixel RPG offset shadow
+  if (!disabled) {
+    ctx.fillStyle = 'rgba(14, 9, 4, 0.34)';
+    traceChamferedRect(ctx, x, y + 2, w, h, cut);
+    ctx.fill();
+  }
+
   const grad = opts.vertical
     ? ctx.createLinearGradient(x, y, x, y + h)
     : ctx.createLinearGradient(x, y, x + w, y);
   colors.forEach((c, idx) => grad.addColorStop(idx / Math.max(1, colors.length - 1), c));
 
-  if (!disabled && (opts.glowColor || opts.glowBlur)) {
-    ctx.shadowColor = opts.glowColor ?? 'rgba(245, 158, 11, 0.45)';
-    ctx.shadowBlur = opts.glowBlur ?? 18;
-    ctx.shadowOffsetY = 4;
-  }
-
   ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, cut);
   ctx.fill();
 
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  // Clip inside button for top specular highlight + subtle bottom bevel lip
+  // Clipped crisp 2px pixel highlight top bar + 2.5px tactile pixel bevel bottom lip
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, cut);
   ctx.clip();
-
   if (!disabled) {
-    const sheen = ctx.createLinearGradient(x, y, x, y + h * 0.52);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
-    sheen.addColorStop(1, 'rgba(255, 255, 255, 0.02)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(x, y, w, h * 0.52);
-
-    // Bottom tactile lip
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-    ctx.fillRect(x, y + h - 3, w, 3);
+    ctx.fillStyle = 'rgba(255, 255, 240, 0.28)';
+    ctx.fillRect(x, y + 1, w, 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillRect(x, y + h - 2.5, w, 2.5);
   }
   ctx.restore();
 
-  // Crisp outer rim
+  // Outer dark pixel ink outline + inner highlight trim
+  ctx.strokeStyle = disabled ? 'rgba(92, 82, 68, 0.5)' : 'rgba(20, 12, 4, 0.72)';
+  ctx.lineWidth = 1.6;
+  traceChamferedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, cut);
+  ctx.stroke();
+
   ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.7, y + 0.7, w - 1.4, h - 1.4, Math.max(0, r - 0.7));
+  ctx.lineWidth = 1.0;
+  traceChamferedRect(ctx, x + 1.5, y + 1.5, w - 3, h - 3, Math.max(0, cut - 1));
   ctx.stroke();
 
   // Label (+ optional icon + optional sublabel)
@@ -225,7 +349,7 @@ export function drawGlossyButton(
   ctx.textBaseline = 'middle';
 
   const hasSub = Boolean(opts.sublabel);
-  const labelY = hasSub ? y + h * 0.4 : y + h * 0.51;
+  const labelY = hasSub ? y + h * 0.4 : y + h * 0.5;
   const iconSize = opts.icon ? opts.iconSize ?? Math.round(fontSize * 1.08) : 0;
   const gap = opts.icon ? 6 : 0;
   const textW = ctx.measureText(opts.label).width;
@@ -240,7 +364,7 @@ export function drawGlossyButton(
 
   if (opts.sublabel) {
     ctx.font = fontSpec(600, Math.max(9.5, fontSize - 3.5));
-    ctx.fillStyle = opts.sublabelColor ?? (disabled ? '#64748b' : 'rgba(26, 18, 4, 0.74)');
+    ctx.fillStyle = opts.sublabelColor ?? (disabled ? '#6b6050' : 'rgba(26, 18, 4, 0.78)');
     ctx.textAlign = 'center';
     ctx.fillText(opts.sublabel, x + w * 0.5, y + h * 0.72);
   }
@@ -269,41 +393,31 @@ export function drawGlassPill(
   h: number,
   opts: GlassPillOpts = {}
 ): void {
-  const r = opts.radius ?? h * 0.5;
+  const cut = Math.min(4, Math.max(2, (opts.radius ?? 4) * 0.3));
   ctx.save();
 
   if (opts.shadowColor && (opts.shadowBlur ?? 0) > 0) {
-    ctx.shadowColor = opts.shadowColor;
-    ctx.shadowBlur = opts.shadowBlur ?? 10;
-    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = 'rgba(10, 7, 4, 0.32)';
+    traceChamferedRect(ctx, x, y + 2, w, h, cut);
+    ctx.fill();
   }
 
   ctx.fillStyle = opts.bg ?? UI_COLORS.hudGlass;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  traceChamferedRect(ctx, x, y, w, h, cut);
   ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
 
   if (opts.topSheen !== false) {
     ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    traceChamferedRect(ctx, x, y, w, h, cut);
     ctx.clip();
-    const g = ctx.createLinearGradient(x, y, x, y + h * 0.5);
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.11)');
-    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x, y, w, h * 0.5);
+    ctx.fillStyle = 'rgba(255, 245, 214, 0.10)';
+    ctx.fillRect(x + 1, y + 1, Math.max(2, w - 2), 1.5);
     ctx.restore();
   }
 
-  ctx.strokeStyle = opts.borderColor ?? 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = opts.borderWidth ?? 1;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, Math.max(0, r - 0.5));
+  ctx.strokeStyle = opts.borderColor ?? 'rgba(201, 152, 62, 0.65)';
+  ctx.lineWidth = opts.borderWidth ?? 1.1;
+  traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, Math.max(0, cut - 0.5));
   ctx.stroke();
 
   ctx.restore();
@@ -355,27 +469,53 @@ export function drawShadowCard(
   h: number,
   opts: ShadowCardOpts = {}
 ): void {
-  const r = opts.radius ?? 14;
+  const rawR = opts.radius ?? 4;
+  const cut: number | [number, number, number, number] = Array.isArray(rawR)
+    ? [
+        rawR[0] > 0 ? Math.min(6, Math.max(2, Math.round(rawR[0] * 0.3))) : 0,
+        rawR[1] > 0 ? Math.min(6, Math.max(2, Math.round(rawR[1] * 0.3))) : 0,
+        rawR[2] > 0 ? Math.min(6, Math.max(2, Math.round(rawR[2] * 0.3))) : 0,
+        rawR[3] > 0 ? Math.min(6, Math.max(2, Math.round(rawR[3] * 0.3))) : 0,
+      ]
+    : rawR > 0
+    ? Math.min(4, Math.max(2, Math.round(rawR * 0.3)))
+    : 0;
+  const isSheetCap = Array.isArray(rawR) && rawR[2] === 0 && rawR[3] === 0;
+  const fillCol = opts.bg === '#ffffff' ? UI_COLORS.cardBg : opts.bg ?? UI_COLORS.cardBg;
+
   ctx.save();
 
-  ctx.shadowColor = opts.shadowColor ?? 'rgba(24, 32, 47, 0.08)';
-  ctx.shadowBlur = opts.shadowBlur ?? 12;
-  ctx.shadowOffsetY = opts.shadowOffsetY ?? 4;
+  // Crisp pixel-RPG offset shadow (or subtle upward shadow on sheet caps)
+  if ((opts.shadowBlur ?? 10) > 0) {
+    if (isSheetCap) {
+      ctx.shadowColor = 'rgba(10, 6, 3, 0.42)';
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = -4;
+    } else {
+      ctx.fillStyle = 'rgba(34, 24, 12, 0.14)';
+      traceChamferedRect(ctx, x, y + 2, w, h, cut);
+      ctx.fill();
+    }
+  }
 
-  ctx.fillStyle = opts.bg ?? UI_COLORS.cardBg;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fillCol;
+  traceChamferedRect(ctx, x, y, w, h, cut);
   ctx.fill();
 
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  if (opts.accentTopColor || opts.accentLeftColor) {
+  if (opts.accentTopColor || opts.accentLeftColor || isSheetCap) {
     ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    traceChamferedRect(ctx, x, y, w, h, cut);
     ctx.clip();
+    if (isSheetCap) {
+      ctx.fillStyle = '#B8893A';
+      ctx.fillRect(x, y, w, 2.5);
+      ctx.fillStyle = 'rgba(255, 250, 232, 0.72)';
+      ctx.fillRect(x, y + 2.5, w, 1);
+    }
     if (opts.accentTopColor) {
       ctx.fillStyle = opts.accentTopColor;
       ctx.fillRect(x, y, w, 3);
@@ -388,18 +528,18 @@ export function drawShadowCard(
   }
 
   ctx.strokeStyle = opts.borderColor ?? UI_COLORS.cardBorder;
-  ctx.lineWidth = opts.borderWidth ?? 1;
-  const innerR = Array.isArray(r)
-    ? ([
-        Math.max(0, r[0] - 0.5),
-        Math.max(0, r[1] - 0.5),
-        Math.max(0, r[2] - 0.5),
-        Math.max(0, r[3] - 0.5),
-      ] as [number, number, number, number])
-    : Math.max(0, r - 0.5);
-  ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, innerR);
+  ctx.lineWidth = opts.borderWidth ?? 1.2;
+  traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, cut);
   ctx.stroke();
+
+  // Subtle warm inner parchment highlight edge for tactile pixel-RPG card feel
+  if (!isSheetCap && h >= 28 && w >= 40) {
+    ctx.strokeStyle = 'rgba(255, 253, 244, 0.65)';
+    ctx.lineWidth = 0.8;
+    const inCut = typeof cut === 'number' ? Math.max(0, cut - 1) : 1;
+    traceChamferedRect(ctx, x + 1.8, y + 1.8, w - 3.6, h - 3.6, inCut);
+    ctx.stroke();
+  }
 
   ctx.restore();
 }

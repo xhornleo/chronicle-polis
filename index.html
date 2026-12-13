@@ -27,8 +27,10 @@
         width: 100%;
         height: 100%;
         background:
-          radial-gradient(circle at 50% 8%, rgba(217, 119, 6, 0.16) 0%, transparent 45%),
-          radial-gradient(circle at 50% 0%, #1c2e45 0%, #090d16 74%);
+          radial-gradient(circle at 50% 10%, rgba(196, 146, 56, 0.14) 0%, transparent 48%),
+          radial-gradient(rgba(218, 178, 102, 0.06) 1px, transparent 1px),
+          linear-gradient(180deg, #16120e 0%, #0d0a07 100%);
+        background-size: 100% 100%, 16px 16px, 100% 100%;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -44,32 +46,34 @@
         align-items: center;
         gap: 6px;
         padding: 7px 13px;
-        border-radius: 999px;
-        background: rgba(15, 23, 38, 0.78);
-        border: 1px solid rgba(251, 191, 36, 0.34);
-        color: #fef3c7;
+        border-radius: 3px;
+        background: linear-gradient(180deg, #251b12 0%, #140e09 100%);
+        border: 1.5px solid #b88836;
+        box-shadow: 0 3px 0 #090603, inset 0 1px 0 rgba(255, 245, 206, 0.22);
+        color: #f9e6b3;
         font-size: 12px;
-        font-weight: 700;
-        letter-spacing: 0.02em;
+        font-weight: 800;
+        letter-spacing: 0.04em;
         text-decoration: none;
-        backdrop-filter: blur(8px);
-        transition: border-color 0.18s ease, transform 0.18s ease, background 0.18s ease;
+        transition: border-color 0.18s ease, transform 0.14s ease, background 0.18s ease;
       }
       .hub-back:hover {
-        border-color: rgba(251, 191, 36, 0.72);
-        background: rgba(24, 36, 56, 0.92);
+        border-color: #f3c867;
+        background: linear-gradient(180deg, #322417 0%, #1c130c 100%);
         transform: translateY(-1px);
       }
       #hd2d-frame {
         position: relative;
-        width: min(410px, calc(100vw - 24px));
-        height: min(844px, calc(100dvh - 24px));
-        border-radius: 28px;
-        border: 3px solid #6b4e27;
+        width: min(414px, calc(100vw - 24px));
+        height: min(848px, calc(100dvh - 24px));
+        border-radius: 5px;
+        border: 3px solid #9e7330;
+        outline: 2px solid #0a0704;
         box-shadow:
-          0 28px 70px rgba(0, 0, 0, 0.72),
-          0 0 0 1px rgba(245, 208, 123, 0.28),
-          inset 0 0 0 1px rgba(255, 245, 214, 0.16);
+          0 24px 64px rgba(0, 0, 0, 0.78),
+          0 0 0 5px #1d150e,
+          0 0 0 6px rgba(196, 148, 66, 0.42),
+          inset 0 0 0 1px rgba(255, 245, 214, 0.22);
         overflow: hidden;
         background: #0e0b08;
       }

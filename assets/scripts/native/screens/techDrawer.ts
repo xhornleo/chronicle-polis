@@ -644,12 +644,12 @@ export function renderTechDrawerChrome(
   if (fillBodyBackdrop) {
     drawShadowCard(ctx, 0, sheetTop, vw, sheetH, {
       bg: UI_COLORS.sheetBg,
-      borderColor: 'rgba(228, 221, 208, 0.85)',
-      borderWidth: 1,
-      radius: [22, 22, 0, 0],
-      shadowColor: 'rgba(8, 16, 28, 0.38)',
-      shadowBlur: 24,
-      shadowOffsetY: -6,
+      borderColor: '#B8893A',
+      borderWidth: 1.4,
+      radius: [6, 6, 0, 0],
+      shadowColor: 'rgba(10, 6, 3, 0.45)',
+      shadowBlur: 18,
+      shadowOffsetY: -4,
     });
   } else {
     // Draw rounded top sheet cap with upward shadow ONLY (strictly clipped at `viewportTop` so ZERO
@@ -661,12 +661,12 @@ export function renderTechDrawerChrome(
 
     drawShadowCard(ctx, 0, sheetTop, vw, TECH_STICKY_HEADER_H + 16, {
       bg: UI_COLORS.sheetBg,
-      borderColor: 'rgba(228, 221, 208, 0.85)',
-      borderWidth: 1,
-      radius: [22, 22, 0, 0],
-      shadowColor: 'rgba(8, 16, 28, 0.38)',
-      shadowBlur: 24,
-      shadowOffsetY: -6,
+      borderColor: '#B8893A',
+      borderWidth: 1.4,
+      radius: [6, 6, 0, 0],
+      shadowColor: 'rgba(10, 6, 3, 0.45)',
+      shadowBlur: 18,
+      shadowOffsetY: -4,
     });
     ctx.restore();
   }
@@ -700,8 +700,8 @@ export function renderTechDrawerChrome(
     sheetTop + 0.5,
     vw - 1,
     sheetH,
-    [22, 22, 0, 0],
-    'rgba(255,255,255,0.55)',
+    [6, 6, 0, 0],
+    'rgba(212, 162, 76, 0.55)',
     1
   );
   ctx.restore();
@@ -747,8 +747,8 @@ export function renderTechDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCo
     sheetTop + 0.5,
     vw - 1,
     sheetH,
-    [22, 22, 0, 0],
-    'rgba(255,255,255,0.55)',
+    [6, 6, 0, 0],
+    'rgba(212, 162, 76, 0.55)',
     1
   );
 }

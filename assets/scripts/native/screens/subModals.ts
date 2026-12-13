@@ -54,11 +54,13 @@ import { NativeAppContext } from '../nativeTypes';
 import {
   drawGlossyButton,
   drawLinearPill,
+  drawPixelFrame,
   drawShadowCard,
   drawWrappedText,
   fillRoundRect,
   fontSpec,
   strokeRoundRect,
+  traceChamferedRect,
   truncateText,
   UI_COLORS,
   wrapTextLines,
@@ -117,7 +119,7 @@ export interface BottomSheetLayout {
   needsScroll: boolean;
 }
 
-const SHEET_RADII: [number, number, number, number] = [22, 22, 0, 0];
+const SHEET_RADII: [number, number, number, number] = [6, 6, 0, 0];
 const SHEET_HEADER_H = 54;
 
 export function computeBottomSheetRect(
@@ -222,9 +224,16 @@ function drawCloseBtn(
   cy: number,
   onClose: () => void
 ): void {
-  const r = 13;
-  fillRoundRect(ctx, cx - r, cy - r, r * 2, r * 2, r, '#e6dfd1');
-  drawVectorIcon(ctx, 'close', cx, cy, 11, '#475569', 2.2);
+  const sz = 24;
+  drawPixelFrame(ctx, cx - sz * 0.5, cy - sz * 0.5, sz, sz, {
+    cut: 2,
+    bgTop: '#382819',
+    bgBottom: '#1c130b',
+    borderColor: '#C9983E',
+    borderWidth: 1.1,
+    offsetShadow: false,
+  });
+  drawVectorIcon(ctx, 'close', cx, cy, 10.5, '#F5DFA4', 2.1);
   app.hits.addHit(id, cx - 18, cy - 18, 36, 36, onClose);
 }
 
@@ -246,11 +255,11 @@ function drawBottomSheetFrame(
 
   drawShadowCard(ctx, layout.sheetX, layout.sheetY, layout.sheetW, layout.sheetH, {
     bg: UI_COLORS.sheetBg,
-    borderColor: opts.borderColor ?? '#dfd3bc',
-    borderWidth: 1.5,
+    borderColor: opts.borderColor ?? '#B8893A',
+    borderWidth: 1.6,
     radius: SHEET_RADII,
-    shadowColor: 'rgba(0, 0, 0, 0.50)',
-    shadowBlur: 32,
+    shadowColor: 'rgba(0, 0, 0, 0.55)',
+    shadowBlur: 24,
     shadowOffsetY: -6,
   });
 
@@ -259,42 +268,37 @@ function drawBottomSheetFrame(
     // absorber
   });
 
-  // Optional subtle header background tint clipped to top rounded corners
-  if (opts.headerBg) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(layout.sheetX + 1, layout.sheetY + 1, layout.sheetW - 2, layout.headerH - 1, [21, 21, 0, 0]);
-    ctx.clip();
-    ctx.fillStyle = opts.headerBg;
-    ctx.fillRect(layout.sheetX, layout.sheetY, layout.sheetW, layout.headerH);
-    ctx.restore();
-  }
+  // Carved Dark-Oak & Antique-Gold RPG Chronicle Header Bar (replaces iOS gray drag handle sheet!)
+  ctx.save();
+  traceChamferedRect(ctx, layout.sheetX + 1, layout.sheetY + 1, layout.sheetW - 2, layout.headerH - 1, [5, 5, 0, 0]);
+  ctx.clip();
+  const hGrad = ctx.createLinearGradient(layout.sheetX, layout.sheetY, layout.sheetX, layout.sheetY + layout.headerH);
+  hGrad.addColorStop(0, '#2c1f14');
+  hGrad.addColorStop(1, '#1a120b');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(layout.sheetX, layout.sheetY, layout.sheetW, layout.headerH);
+  // Top & bottom double antique-gold engraved trim rules
+  ctx.fillStyle = '#D4A24C';
+  ctx.fillRect(layout.sheetX, layout.sheetY + 1, layout.sheetW, 2);
+  ctx.fillStyle = '#C9983E';
+  ctx.fillRect(layout.sheetX, layout.sheetY + layout.headerH - 2, layout.sheetW, 1.8);
+  // Subtle corner brass rivets
+  ctx.fillStyle = '#F5D88E';
+  ctx.fillRect(layout.sheetX + 5, layout.sheetY + 6, 2, 2);
+  ctx.fillRect(layout.sheetX + layout.sheetW - 7, layout.sheetY + 6, 2, 2);
+  ctx.restore();
 
-  // Subtle top drag handle pill (36×4px rounded warm gray bar centered 8px from top)
-  fillRoundRect(
-    ctx,
-    layout.sheetX + (layout.sheetW - 36) * 0.5,
-    layout.sheetY + 8,
-    36,
-    4,
-    2,
-    '#c8bfb0'
-  );
-
-  // Header divider hairline
-  ctx.fillStyle = '#e5ded0';
-  ctx.fillRect(layout.sheetX + 1, layout.sheetY + layout.headerH - 1, layout.sheetW - 2, 1);
-
-  // Title (+ optional icon)
-  let tx = layout.sheetX + 16;
-  const titleMidY = layout.sheetY + 34;
+  // Title (+ optional icon) in crisp illuminated ivory-gold
+  let tx = layout.sheetX + 14;
+  const titleMidY = layout.sheetY + layout.headerH * 0.5 + 1;
+  const headerFg = '#FEF3C7';
   if (opts.icon) {
-    drawVectorIcon(ctx, opts.icon, tx + 7, titleMidY, 15, opts.titleColor ?? UI_COLORS.ink, 2);
+    drawVectorIcon(ctx, opts.icon, tx + 7, titleMidY, 15, '#F5D07B', 2);
     tx += 21;
   }
-  const rightReserve = opts.hideClose ? 16 : 48;
-  ctx.font = fontSpec(900, 13.5);
-  ctx.fillStyle = opts.titleColor ?? UI_COLORS.ink;
+  const rightReserve = opts.hideClose ? 16 : 46;
+  ctx.font = fontSpec(900, 13.2);
+  ctx.fillStyle = headerFg;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(truncateText(ctx, title, layout.sheetW - tx - rightReserve), tx, titleMidY);
@@ -306,7 +310,7 @@ function drawBottomSheetFrame(
         app.audio.playClick();
         app.closeModal();
       });
-    drawCloseBtn(ctx, app, 'modal-close-btn', layout.sheetX + layout.sheetW - 26, titleMidY, closeCb);
+    drawCloseBtn(ctx, app, 'modal-close-btn', layout.sheetX + layout.sheetW - 24, titleMidY, closeCb);
   }
 
   return layout;
