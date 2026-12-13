@@ -46,19 +46,19 @@ export interface DioramaAnchor {
 }
 
 export const DIORAMA_ANCHORS: DioramaAnchor[] = [
-  { id: 'sanctuary_grove', nx: 0.23, ny: 0.29 },
-  { id: 'fortress_north', nx: 0.80, ny: 0.25 },
-  { id: 'granary_town', nx: 0.21, ny: 0.56 },
-  { id: 'capital', nx: 0.45, ny: 0.48 },
-  { id: 'artisan_foundry', nx: 0.83, ny: 0.58 },
-  { id: 'silk_market', nx: 0.37, ny: 0.68 },
-  { id: 'academy_hill', nx: 0.19, ny: 0.87 },
-  { id: 'port_east', nx: 0.80, ny: 0.78 },
+  { id: 'sanctuary_grove', nx: 0.26, ny: 0.30 },
+  { id: 'fortress_north', nx: 0.74, ny: 0.28 },
+  { id: 'granary_town', nx: 0.25, ny: 0.55 },
+  { id: 'capital', nx: 0.46, ny: 0.47 },
+  { id: 'artisan_foundry', nx: 0.76, ny: 0.57 },
+  { id: 'silk_market', nx: 0.37, ny: 0.67 },
+  { id: 'academy_hill', nx: 0.24, ny: 0.81 },
+  { id: 'port_east', nx: 0.75, ny: 0.77 },
 ];
 
-/** Base zoom scale gives a generous explorable continental canvas; zoom out lets you inspect all 5 cities! */
+/** Balanced continental camera scale so all 8 settlements fit cleanly inside portrait viewports without bezel clipping. */
 export function getMapScale(zoom = 1): number {
-  return Math.max(1.02, Math.min(1.62, 1.38 * zoom));
+  return Math.max(1.0, Math.min(1.56, 1.18 * zoom));
 }
 
 export function getPanBounds(zoom = 1): { maxPanX: number; maxPanY: number } {
@@ -361,16 +361,16 @@ export function renderDioramaTerritory(
   // 4. Living HD-2D Overworld Entities (Animated Caravans, Mounted Scouts & Sailing Caravels!)
   const roadRoutes: { active: boolean; kind: 'caravan' | 'scout'; pts: [number, number][] }[] = [
     // Capital <-> Crossroads merchant caravan (always alive on Turn 1!)
-    { active: true, kind: 'caravan', pts: [[0.45, 0.50], [0.43, 0.59], [0.37, 0.67], [0.27, 0.71]] },
+    { active: true, kind: 'caravan', pts: [[0.46, 0.49], [0.43, 0.58], [0.37, 0.66], [0.28, 0.71]] },
     // Capital <-> Stone Arch Bridge imperial scout patrol (rides RIGHT over the stone bridge!)
-    { active: true, kind: 'scout', pts: [[0.49, 0.47], [0.61, 0.44], [0.71, 0.41], [0.81, 0.36]] },
-    { active: lv.granary_town > 0, kind: 'caravan', pts: [[0.23, 0.57], [0.34, 0.64], [0.43, 0.58], [0.45, 0.50]] },
-    { active: lv.fortress_north > 0, kind: 'scout', pts: [[0.50, 0.46], [0.63, 0.43], [0.71, 0.41], [0.83, 0.35], [0.80, 0.27]] },
-    { active: lv.sanctuary_grove > 0, kind: 'scout', pts: [[0.25, 0.31], [0.34, 0.38], [0.43, 0.46]] },
-    { active: lv.silk_market > 0, kind: 'caravan', pts: [[0.37, 0.68], [0.43, 0.60], [0.45, 0.50]] },
-    { active: lv.artisan_foundry > 0, kind: 'caravan', pts: [[0.49, 0.47], [0.62, 0.44], [0.72, 0.42], [0.81, 0.55]] },
-    { active: lv.academy_hill > 0, kind: 'scout', pts: [[0.21, 0.85], [0.31, 0.77], [0.37, 0.68], [0.44, 0.54]] },
-    { active: lv.port_east > 0, kind: 'caravan', pts: [[0.38, 0.68], [0.51, 0.73], [0.76, 0.78]] },
+    { active: true, kind: 'scout', pts: [[0.50, 0.46], [0.61, 0.44], [0.71, 0.41], [0.78, 0.34]] },
+    { active: lv.granary_town > 0, kind: 'caravan', pts: [[0.26, 0.56], [0.35, 0.63], [0.43, 0.57], [0.46, 0.49]] },
+    { active: lv.fortress_north > 0 || techs.has('flint_spears'), kind: 'scout', pts: [[0.50, 0.46], [0.62, 0.43], [0.71, 0.41], [0.78, 0.35], [0.74, 0.29]] },
+    { active: lv.sanctuary_grove > 0, kind: 'scout', pts: [[0.27, 0.31], [0.35, 0.38], [0.44, 0.46]] },
+    { active: lv.silk_market > 0, kind: 'caravan', pts: [[0.37, 0.67], [0.43, 0.59], [0.46, 0.49]] },
+    { active: lv.artisan_foundry > 0, kind: 'caravan', pts: [[0.50, 0.47], [0.62, 0.44], [0.72, 0.42], [0.76, 0.55]] },
+    { active: lv.academy_hill > 0 || techs.has('stone_circle'), kind: 'scout', pts: [[0.25, 0.80], [0.32, 0.74], [0.37, 0.67], [0.44, 0.53]] },
+    { active: lv.port_east > 0, kind: 'caravan', pts: [[0.39, 0.67], [0.51, 0.72], [0.73, 0.77]] },
   ];
   roadRoutes.forEach((rt, rIdx) => {
     if (!rt.active) return;
@@ -648,10 +648,12 @@ export function renderDioramaTerritory(
     drawLockedCloudPad(ctx, cloudsProps, sncP.x, sncP.y, timeSec, 5, zoom);
   }
 
-  // 5b. Ironpass Northern Bastion
+  // 5b. Ironpass Northern Bastion (shows Frontier Outpost on `flint_spears`, full Citadel on `marble_ramparts` / Age 3!)
   const fortP = getDioramaSettlementPos('fortress_north', panX, panY, zoom);
   if (lv.fortress_north > 0 || techs.has('marble_ramparts')) {
-    drawCityModel(citySprites?.fortress, fortP.x, fortP.y, lv.fortress_north > 0 ? 160 : 128, ups.fortress_north ?? 1);
+    drawCityModel(citySprites?.fortress, fortP.x, fortP.y, lv.fortress_north > 0 ? 158 : 132, ups.fortress_north ?? 1);
+  } else if (techs.has('flint_spears')) {
+    drawCityModel(citySprites?.fortress, fortP.x, fortP.y, 114, 1);
   } else {
     drawLockedCloudPad(ctx, cloudsProps, fortP.x, fortP.y, timeSec, 1, zoom);
   }
@@ -720,10 +722,12 @@ export function renderDioramaTerritory(
     drawLockedCloudPad(ctx, cloudsProps, portP.x, portP.y, timeSec, 3, zoom);
   }
 
-  // 5h. Lyceum Ridge Observatory City
+  // 5h. Lyceum Ridge Observatory City (shows Highland Megaliths on `stone_circle`, full Observatory on `lighthouse` / Age 3!)
   const acadP = getDioramaSettlementPos('academy_hill', panX, panY, zoom);
   if (lv.academy_hill > 0 || techs.has('lighthouse') || techs.has('observatory')) {
-    drawCityModel(citySprites?.academy, acadP.x, acadP.y, 164, ups.academy_hill ?? 1);
+    drawCityModel(citySprites?.academy, acadP.x, acadP.y, 160, ups.academy_hill ?? 1);
+  } else if (techs.has('stone_circle')) {
+    drawCityModel(citySprites?.academy, acadP.x, acadP.y, 114, 1);
   } else {
     drawLockedCloudPad(ctx, cloudsProps, acadP.x, acadP.y, timeSec, 4, zoom);
   }
@@ -871,12 +875,21 @@ export function renderDioramaTerritory(
     }
 
     const fallbackLabel = t({ en: 'Construction Complete', zh: '建设落成', es: 'Construcción completa' }, state.lang);
-    const labelText = state.mapPulseLabel ? `✦ ${t(state.mapPulseLabel, state.lang)} ✦` : `✦ ${fallbackLabel} ✦`;
-    ctx.font = '900 22px Inter, -apple-system, sans-serif';
+    const rawPulseText = state.mapPulseLabel ? `✦ ${t(state.mapPulseLabel, state.lang)} ✦` : `✦ ${fallbackLabel} ✦`;
+    ctx.font = '900 20px Inter, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    const textW = Math.max(220, ctx.measureText(labelText).width + 44);
+    const maxPillW = Math.min(460, w - 48);
+    let labelText = rawPulseText;
+    if (ctx.measureText(labelText).width + 40 > maxPillW) {
+      let trimmed = rawPulseText.replace(/\s*✦$/, '');
+      while (trimmed.length > 4 && ctx.measureText(`${trimmed}… ✦`).width + 40 > maxPillW) {
+        trimmed = trimmed.slice(0, -1);
+      }
+      labelText = `${trimmed}… ✦`;
+    }
+    const textW = Math.min(maxPillW, Math.max(200, ctx.measureText(labelText).width + 40));
     const bx = Math.max(textW / 2 + 16, Math.min(w - textW / 2 - 16, p.x));
-    const by = Math.max(120, p.y - 126 - Math.sin(prog * Math.PI) * 12);
+    const by = Math.max(150, p.y - 122 - Math.sin(prog * Math.PI) * 12);
 
     ctx.globalAlpha = alpha;
     ctx.fillStyle = 'rgba(22, 18, 12, 0.92)';

@@ -1236,6 +1236,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
 
     markDirty() {
       app.dirty = true;
+      worldSurface.markDirty();
       uiSurface.markDirty();
       modalSurface.markDirty();
       tutorialSurface.markDirty();
@@ -1301,7 +1302,14 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     closeModal() {
       const closedKind = app.activeModal?.kind;
       app.activeModal = null;
+      if (closedKind === 'victory' && app.state.victoryBannerId) {
+        app.engine.dismissVictoryBanner();
+      }
+      if (closedKind === 'techUnlock' && app.state.recentTechUnlock) {
+        app.engine.clearRecentTechUnlock();
+      }
       interactionRev += 1;
+      worldSurface.markDirty();
       modalSurface.markDirty();
       tutorialSurface.markDirty();
       app.dirty = true;
@@ -1915,9 +1923,11 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     let cityHash = 0;
     const lv = s.settlementLevels;
     const up = s.settlementUpgrades;
+    const cf = s.cityFocus;
     for (const k in lv) {
       const id = k as SettlementId;
-      cityHash = (cityHash * 31 + (lv[id] ?? 0) * 17 + (up?.[id] ?? 1)) | 0;
+      const fCode = (cf?.[id] ?? 'b').charCodeAt(0);
+      cityHash = (cityHash * 31 + (lv[id] ?? 0) * 17 + (up?.[id] ?? 1) * 7 + fCode) | 0;
     }
     const seatHash = Object.values(s.council ?? {}).join(',');
     const policyHash = Object.values(s.activePolicies ?? {}).join(',');

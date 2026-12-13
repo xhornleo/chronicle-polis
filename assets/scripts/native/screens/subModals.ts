@@ -2120,8 +2120,12 @@ function renderPolicyModal(
 // ============================================================================
 
 function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  drawBackdrop(ctx, app, 'victory-backdrop', true);
   const s = app.state;
+  const dismissVictory = () => {
+    if (s.victoryBannerId) app.engine.dismissVictoryBanner();
+    app.closeModal();
+  };
+  drawBackdrop(ctx, app, 'victory-backdrop', true, dismissVictory);
   const list = app.engine.getVictoryProgress();
   const activeBannerDef = s.victoryBannerId
     ? VICTORY_DEFS.find((v) => v.id === s.victoryBannerId) ?? null

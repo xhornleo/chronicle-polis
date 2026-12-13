@@ -276,7 +276,7 @@ export function focusSettlementOnMap(
   label: BiText
 ): void {
   const anchor = DIORAMA_ANCHORS.find((a) => a.id === id) ?? DIORAMA_ANCHORS[0];
-  const targetZoom = 0.8;
+  const targetZoom = 0.9;
   app.mapCamera.zoom = targetZoom;
   app.settings.mapZoom = targetZoom;
 
@@ -286,7 +286,7 @@ export function focusSettlementOnMap(
   const baseH = DIORAMA_H * mapScale;
 
   const targetScreenX = app.viewport.width * 0.5;
-  const targetScreenY = app.viewport.height * 0.48;
+  const targetScreenY = app.viewport.height * 0.46;
   const targetDioramaX = (targetScreenX - tf.ox) / Math.max(0.01, tf.scale);
   const targetDioramaY = (targetScreenY - tf.oy) / Math.max(0.01, tf.scale);
 
@@ -301,7 +301,7 @@ export function focusSettlementOnMap(
 
   app.closeModal();
   app.closePackModal();
-  app.activeTab = 'realm';
+  app.openTab('realm');
   app.engine.focusConstructionFx(id, label);
   app.triggerSkyPillar(id, '#FDE047', app.t(label));
 
@@ -736,13 +736,20 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
     });
   }
 
-  // 2. Settlement Nameplates & Interactive City Tap Areas (ONLY when Realm map is active)
+  // 2. Settlement Nameplates, Interactive City Tap Areas & Off-Screen Edge Pointers
   if (app.activeTab === 'realm' && !app.packModal.open) {
-    const minVisY = layout.row2.y + layout.row2.h + 10;
+    const minVisY = layout.row2.y + layout.row2.h + 34;
     const maxVisY = layout.questBar.y - 10;
+    const techSet = new Set(s.unlockedTechIds);
+    const edgeLeftYUsed: number[] = [];
+    const edgeRightYUsed: number[] = [];
 
     for (const anchor of DIORAMA_ANCHORS) {
       const unlocked = s.settlementLevels[anchor.id] > 0;
+      const isFrontierPreview =
+        !unlocked &&
+        ((anchor.id === 'fortress_north' && techSet.has('flint_spears')) ||
+          (anchor.id === 'academy_hill' && techSet.has('stone_circle')));
       const dPos = getDioramaSettlementPos(
         anchor.id,
         app.mapCamera.panX,
@@ -752,42 +759,129 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
       const cityCenter = dioramaToScreen(dPos.x, dPos.y, tf);
 
       if (!unlocked) {
-        // Keep map clean & 1:1 with `web_02_realm.png`: locked cities show dreamy clouds from
-        // `renderDioramaTerritory` with ZERO ugly clipped edge `🔒` boxes!
-        // Tapping a cloud pad cleanly inside the viewport reveals a subtle unlock hint toast.
+        if (
+          isFrontierPreview &&
+          cityCenter.x > 16 &&
+          cityCenter.x < tf.mapW - 16 &&
+          cityCenter.y > minVisY - 8 &&
+          cityCenter.y < maxVisY + 8
+        ) {
+          const previewLabel =
+            anchor.id === 'fortress_north'
+              ? app.lang === 'zh'
+                ? '北境木营哨所'
+                : app.lang === 'es'
+                ? 'Puesto Fronterizo'
+                : 'Frontier Outpost'
+              : app.lang === 'zh'
+              ? '高地观星巨石'
+              : app.lang === 'es'
+              ? 'Megalitos Astrales'
+              : 'Star Megaliths';
+          const pinPos = dioramaToScreen(dPos.x, dPos.y + 38, tf);
+          const pinCenterY = Math.max(minVisY + 11, Math.min(maxVisY - 11, pinPos.y + 8));
+          ctx.save();
+          ctx.font = fontSpec(800, 8.8);
+          const pinW = Math.ceil(ctx.measureText(previewLabel).width) + 16;
+          const pinH = 19;
+          const pinX = Math.max(8, Math.min(tf.mapW - pinW - 8, pinPos.x - pinW * 0.5));
+          const pinY = pinCenterY - pinH * 0.5;
+          drawImperialPanel(ctx, pinX, pinY, pinW, pinH, {
+            radius: 5,
+            bgTop: 'rgba(32, 24, 16, 0.84)',
+            bgBottom: 'rgba(18, 13, 9, 0.88)',
+            borderColor: 'rgba(205, 161, 78, 0.52)',
+            borderWidth: 0.9,
+            shadowBlur: 6,
+          });
+          ctx.fillStyle = '#E6D6B8';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(previewLabel, pinX + pinW * 0.5, pinY + pinH * 0.5 + 0.4);
+          ctx.restore();
+        }
+
         if (
           isRealmInteractive &&
-          cityCenter.x > 48 &&
-          cityCenter.x < tf.mapW - 48 &&
-          cityCenter.y > minVisY + 18 &&
-          cityCenter.y < maxVisY - 18
+          cityCenter.x > 24 &&
+          cityCenter.x < tf.mapW - 24 &&
+          cityCenter.y > minVisY &&
+          cityCenter.y < maxVisY
         ) {
           app.hits.addHit(
             `locked-city:${anchor.id}`,
-            cityCenter.x - 34,
-            cityCenter.y - 26,
-            68,
-            52,
+            cityCenter.x - 36,
+            cityCenter.y - 28,
+            72,
+            56,
             () => {
               app.audio.playClick();
               const meta = SETTLEMENT_META[anchor.id];
-              app.showToast(`${app.t(meta.name)} · ${app.t(meta.desc)}`, 'rgba(251, 191, 36, 0.72)', 2.2);
+              const unlockHint =
+                anchor.id === 'fortress_north' && techSet.has('flint_spears')
+                  ? app.lang === 'zh'
+                    ? '北境哨所 · 研发「北隘石关」晋升完整要塞'
+                    : 'Frontier Outpost · Research Ironpass Fortress to found'
+                  : anchor.id === 'academy_hill' && techSet.has('stone_circle')
+                  ? app.lang === 'zh'
+                    ? '观星巨石 · 研发「学城与光学」落成观星学城'
+                    : 'Star Megaliths · Research Lyceum & Optics to found'
+                  : `${app.t(meta.name)} · ${app.t(meta.desc)}`;
+              app.showToast(unlockHint, 'rgba(251, 191, 36, 0.78)', 2.4);
             }
           );
         }
         continue;
       }
 
-      const pinPos = dioramaToScreen(dPos.x, dPos.y + 46, tf);
-      const pinCenterY = pinPos.y + 10;
-      if (
-        pinPos.x < -40 ||
-        pinPos.x > tf.mapW + 40 ||
-        pinCenterY < minVisY ||
-        pinCenterY > maxVisY
-      ) {
+      const cityOnScreen =
+        cityCenter.x >= 10 &&
+        cityCenter.x <= tf.mapW - 10 &&
+        cityCenter.y >= minVisY - 12 &&
+        cityCenter.y <= maxVisY + 12;
+
+      if (!cityOnScreen) {
+        // Sleek off-screen edge compass pill so unlocked cities are NEVER lost when zoomed/panned!
+        const meta = SETTLEMENT_META[anchor.id];
+        const isLeft = cityCenter.x < tf.mapW * 0.5;
+        const usedList = isLeft ? edgeLeftYUsed : edgeRightYUsed;
+        let edgeY = Math.max(minVisY + 16, Math.min(maxVisY - 16, cityCenter.y));
+        while (usedList.some((uy) => Math.abs(uy - edgeY) < 26)) {
+          edgeY = Math.min(maxVisY - 16, edgeY + 26);
+        }
+        usedList.push(edgeY);
+        const shortName = app.t(meta.name);
+        const edgeTxt = isLeft ? `◀ ${shortName}` : `${shortName} ▶`;
+        ctx.save();
+        ctx.font = fontSpec(800, 8.8);
+        const ew = Math.min(104, Math.ceil(ctx.measureText(edgeTxt).width) + 14);
+        const eh = 21;
+        const ex = isLeft ? 6 : tf.mapW - ew - 6;
+        const ey = edgeY - eh * 0.5;
+        drawImperialPanel(ctx, ex, ey, ew, eh, {
+          radius: 10,
+          bgTop: 'rgba(38, 26, 14, 0.92)',
+          bgBottom: 'rgba(18, 12, 7, 0.94)',
+          borderColor: 'rgba(245, 198, 92, 0.85)',
+          borderWidth: 1.1,
+          shadowBlur: 8,
+        });
+        ctx.fillStyle = '#FEF08A';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, edgeTxt, ew - 10), ex + ew * 0.5, ey + eh * 0.5 + 0.4);
+        ctx.restore();
+        if (isRealmInteractive) {
+          app.hits.addHit(`edge-city:${anchor.id}`, ex - 4, ey - 4, ew + 8, eh + 8, () => {
+            app.audio.playClick();
+            focusSettlementOnMap(app, anchor.id, meta.name);
+          });
+        }
         continue;
       }
+
+      const pinPos = dioramaToScreen(dPos.x, dPos.y + 44, tf);
+      const pinCenterY = Math.max(minVisY + 12, Math.min(maxVisY - 12, pinPos.y + 10));
 
       const hasWonder = WONDERS.some((w) => w.settlement === anchor.id && s.builtWonderIds.includes(w.id));
       const upLv = s.settlementUpgrades?.[anchor.id] ?? 1;
@@ -871,15 +965,19 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
           app.audio.playClick();
           app.openModal({ kind: 'settlement', settlementId: anchor.id });
         };
-        // Tap either the 3D city model or the nameplate pill
-        app.hits.addHit(
-          `city-model:${anchor.id}`,
-          cityCenter.x - 46,
-          cityCenter.y - 44,
-          92,
-          82,
-          openSettlement
-        );
+        // Tap either the HD-2D city model or the nameplate pill (clamped strictly inside visible map area)
+        const hitTop = Math.max(minVisY - 4, cityCenter.y - 44);
+        const hitBot = Math.min(maxVisY + 4, cityCenter.y + 38);
+        if (hitBot > hitTop + 8) {
+          app.hits.addHit(
+            `city-model:${anchor.id}`,
+            Math.max(0, cityCenter.x - 46),
+            hitTop,
+            92,
+            hitBot - hitTop,
+            openSettlement
+          );
+        }
         app.hits.addHit(`city-pin:${anchor.id}`, pinX - 4, pinY - 4, pinW + 8, pinH + 8, openSettlement);
       }
     }
@@ -900,6 +998,10 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
         app.mapCamera.panY,
         app.mapCamera.zoom
       );
+      const cityPos = dioramaToScreen(dPos.x, dPos.y, tf);
+      if (cityPos.x < 10 || cityPos.x > tf.mapW - 10 || cityPos.y < minVisY - 12 || cityPos.y > maxVisY + 12) {
+        continue;
+      }
       const basePos = dioramaToScreen(dPos.x, dPos.y - 54, tf);
       const idxOnCity = perSettlementCount.get(b.settlement) ?? 0;
       perSettlementCount.set(b.settlement, idxOnCity + 1);
@@ -2272,8 +2374,13 @@ export function renderFxOverlay(ctx: CanvasRenderingContext2D, app: NativeAppCon
     ctx.restore();
   }
 
-  // 3. Celebratory Eureka / FX Banner (`state.fxBanner`) — cleanly BELOW Row 2 HUD (`web_09_tech.png`)
-  let nextBannerY = app.screenMode === 'title' ? app.safe.topInset + 36 : layout.drawerTopY + 8;
+  // 3. Celebratory Eureka / FX Banner (`state.fxBanner`) — cleanly BELOW Row 2 HUD (and Row 3 Civ V Ribbon on Realm!)
+  let nextBannerY =
+    app.screenMode === 'title'
+      ? app.safe.topInset + 36
+      : app.activeTab === 'realm' && !app.packModal.open
+      ? layout.drawerTopY + 28
+      : layout.drawerTopY + 8;
   const banner = app.state.fxBanner;
   if (app.screenMode === 'game' && banner) {
     if (banner.id !== lastHandledFxBannerId) {

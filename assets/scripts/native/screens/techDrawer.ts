@@ -15,7 +15,7 @@ import {
   wrapTextLines,
 } from '../uiPrimitives';
 import { drawVectorIcon, VectorIconName } from '../vectorIcons';
-import { getRealmHudLayout } from './realmHud';
+import { focusSettlementOnMap, getRealmHudLayout } from './realmHud';
 
 /**
  * Chronicle Polis — Tech Tree Drawer (10 Full Ages · 30 Techs across 3 Lanes).
@@ -589,8 +589,7 @@ export function registerTechDrawerHits(
         if (item.done) {
           app.audio.playClick();
           const targetSt = resolveTechTargetSettlement(techId);
-          app.openTab('realm');
-          app.triggerSkyPillar(targetSt, '#fde047', app.t(techNode.mapUnlockLabel));
+          focusSettlementOnMap(app, targetSt, techNode.mapUnlockLabel);
           return;
         }
         if (!item.canBuy) {

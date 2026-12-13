@@ -1839,13 +1839,46 @@ export class GameEngine {
     const lv = s.ageIndex + 1;
     s.settlementLevels = {
       capital: lv,
-      granary_town: s.ageIndex >= 1 || techs.has('irrigation') ? Math.max(1, lv - (techs.has('steam_foundry') ? 0 : 1)) : 0,
-      sanctuary_grove: s.ageIndex >= 1 || techs.has('clay_script') ? Math.max(1, lv - 1) : 0,
-      academy_hill: s.ageIndex >= 2 || techs.has('lighthouse') ? Math.max(1, lv - 1) : 0,
-      fortress_north: s.ageIndex >= 2 || techs.has('marble_ramparts') ? Math.max(1, lv - 1) : 0,
+      granary_town:
+        s.ageIndex >= 1 || techs.has('irrigation') || techs.has('steam_foundry')
+          ? Math.max(1, lv - (techs.has('steam_foundry') ? 0 : 1))
+          : 0,
+      sanctuary_grove:
+        s.ageIndex >= 1 || techs.has('clay_script') || techs.has('aether_astrolabe')
+          ? Math.max(1, lv - 1)
+          : 0,
+      academy_hill:
+        s.ageIndex >= 2 ||
+        techs.has('lighthouse') ||
+        techs.has('observatory') ||
+        techs.has('scholastic_abbey') ||
+        techs.has('printing_press') ||
+        techs.has('precision_horology') ||
+        techs.has('royal_encyclopedia')
+          ? Math.max(1, lv - 1)
+          : 0,
+      fortress_north:
+        s.ageIndex >= 2 ||
+        techs.has('marble_ramparts') ||
+        techs.has('steel_chivalry') ||
+        techs.has('star_fortress') ||
+        techs.has('grand_corps') ||
+        techs.has('aegis_vanguard')
+          ? Math.max(1, lv - 1)
+          : 0,
       silk_market: s.ageIndex >= 3 || techs.has('silk_highways') ? Math.max(1, lv - 2) : 0,
-      artisan_foundry: s.ageIndex >= 4 || techs.has('guild_charters') ? Math.max(1, lv - 3) : 0,
-      port_east: s.ageIndex >= 5 || techs.has('maritime_banking') || techs.has('guild_harbor') ? Math.max(1, lv - 4) : 0,
+      artisan_foundry:
+        s.ageIndex >= 4 || techs.has('guild_charters') || techs.has('steam_foundry') || techs.has('rifled_artillery')
+          ? Math.max(1, lv - 3)
+          : 0,
+      port_east:
+        s.ageIndex >= 5 ||
+        techs.has('maritime_banking') ||
+        techs.has('guild_harbor') ||
+        techs.has('celestial_nav') ||
+        techs.has('cannon_armada')
+          ? Math.max(1, lv - 4)
+          : 0,
     };
 
     if (nextAge && s.population >= nextAge.reqPop && s.unlockedTechIds.length >= nextAge.reqTechCount) {
