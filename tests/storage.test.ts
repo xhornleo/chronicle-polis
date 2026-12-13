@@ -148,5 +148,20 @@ test('review regressions: preserveSavedAt keeps offline clock & sanitizeGameStat
   );
   const kept = Object.values(dup.council).filter((u) => u === heroUid);
   assert.equal(kept.length, 1, 'duplicate council UID deduplicated to a single seat');
+
+  // Dangling activeBattleSpiritUid scrubbed cleanly; valid SS spirit UID preserved
+  const validSp = s.livingRoster[0];
+  validSp.rarity = 'SS';
+  validSp.isAscendedSpirit = true;
+  const scrubbed = sanitizeGameState(
+    { heroicSpirits: [validSp], activeBattleSpiritUid: 'ghost-spirit-uid' },
+    createInitialState()
+  );
+  assert.equal(scrubbed.activeBattleSpiritUid, null, 'dangling battle spirit UID scrubbed');
+  const keptSp = sanitizeGameState(
+    { heroicSpirits: [validSp], activeBattleSpiritUid: validSp.uid },
+    createInitialState()
+  );
+  assert.equal(keptSp.activeBattleSpiritUid, validSp.uid, 'valid SS battle spirit UID preserved');
   clearSavedGame();
 });

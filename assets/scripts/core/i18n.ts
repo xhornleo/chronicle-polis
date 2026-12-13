@@ -1203,6 +1203,25 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
   'policy.locked': { en: 'LOCKED', zh: '前置未启', es: 'BLOQ.' },
   'pack.new_tag': { en: '✦ NEW {rarity} ✦', zh: '✦ 全新 {rarity} ✦', es: '✦ NUEVO {rarity} ✦' },
   'pack.new_banner': { en: '✦ NEW {rarity} · {name} ✦', zh: '✦ 全新 {rarity} · {name} ✦', es: '✦ NUEVO {rarity} · {name} ✦' },
+  'war.spirit_switch': { en: 'Switch ({count}) ▾', zh: '切换英灵 ({count}) ▾', es: 'Cambiar ({count}) ▾' },
+  'war.spirit_picker_title': { en: 'SELECT BATTLE SPIRIT', zh: '选择出战英灵', es: 'ELEGIR ESPÍRITU DE BATALLA' },
+  'war.spirit_picker_sub': {
+    en: 'Pick which awakened SS Eternal Spirit leads your army & unleashes their Ultimate in War.',
+    zh: '指定已觉醒的 SS 英灵率军出征，释放专属绝技并触发羁绊合击。',
+    es: 'Elige qué Espíritu Eterno SS lidera tu ejército y desata su Definitiva en combate.',
+  },
+  'war.spirit_deployed': { en: '✓ DEPLOYED', zh: '✓ 已出战', es: '✓ ACTIVO' },
+  'war.spirit_deploy_btn': { en: 'DEPLOY ⚔', zh: '设为出战 ⚔', es: 'DESPLEGAR ⚔' },
+  'war.spirit_combo_tag': { en: '⚡ Combo +{pct}% · {partner}', zh: '⚡ 合击 +{pct}% · {partner}', es: '⚡ Combo +{pct}% · {partner}' },
+  'war.spirit_empty': {
+    en: 'No SS Eternal Spirits yet — SS legends awaken into the Pantheon when their mortal reign ends.',
+    zh: '英灵殿尚无已觉醒的 SS 英灵，在世 SS 名臣寿终后将化作永恒英灵解锁战斗绝技。',
+    es: 'Aún no hay Espíritus Eternos SS: las leyendas SS ascienden al Panteón al concluir su vida mortal.',
+  },
+  'war.spirit_badge': { en: '⚔ WAR', zh: '⚔ 出战', es: '⚔ BAT.' },
+  'card.deploy_spirit_title': { en: 'War Battle Spirit', zh: '征战出战英灵', es: 'Espíritu de Batalla' },
+  'card.deploy_spirit_sub_on': { en: 'Currently leading your armies in War', zh: '当前正率军出征，战斗中释放专属绝技', es: 'Liderando actualmente tus ejércitos en Guerra' },
+  'card.deploy_spirit_sub_off': { en: 'Assign to lead battles with signature Ultimate', zh: '设为出战后将在征战中亲自率军并施放大招', es: 'Asigna para liderar batallas con su Definitiva' },
 };
 
 /**

@@ -589,6 +589,8 @@ export interface GameState {
   livingRoster: PersonCard[];
   /** ONLY ascended SS Heroic Spirits enter the Pantheon */
   heroicSpirits: PersonCard[];
+  /** Player-chosen SS Eternal Spirit UID deployed to lead battles (null = auto strongest SS) */
+  activeBattleSpiritUid?: string | null;
   council: Record<CouncilSeatId, string | null>;
   unlockedTechIds: string[];
   /** Civ VI Eureka-boosted tech IDs (-40% Science & Gold cost!) */

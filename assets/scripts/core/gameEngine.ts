@@ -148,11 +148,18 @@ export function ensureSpiritActiveSkill(card: PersonCard): ActiveSkillDef {
 }
 
 export function getActiveBattleSpirit(state: GameState): PersonCard | null {
-  let chosen: PersonCard | null = null, bestScore = -1;
-  for (const sp of state.heroicSpirits) {
-    if (sp.rarity !== 'SS') continue;
-    const sc = sp.level * 25 + sp.stats.might + sp.stats.leadership;
-    if (sc > bestScore) { bestScore = sc; chosen = sp; }
+  let chosen: PersonCard | null = null;
+  if (state.activeBattleSpiritUid) {
+    const manual = state.heroicSpirits.find((sp) => sp.uid === state.activeBattleSpiritUid && sp.rarity === 'SS') ?? null;
+    if (manual) chosen = manual;
+  }
+  if (!chosen) {
+    let bestScore = -1;
+    for (const sp of state.heroicSpirits) {
+      if (sp.rarity !== 'SS') continue;
+      const sc = sp.level * 25 + sp.stats.might + sp.stats.leadership;
+      if (sc > bestScore) { bestScore = sc; chosen = sp; }
+    }
   }
   if (chosen && !chosen.activeSkill) chosen.activeSkill = ensureSpiritActiveSkill(chosen);
   return chosen;
@@ -230,7 +237,7 @@ export function createInitialState(): GameState {
     packsAvailable: 10, onlinePackChargeSec: 0, onlinePacksReady: 0, pityCounter: 0, totalPacksOpened: 0,
     dailyClaimed: true, dailyDoubled: false, adViewsToday: 0, adPackUsesLeft: 6, adWarOrdersLeft: 4,
     adScoutRefreshLeft: 4, adExtendReignLeft: 5, warOrders: 5, maxWarOrders: 5, warOrderRegenSec: 45, scoutRefreshesFree: 3,
-    livingRoster: [starterGeneral, starterScholar], heroicSpirits: [],
+    livingRoster: [starterGeneral, starterScholar], heroicSpirits: [], activeBattleSpiritUid: null,
     everOwnedTemplateIds: [starterGeneral.templateId ?? 'hannibal', starterScholar.templateId ?? 'newton'],
     archivedShards: {},
     council: { archon: null, general: starterGeneral.uid, scholar: starterScholar.uid, engineer: null, treasurer: null, healer: null },
@@ -977,6 +984,28 @@ export class GameEngine {
   public getTotalSpiritCityPct = (): number => Math.round(this.state.heroicSpirits.reduce((sum, sp) => sum + (sp.trait.scope === 'city' ? sp.trait.value * sp.level : 0), 0) * 100);
   public getTotalSpiritWarPct = (): number => Math.round(this.state.heroicSpirits.reduce((sum, sp) => sum + (sp.trait.scope === 'war' ? sp.trait.value * sp.level : 0), 0) * 100);
   public getActiveBattleSpirit = (): PersonCard | null => getActiveBattleSpirit(this.state);
+
+  public setActiveBattleSpirit(uid: string | null): boolean {
+    const s = this.state;
+    if (uid === null) {
+      s.activeBattleSpiritUid = null;
+      this.invalidateCache();
+      this.emit('full');
+      return true;
+    }
+    const target = s.heroicSpirits.find((sp) => sp.uid === uid && sp.rarity === 'SS');
+    if (!target) return false;
+    if (!target.activeSkill) target.activeSkill = ensureSpiritActiveSkill(target);
+    s.activeBattleSpiritUid = target.uid;
+    this.pushTicker({
+      en: `⚔ Battle Spirit Deployed: ${target.name.en} (${target.activeSkill.name.en})!`,
+      zh: `⚔ 出战英灵切换为【${target.name.zh}】· ${target.activeSkill.name.zh}！`,
+      es: `⚔ Espíritu de Batalla desplegado: ${t(target.name, 'es')} (${t(target.activeSkill.name, 'es')}).`,
+    });
+    this.invalidateCache();
+    this.emit('full');
+    return true;
+  }
 
   public getRates(): RatesResult {
     this.ensureCache();

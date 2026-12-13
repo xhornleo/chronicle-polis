@@ -312,4 +312,19 @@ test('review regressions: era ascension updates popCap/cities, autoAssign no sel
   eng4.tickBattle(0.1);
   assert.equal(b.finished, true);
   assert.equal(b.won, false, '0-HP player loses instead of being resurrected by same-tick auto-cast ult');
+
+  // 5. Player-selectable Battle Spirit overrides strongest/first SS spirit and carries into startLiveBattle
+  const eng5 = new GameEngine(createInitialState());
+  const ssList = HEROIC_SPIRITS.filter((h) => h.rarity === 'SS');
+  const sp1 = buildHeroicCard(ssList[0], true, 30);
+  sp1.level = 5;
+  const sp2 = buildHeroicCard(ssList[1], true, 30);
+  sp2.level = 1;
+  eng5.state.heroicSpirits.push(sp1, sp2);
+  assert.equal(eng5.getActiveBattleSpirit()?.uid, sp1.uid, 'defaults to highest-score SS spirit');
+  assert.equal(eng5.setActiveBattleSpirit(sp2.uid), true, 'allows selecting any awakened SS spirit');
+  assert.equal(eng5.getActiveBattleSpirit()?.uid, sp2.uid, 'returns player-selected SS spirit');
+  assert.equal(eng5.setActiveBattleSpirit('nonexistent-uid'), false, 'rejects invalid spirit UID');
+  const b5 = eng5.startLiveBattle(eng5.state.rivalBoard[0].id, 'phalanx')!;
+  assert.equal(b5.activeSpiritCard?.uid, sp2.uid, 'selected battle spirit actually leads the battle');
 });

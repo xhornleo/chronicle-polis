@@ -815,7 +815,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       s.unlockedCivPolicyIds.length, Math.floor(s.goldenAgeProgress), s.happinessFestivalSec > 0 ? Math.floor(s.happinessFestivalSec) : 0,
       s.victoryClaimedIds.length, s.packsAvailable, s.onlinePacksReady, s.warOrders, s.activeCrisis?.id ?? '',
       s.claimedQuestIds.length, s.unlockedTechIds.length, s.eurekaTechIds.length, s.builtWonderIds.length,
-      s.livingRoster.length, s.heroicSpirits.length, s.everOwnedTemplateIds.length, s.totalTrainCount, s.conqueredCount,
+      s.livingRoster.length, s.heroicSpirits.length, s.activeBattleSpiritUid ?? '', s.everOwnedTemplateIds.length, s.totalTrainCount, s.conqueredCount,
       Object.values(s.activePolicies ?? {}).join(','), Object.values(s.council ?? {}).join(','), cityHash,
       s.rivalBoard.map((r) => `${r.conquered ? 1 : 0}${r.diplomacy?.tradeActive ? 1 : 0}${r.diplomacy?.researchPact ? 1 : 0}${r.diplomacy?.attitude?.[0] ?? 'g'}${Math.ceil(r.diplomacy?.tributeCooldownSec ?? 0)}`).join(','),
       app.tutorial.step, app.activeModal?.kind ?? '', app.dossierCardId ?? '', app.settings.lastCheckInDate ?? '', app.assets.loadedCount,
@@ -830,6 +830,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     else if (m?.kind === 'settlement') mDetail = `st:${m.settlementId}:${s.settlementLevels[m.settlementId]}:${s.settlementUpgrades?.[m.settlementId] ?? 1}:${s.cityFocus?.[m.settlementId] ?? 'b'}:${Math.ceil(s.cityProjectCdSec?.festival ?? 0)}:${Math.ceil(s.cityProjectCdSec?.symposium ?? 0)}:${Math.ceil(s.cityProjectCdSec?.muster ?? 0)}:${formatNum(s.gold)}:${formatNum(s.science)}:${s.builtWonderIds.length}`;
     else if (m?.kind === 'daily_checkin') mDetail = `dc:${m.day}:${m.streak}:${m.alreadyClaimed ? 1 : 0}:${m.notice ?? ''}`;
     else if (m?.kind === 'seatPicker') mDetail = `sp:${m.seatId}:${s.livingRoster.length}:${s.heroicSpirits.length}`;
+    else if (m?.kind === 'spiritPicker') mDetail = `bs:${s.activeBattleSpiritUid ?? ''}:${s.heroicSpirits.length}`;
     else if (m?.kind === 'policy') mDetail = `pol:${m.subTab ?? 'trees'}:${Object.values(s.activePolicies ?? {}).join(',')}:${s.unlockedCivPolicyIds.length}:${formatNum(s.culture)}:${s.unlockedTechIds.length}`;
     else if (m?.kind === 'victory') mDetail = `vic:${s.victoryBannerId ?? ''}:${s.victoryClaimedIds.length}:${s.conqueredCount}:${s.unlockedTechIds.length}:${s.unlockedCivPolicyIds.length}:${s.builtWonderIds.length}:${s.heroicSpirits.length}`;
     else if (m?.kind === 'crisis') mDetail = `cr:${s.activeCrisis?.id ?? ''}:${formatNum(s.gold)}`;
@@ -839,7 +840,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     const dc = app.dossierCardId
       ? s.livingRoster.find((c) => c.uid === app.dossierCardId) ?? s.heroicSpirits.find((c) => c.uid === app.dossierCardId) ?? s.lastPull?.find((c) => c.uid === app.dossierCardId)
       : null;
-    const dDetail = dc ? `dos:${dc.uid}:lv${dc.level}:sh${dc.shards ?? 0}:ls${dc.lifespan}:ext${s.adExtendReignLeft}:${Math.round(s.gold)}` : (app.dossierCardId ?? '');
+    const dDetail = dc ? `dos:${dc.uid}:lv${dc.level}:sh${dc.shards ?? 0}:ls${dc.lifespan}:ext${s.adExtendReignLeft}:${s.activeBattleSpiritUid ?? ''}:${Math.round(s.gold)}` : (app.dossierCardId ?? '');
     return `${interactionRev}|${app.viewport.width}x${app.viewport.height}|${app.lang}|${app.screenMode}|${app.assets.loadedCount}|${mDetail}|${dDetail}|${scrolls.getSignature('modal:')}${scrolls.getSignature('dossier')}`;
   };
 

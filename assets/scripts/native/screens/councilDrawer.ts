@@ -124,6 +124,16 @@ function drawCardGridItem(
     getHeadshot: (c) => app.getPortraitCanvas(c, 'headshot'),
   });
 
+  if (prefix === 'spirit' && card.uid === app.engine.getActiveBattleSpirit()?.uid) {
+    const badgeTxt = app.tr('war.spirit_badge');
+    ctx.font = fontSpec(900, 8.2);
+    const bw = Math.max(44, Math.ceil(ctx.measureText(badgeTxt).width) + 10);
+    const bx = Math.round(x + w - bw - 6.5);
+    const by = Math.round(y + 25);
+    drawLinearPill(ctx, bx, by, bw, 15, ['#f59e0b', '#b45309'], { radius: 7.5, borderColor: '#fef08a', borderWidth: 1 });
+    txt(ctx, badgeTxt, bx + bw * 0.5, by + 7.8, 900, 8.0, '#ffffff', 'center', 'middle');
+  }
+
   addHitClip(app, `${prefix}-card-${card.uid}`, x, y, w, h, minY, maxY, () => {
     app.audio.playClick();
     app.openDossier(card.uid);

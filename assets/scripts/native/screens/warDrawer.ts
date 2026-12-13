@@ -367,7 +367,7 @@ function renderLiveBattle(
       visuals
     );
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
     ctx.beginPath();
     ctx.roundRect(contentX, cy, arenaW, arenaH, 8);
     ctx.clip();
@@ -673,11 +673,14 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
     renderLiveBattle(ctx, app, sheetTop, sheetBottom, sheetH, padX, innerW, scrollRect);
     return;
   }
+  liveBattleArenaSlot.visible = false;
 
   // MODE A: Campaign Map + Formation Selector + Rival Strongholds
   const mapH = Math.round((innerW * WAR_MAP_H) / WAR_MAP_W);
   const activeSpirit = app.engine.getActiveBattleSpirit();
-  const powerCardH = activeSpirit ? 68 : 76;
+  const ssSpiritCount = s.heroicSpirits.filter((sp) => sp.rarity === 'SS').length;
+  const spiritCombo = activeSpirit ? app.engine.getBattleComboSynergy(activeSpirit) : null;
+  const powerCardH = activeSpirit ? (spiritCombo ? 94 : 80) : 76;
   const formH = 56;
   const sectionRowH = 28;
   const rivalGap = 8;
@@ -741,7 +744,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
     fillRoundRect(ctx, padX, curY + 4, innerW, mapH, 10, 'rgba(24, 18, 10, 0.24)');
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
     ctx.beginPath();
     ctx.roundRect(padX, curY, innerW, mapH, 10);
     ctx.clip();
@@ -804,7 +807,76 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
     txt(ctx, stratStr, lx + pwrW, curY + 24, 700, 10.5, UI_COLORS.ink, 'left', 'top', Math.max(40, leftW - pwrW));
 
     if (activeSpirit?.activeSkill) {
-      txt(ctx, `✦ ${app.t(activeSpirit.name)} · ${app.t(activeSpirit.activeSkill.name)}`, lx, curY + 45, 800, 9.4, '#b45309', 'left', 'top', leftW);
+      const stripY = curY + 42;
+      const stripH = spiritCombo ? 44 : 30;
+      const stripW = innerW - 22;
+      fillRoundRect(ctx, lx, stripY, stripW, stripH, 8, '#fffbeb');
+      strokeRoundRect(ctx, lx, stripY, stripW, stripH, 8, '#f59e0b', 1.15);
+
+      // Mini pixel headshot of currently deployed SS Battle Spirit
+      const spImg = app.getPortraitCanvas(activeSpirit, 'headshot');
+      const avSz = 22;
+      const avX = lx + 5;
+      const avY = stripY + Math.round((stripH - avSz) * 0.5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(avX, avY, avSz, avSz, 5);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(spImg, 0, 0, spImg.width, spImg.height, avX, avY, avSz, avSz);
+      ctx.restore();
+      strokeRoundRect(ctx, avX, avY, avSz, avSz, 5, '#d97706', 1);
+
+      // Right clickable Switch Spirit pill
+      const swLabel = app.tr('war.spirit_switch', { count: ssSpiritCount });
+      ctx.font = fontSpec(800, 8.8);
+      const swW = Math.max(66, Math.min(104, Math.ceil(ctx.measureText(swLabel).width) + 14));
+      const swX = lx + stripW - swW - 4;
+      const swY = stripY + Math.round((stripH - 22) * 0.5);
+      drawGlossyButton(ctx, swX, swY, swW, 22, {
+        label: swLabel,
+        colors: ['#f59e0b', '#d97706'],
+        textColor: '#ffffff',
+        borderColor: '#fde68a',
+        radius: 6,
+        fontSize: 8.6,
+        fontWeight: 900,
+        vertical: true,
+      });
+
+      const tx = avX + avSz + 6;
+      const tw = Math.max(60, swX - tx - 6);
+      txt(
+        ctx,
+        `✦ ${app.t(activeSpirit.name)} · ${app.t(activeSpirit.activeSkill.name)}`,
+        tx,
+        stripY + (spiritCombo ? 14 : stripH * 0.5),
+        800,
+        9.2,
+        '#92400e',
+        'left',
+        'middle',
+        tw
+      );
+      if (spiritCombo) {
+        txt(
+          ctx,
+          app.tr('war.spirit_combo_tag', { pct: Math.round(spiritCombo.bonusPct * 100), partner: app.t(spiritCombo.partner.name) }),
+          tx,
+          stripY + 31,
+          800,
+          8.4,
+          '#b45309',
+          'left',
+          'middle',
+          tw
+        );
+      }
+
+      addClippedHit(app, 'war-pick-spirit', lx, stripY, stripW, stripH, scrollRect.y, sheetBottom, () => {
+        app.audio.playClick();
+        app.openModal({ kind: 'spiritPicker' });
+      });
     } else {
       fillRoundRect(ctx, lx, curY + 42, innerW - 22, 26, 7, '#fffbeb');
       strokeRoundRect(ctx, lx, curY + 42, innerW - 22, 26, 7, '#fcd34d', 1);

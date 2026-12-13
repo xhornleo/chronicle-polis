@@ -142,6 +142,10 @@ export function sanitizeGameState(raw: Partial<GameState>, fresh: GameState, fro
     scoutRefreshesFree: safeInt(raw.scoutRefreshesFree, fresh.scoutRefreshesFree, 0, 50),
     livingRoster,
     heroicSpirits,
+    activeBattleSpiritUid:
+      typeof raw.activeBattleSpiritUid === 'string' && heroicSpirits.some((c) => c.uid === raw.activeBattleSpiritUid && c.rarity === 'SS')
+        ? raw.activeBattleSpiritUid
+        : null,
     everOwnedTemplateIds: strList(raw.everOwnedTemplateIds, fresh.everOwnedTemplateIds),
     claimedQuestIds: strList(raw.claimedQuestIds, fresh.claimedQuestIds),
     builtWonderIds: strList(raw.builtWonderIds, fresh.builtWonderIds),

@@ -12,7 +12,9 @@ import {
   drawLinearPill,
   drawPixelFrame,
   drawShadowCard,
+  fillRoundRect,
   fontSpec,
+  strokeRoundRect,
   traceChamferedRect,
   truncateText,
   wrapTextLines,
@@ -475,8 +477,69 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
     cursorY += boxH + 10;
   }
 
-  // Section F: Action Controls (Train, Star Up, Extend Reign AD)
+  // Section F: Action Controls (Deploy Battle Spirit, Train, Star Up, Extend Reign AD)
   if (card.kind !== 'citizen' && !card.isDuplicateShard) {
+    if (card.isAscendedSpirit && card.rarity === 'SS') {
+      const isDeployed = app.engine.getActiveBattleSpirit()?.uid === card.uid;
+      drawShadowCard(ctx, innerX, cursorY, innerW, 54, {
+        bg: isDeployed ? '#fffbeb' : '#ffffff',
+        borderColor: isDeployed ? '#f59e0b' : '#e4ddd0',
+        borderWidth: isDeployed ? 1.5 : 1.1,
+        radius: 12,
+        shadowColor: isDeployed ? 'rgba(245, 158, 11, 0.16)' : 'rgba(32, 26, 16, 0.05)',
+        shadowBlur: 7,
+        shadowOffsetY: 2,
+      });
+      const dBtnW = 94, dBtnX = innerX + innerW - dBtnW - 10, dBtnY = cursorY + 10;
+      const dTextW = dBtnX - innerX - 18;
+      txt(ctx, `⚔ ${app.tr('card.deploy_spirit_title')}`, innerX + 11, cursorY + 11, 900, 11, '#92400e', 'left', 'top', dTextW);
+      txt(
+        ctx,
+        app.tr(isDeployed ? 'card.deploy_spirit_sub_on' : 'card.deploy_spirit_sub_off'),
+        innerX + 11,
+        cursorY + 29,
+        600,
+        9.4,
+        '#64748b',
+        'left',
+        'top',
+        dTextW
+      );
+      if (isDeployed) {
+        fillRoundRect(ctx, dBtnX, dBtnY, dBtnW, 34, 9, '#dcfce7');
+        strokeRoundRect(ctx, dBtnX, dBtnY, dBtnW, 34, 9, '#22c55e', 1.2);
+        txt(ctx, app.tr('war.spirit_deployed'), dBtnX + dBtnW * 0.5, dBtnY + 17.5, 900, 10, '#15803d', 'center', 'middle', dBtnW - 8);
+      } else {
+        drawGlossyButton(ctx, dBtnX, dBtnY, dBtnW, 34, {
+          label: app.tr('war.spirit_deploy_btn'),
+          colors: ['#f59e0b', '#d97706', '#b45309'],
+          textColor: '#ffffff',
+          borderColor: '#fef08a',
+          glowColor: 'rgba(217, 119, 6, 0.35)',
+          glowBlur: 8,
+          radius: 9,
+          fontSize: 10.2,
+          fontWeight: 900,
+          vertical: true,
+        });
+        pendingHits.push({
+          id: 'dossier-deploy-spirit',
+          x: dBtnX,
+          localY: dBtnY,
+          w: dBtnW,
+          h: 34,
+          onTap: () => {
+            if (!app.engine.setActiveBattleSpirit(card.uid)) return;
+            app.audio.playWarHorn();
+            app.spawnParticles(w * 0.5, h * 0.45, 22, ['#fde047', '#f59e0b', '#ffffff'], 160);
+            app.saveNow(false);
+            app.markDirty();
+          },
+        });
+      }
+      cursorY += 62;
+    }
+
     const trainCost = app.engine.getTrainCost(card);
     const canTrain = s.gold >= trainCost && card.level < 30;
     const need = shardsNeededForLevel(card.level);

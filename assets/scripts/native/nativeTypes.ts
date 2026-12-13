@@ -44,6 +44,7 @@ export type NativeModalState =
   | { kind: 'settlement'; settlementId: SettlementId }
   | { kind: 'crisis' }
   | { kind: 'seatPicker'; seatId: CouncilSeatId }
+  | { kind: 'spiritPicker' }
   | { kind: 'offline'; reward: { elapsedSec: number; gold: number; science: number; pop: number } }
   | { kind: 'techUnlock'; tech: TechNodeDef }
   | { kind: 'daily_checkin'; day: number; streak: number; alreadyClaimed?: boolean; notice?: string }

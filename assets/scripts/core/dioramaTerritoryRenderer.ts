@@ -96,26 +96,43 @@ function pRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
+const CITY_TECH_BIT: Record<string, number> = {
+  clay_script: 1, flint_spears: 2, marble_ramparts: 4, irrigation: 8,
+  guild_charters: 16, silk_highways: 32, maritime_banking: 64, guild_harbor: 128,
+  lighthouse: 256, observatory: 512, stone_circle: 1024,
+};
+let cachedCityItemsKey = '';
+let cachedCityItems: CityRenderItem[] = [];
+
 function buildCityItems(state: GameState, citySprites: CitySpritePack | null, panX: number, panY: number, zoom: number): CityRenderItem[] {
-  const lv = state.settlementLevels, techs = new Set(state.unlockedTechIds);
+  const lv = state.settlementLevels;
   const ups = state.settlementUpgrades ?? { capital: 1, granary_town: 1, academy_hill: 1, fortress_north: 1, port_east: 1, silk_market: 1, artisan_foundry: 1, sanctuary_grove: 1 };
   const capTier = Math.min(7, Math.max(1, Math.max(ups.capital ?? 1, 1 + Math.floor((Math.min(9, Math.max(0, state.ageIndex)) * 6) / 9))));
   const capSprites = citySprites
     ? [citySprites.capitalLv1 ?? citySprites.age1, citySprites.capitalLv2 ?? citySprites.age2, citySprites.capitalLv3 ?? citySprites.age3, citySprites.capitalLv4 ?? citySprites.age4, citySprites.capitalLv5 ?? citySprites.age5, citySprites.capitalLv6 ?? citySprites.age5, citySprites.capitalLv7 ?? citySprites.capitalLv6 ?? citySprites.age5]
     : [];
+  const capImg = capSprites[capTier - 1];
+  let techMask = 0;
+  for (const id of state.unlockedTechIds) {
+    const bit = CITY_TECH_BIT[id];
+    if (bit) techMask |= bit;
+  }
+  const itemKey = `${Math.round(panX * 10)}|${Math.round(panY * 10)}|${Math.round(zoom * 100)}|${state.ageIndex}|${techMask}|${lv.sanctuary_grove},${lv.fortress_north},${lv.granary_town},${lv.artisan_foundry},${lv.silk_market},${lv.port_east},${lv.academy_hill}|${ups.capital},${ups.sanctuary_grove},${ups.fortress_north},${ups.granary_town},${ups.artisan_foundry},${ups.silk_market},${ups.port_east},${ups.academy_hill}|${getImgIdentity(capImg)},${getImgIdentity(citySprites?.sanctuary)},${getImgIdentity(citySprites?.fortress)},${getImgIdentity(citySprites?.granary)},${getImgIdentity(citySprites?.foundry)},${getImgIdentity(citySprites?.market)},${getImgIdentity(citySprites?.port)},${getImgIdentity(citySprites?.academy)}`;
+  if (cachedCityItemsKey === itemKey && cachedCityItems.length === 8) return cachedCityItems;
 
+  const has = (bit: number) => (techMask & bit) !== 0;
   const specs: { id: SettlementId; unlocked: boolean; img?: MaybeImg; basePx: number; upLv: number; isCapital?: boolean; seed: number }[] = [
-    { id: 'sanctuary_grove', unlocked: lv.sanctuary_grove > 0 || techs.has('clay_script'), img: citySprites?.sanctuary, basePx: lv.sanctuary_grove > 0 ? 156 : 126, upLv: ups.sanctuary_grove ?? 1, seed: 5 },
-    { id: 'fortress_north', unlocked: lv.fortress_north > 0 || techs.has('marble_ramparts') || techs.has('flint_spears'), img: citySprites?.fortress, basePx: lv.fortress_north > 0 ? 158 : techs.has('marble_ramparts') ? 132 : 114, upLv: (lv.fortress_north > 0 || techs.has('marble_ramparts')) ? (ups.fortress_north ?? 1) : 1, seed: 1 },
-    { id: 'granary_town', unlocked: lv.granary_town > 0 || techs.has('irrigation'), img: citySprites?.granary, basePx: lv.granary_town > 0 ? 162 : 128, upLv: ups.granary_town ?? 1, seed: 2 },
-    { id: 'capital', unlocked: true, img: capSprites[capTier - 1], basePx: 198 + (capTier - 1) * 6, upLv: capTier, isCapital: true, seed: 0 },
-    { id: 'artisan_foundry', unlocked: lv.artisan_foundry > 0 || techs.has('guild_charters'), img: citySprites?.foundry, basePx: 158, upLv: ups.artisan_foundry ?? 1, seed: 6 },
-    { id: 'silk_market', unlocked: lv.silk_market > 0 || techs.has('silk_highways'), img: citySprites?.market, basePx: 156, upLv: ups.silk_market ?? 1, seed: 7 },
-    { id: 'port_east', unlocked: lv.port_east > 0 || techs.has('maritime_banking') || techs.has('guild_harbor'), img: citySprites?.port, basePx: 164, upLv: ups.port_east ?? 1, seed: 3 },
-    { id: 'academy_hill', unlocked: lv.academy_hill > 0 || techs.has('lighthouse') || techs.has('observatory') || techs.has('stone_circle'), img: citySprites?.academy, basePx: (lv.academy_hill > 0 || techs.has('lighthouse') || techs.has('observatory')) ? 160 : 114, upLv: (lv.academy_hill > 0 || techs.has('lighthouse') || techs.has('observatory')) ? (ups.academy_hill ?? 1) : 1, seed: 4 },
+    { id: 'sanctuary_grove', unlocked: lv.sanctuary_grove > 0 || has(1), img: citySprites?.sanctuary, basePx: lv.sanctuary_grove > 0 ? 156 : 126, upLv: ups.sanctuary_grove ?? 1, seed: 5 },
+    { id: 'fortress_north', unlocked: lv.fortress_north > 0 || has(4 | 2), img: citySprites?.fortress, basePx: lv.fortress_north > 0 ? 158 : has(4) ? 132 : 114, upLv: (lv.fortress_north > 0 || has(4)) ? (ups.fortress_north ?? 1) : 1, seed: 1 },
+    { id: 'granary_town', unlocked: lv.granary_town > 0 || has(8), img: citySprites?.granary, basePx: lv.granary_town > 0 ? 162 : 128, upLv: ups.granary_town ?? 1, seed: 2 },
+    { id: 'capital', unlocked: true, img: capImg, basePx: 198 + (capTier - 1) * 6, upLv: capTier, isCapital: true, seed: 0 },
+    { id: 'artisan_foundry', unlocked: lv.artisan_foundry > 0 || has(16), img: citySprites?.foundry, basePx: 158, upLv: ups.artisan_foundry ?? 1, seed: 6 },
+    { id: 'silk_market', unlocked: lv.silk_market > 0 || has(32), img: citySprites?.market, basePx: 156, upLv: ups.silk_market ?? 1, seed: 7 },
+    { id: 'port_east', unlocked: lv.port_east > 0 || has(64 | 128), img: citySprites?.port, basePx: 164, upLv: ups.port_east ?? 1, seed: 3 },
+    { id: 'academy_hill', unlocked: lv.academy_hill > 0 || has(256 | 512 | 1024), img: citySprites?.academy, basePx: (lv.academy_hill > 0 || has(256 | 512)) ? 160 : 114, upLv: (lv.academy_hill > 0 || has(256 | 512)) ? (ups.academy_hill ?? 1) : 1, seed: 4 },
   ];
 
-  return specs.map((sp) => {
+  cachedCityItems = specs.map((sp) => {
     const p = getDioramaSettlementPos(sp.id, panX, panY, zoom);
     const tier = Math.min(7, Math.max(1, sp.upLv));
     const tierScale = sp.isCapital ? 0.94 + (tier - 1) * 0.042 : 0.86 + (tier - 1) * 0.0483;
@@ -127,6 +144,8 @@ function buildCityItems(state: GameState, citySprites: CitySpritePack | null, pa
     }
     return { id: sp.id, unlocked: sp.unlocked, img: sp.img, basePx: sp.basePx, tier, isCapital: Boolean(sp.isCapital), cloudSeed: sp.seed, x: p.x, y: p.y, size, drawW, drawH };
   });
+  cachedCityItemsKey = itemKey;
+  return cachedCityItems;
 }
 
 function ensureStaticTerrainCache(

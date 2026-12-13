@@ -3,7 +3,7 @@ import {
   AGES, CITY_FOCUS_META, CITY_PROJECTS, CIV_POLICY_BRANCHES, CIV_POLICY_NODES,
   COUNCIL_SEATS, formatNum, POLICY_CARDS, SETTLEMENT_META, STAT_META, VICTORY_DEFS, WONDERS,
 } from '../../core/gameData';
-import { createInitialState, generateRivalBoard } from '../../core/gameEngine';
+import { createInitialState, ensureSpiritActiveSkill, generateRivalBoard } from '../../core/gameEngine';
 import { t as i18nT } from '../../core/i18n';
 import { isRewardedAdUiEnabled } from '../../core/webAdProvider';
 import {
@@ -448,6 +448,120 @@ function renderSeatPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCont
         app.closeModal(); app.saveNow(false);
       });
     });
+  });
+}
+
+// 3b. BATTLE SPIRIT PICKER MODAL
+function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
+  drawBackdrop(ctx, app, 'spiritpicker-backdrop', true);
+  const active = app.engine.getActiveBattleSpirit();
+  const spirits = app.state.heroicSpirits
+    .filter((sp) => sp.rarity === 'SS')
+    .sort((a, b) => {
+      if (a.uid === active?.uid) return -1;
+      if (b.uid === active?.uid) return 1;
+      return (b.level * 25 + b.stats.might + b.stats.leadership) - (a.level * 25 + a.stats.might + a.stats.leadership);
+    });
+
+  ctx.font = fontSpec(600, 10.2);
+  const subLines = wrapTextLines(ctx, app.tr('war.spirit_picker_sub'), app.viewport.width - 44, 3);
+  const subH = subLines.length * 14 + 10;
+  const rows = spirits.map((sp) => {
+    const combo = app.engine.getBattleComboSynergy(sp);
+    return { sp, sk: sp.activeSkill ?? ensureSpiritActiveSkill(sp), combo, h: combo ? 86 : 72 };
+  });
+  const contentH = 8 + subH + (rows.length ? rows.reduce((acc, r) => acc + r.h + 8, 0) : 96) + 8;
+  const frame = drawBottomSheetFrame(ctx, app, app.tr('war.spirit_picker_title'), contentH, { icon: 'sword', borderColor: '#f59e0b' });
+
+  withSheetScroll(ctx, app, 'modal:spiritPicker', frame, contentH, (startY, minY, maxY) => {
+    const bx = frame.bodyX, bw = frame.bodyW;
+    let cy = startY;
+    for (const ln of subLines) {
+      drawText(ctx, ln, bx + 4, cy, 10.2, 600, '#64748b');
+      cy += 14;
+    }
+    cy += 8;
+
+    if (rows.length === 0) {
+      drawShadowCard(ctx, bx, cy, bw, 84, { bg: '#fffdf7', borderColor: '#e5c37a', borderWidth: 1.3, radius: 13, shadowBlur: 6 });
+      drawWrappedText(ctx, app.tr('war.spirit_empty'), bx + bw * 0.5, cy + 20, bw - 28, 16, { align: 'center', font: fontSpec(700, 10.5), color: '#78350f', maxLines: 3 });
+      return;
+    }
+
+    for (const { sp, sk, combo, h: cardH } of rows) {
+      const isDeployed = sp.uid === active?.uid;
+      if (cy + cardH >= minY - 20 && cy <= maxY + 20) {
+        drawShadowCard(ctx, bx, cy, bw, cardH, {
+          bg: isDeployed ? '#fffbeb' : '#ffffff',
+          borderColor: isDeployed ? '#f59e0b' : '#dfd7c7',
+          borderWidth: isDeployed ? 1.8 : 1.1,
+          radius: 13,
+          accentLeftColor: isDeployed ? '#f59e0b' : '#9333ea',
+          shadowColor: isDeployed ? 'rgba(245,158,11,0.18)' : 'rgba(32,26,16,0.05)',
+          shadowBlur: isDeployed ? 10 : 6,
+          shadowOffsetY: 2,
+        });
+
+        const avX = bx + 11, avY = cy + Math.round((cardH - 50) * 0.5), avSz = 50;
+        const hs = app.getPortraitCanvas(sp, 'headshot');
+        ctx.save();
+        ctx.beginPath(); ctx.roundRect(avX, avY, avSz, avSz, 8); ctx.clip();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(hs, 0, 0, hs.width, hs.height, avX, avY, avSz, avSz);
+        ctx.restore();
+        strokeRoundRect(ctx, avX, avY, avSz, avSz, 8, isDeployed ? '#f59e0b' : '#d6c6a8', 1.5);
+        addClippedHit(app, `sp-dossier-${sp.uid}`, avX, avY, avSz, avSz, minY, maxY, () => {
+          app.audio.playClick(); app.openDossier(sp.uid);
+        });
+
+        const btnW = 78, btnH = 30, btnX = bx + bw - btnW - 10, btnY = cy + Math.round((cardH - btnH) * 0.5);
+        if (isDeployed) {
+          fillRoundRect(ctx, btnX, btnY, btnW, btnH, 8, '#dcfce7');
+          strokeRoundRect(ctx, btnX, btnY, btnW, btnH, 8, '#22c55e', 1.2);
+          drawText(ctx, app.tr('war.spirit_deployed'), btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5, 9.2, 900, '#15803d', 'center', 'middle', btnW - 6);
+        } else {
+          drawGlossyButton(ctx, btnX, btnY, btnW, btnH, {
+            label: app.tr('war.spirit_deploy_btn'),
+            colors: ['#f59e0b', '#d97706'],
+            textColor: '#ffffff',
+            borderColor: '#fef08a',
+            radius: 8,
+            fontSize: 9.2,
+            fontWeight: 900,
+            vertical: true,
+          });
+          addClippedHit(app, `sp-deploy-${sp.uid}`, btnX - 4, cy, btnW + 14, cardH, minY, maxY, () => {
+            if (!app.engine.setActiveBattleSpirit(sp.uid)) return;
+            app.audio.playWarHorn();
+            app.spawnParticles(btnX + btnW * 0.5, btnY + btnH * 0.5, 18, ['#fde047', '#f59e0b', '#ffffff'], 130);
+            app.closeModal();
+            app.saveNow(false);
+          });
+        }
+
+        const tx = avX + avSz + 9, tw = Math.max(80, btnX - tx - 8);
+        drawText(ctx, `${app.t(sp.name)} · Lv.${sp.level}`, tx, cy + 10, 11.4, 900, UI_COLORS.ink, 'left', 'top', tw);
+        drawText(ctx, `⚡ ${app.t(sk.name)}`, tx, cy + 28, 9.6, 800, '#b45309', 'left', 'top', tw);
+        const dmgPct = Math.round(Math.min(0.2, Math.max(0.14, sk.damagePct * 0.64)) * 100);
+        const healPct = Math.round(Math.min(0.12, Math.max(0.07, sk.healPct * 0.55)) * 100);
+        drawText(ctx, `DMG ${dmgPct}% · HEAL +${healPct}% · ${app.t(sp.trait.name)}`, tx, cy + 46, 8.6, 600, '#64748b', 'left', 'top', tw);
+        if (combo) {
+          drawText(
+            ctx,
+            app.tr('war.spirit_combo_tag', { pct: Math.round(combo.bonusPct * 100), partner: app.t(combo.partner.name) }),
+            tx,
+            cy + 63,
+            8.8,
+            800,
+            '#9333ea',
+            'left',
+            'top',
+            tw
+          );
+        }
+      }
+      cy += cardH + 8;
+    }
   });
 }
 
@@ -958,7 +1072,7 @@ function renderSpiritAscensionModal(ctx: CanvasRenderingContext2D, app: NativeAp
       app.audio.playTabSwitch(); ack(); app.closeModal(); app.councilSubTab = 'pantheon'; app.openTab('council'); app.scrolls.reset('drawer:council:pantheon'); app.saveNow(false);
     });
     addClippedHit(app, 'spirit-guide-war', rightX, cy, rightW, 44, minY, maxY, () => {
-      app.audio.playTabSwitch(); ack(); app.closeModal(); app.openTab('war'); app.scrolls.reset('drawer:war'); app.saveNow(false);
+      app.audio.playTabSwitch(); app.engine.setActiveBattleSpirit(spirit.uid); ack(); app.closeModal(); app.openTab('war'); app.scrolls.reset('drawer:war'); app.saveNow(false);
     });
   });
 }
@@ -970,6 +1084,7 @@ export function renderActiveSubModal(ctx: CanvasRenderingContext2D, app: NativeA
     case 'settings': renderSettingsModal(ctx, app, modal); break;
     case 'settlement': renderSettlementModal(ctx, app, modal.settlementId); break;
     case 'seatPicker': renderSeatPickerModal(ctx, app, modal.seatId); break;
+    case 'spiritPicker': renderSpiritPickerModal(ctx, app); break;
     case 'policy': renderPolicyModal(ctx, app, modal); break;
     case 'victory': renderVictoryModal(ctx, app); break;
     case 'crisis': renderCrisisModal(ctx, app); break;

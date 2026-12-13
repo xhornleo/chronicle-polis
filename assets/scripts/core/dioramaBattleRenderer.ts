@@ -30,9 +30,12 @@ function ensureArenaBackdropCache(arenaImg: HTMLImageElement | null): HTMLCanvas
   const valid = isDrawableImage(arenaImg) ? arenaImg : null;
   if (arenaCacheCanvas && arenaCacheImgRef === valid) return arenaCacheCanvas;
   const cw = DIORAMA_BATTLE_W + 12, ch = DIORAMA_BATTLE_H + 12;
-  if (!arenaCacheCanvas) arenaCacheCanvas = create2DCanvas(cw, ch);
+  const scale = 2;
+  if (!arenaCacheCanvas) arenaCacheCanvas = create2DCanvas(cw * scale, ch * scale);
   const actx = get2DContext(arenaCacheCanvas);
-  actx.imageSmoothingEnabled = false;
+  actx.save();
+  actx.setTransform(scale, 0, 0, scale, 0, 0);
+  actx.imageSmoothingEnabled = true;
   if (valid) {
     actx.drawImage(valid, 0, 0, cw, ch);
   } else {
@@ -48,6 +51,7 @@ function ensureArenaBackdropCache(arenaImg: HTMLImageElement | null): HTMLCanvas
   const vig = actx.createRadialGradient(cw * 0.5, ch * 0.54, 86, cw * 0.5, ch * 0.54, DIORAMA_BATTLE_W * 0.66);
   vig.addColorStop(0, 'rgba(255,248,225,0)'); vig.addColorStop(1, 'rgba(20,12,8,0.36)');
   actx.fillStyle = vig; actx.fillRect(0, 0, cw, ch);
+  actx.restore();
   arenaCacheImgRef = valid;
   return arenaCacheCanvas;
 }
@@ -156,12 +160,14 @@ export function renderDioramaBattlefield(
   }
 
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
   ctx.translate(shakeX, shakeY);
 
-  // 1. Cached Static Arena + Sunbeams + Vignette (1 blit!)
+  // 1. Cached Full-Retina Static Arena + Sunbeams + Vignette (smooth bilinear scaling, zero shake shimmer)
   const arenaImg = (pixelSprites && isDrawableImage(pixelSprites.pixel_battle_arena)) ? (pixelSprites.pixel_battle_arena as HTMLImageElement) : bgImg;
-  ctx.drawImage(ensureArenaBackdropCache(arenaImg), -6, -6);
+  const arenaCache = ensureArenaBackdropCache(arenaImg);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(arenaCache, 0, 0, arenaCache.width, arenaCache.height, -6, -6, w + 12, h + 12);
+  ctx.imageSmoothingEnabled = false;
 
   if ((battle.wave === 2 || battle.isGreatEmpire) && !battle.finished) {
     ctx.fillStyle = `rgba(185,28,28,${((battle.wave === 2 ? 0.08 : 0.04) + Math.sin(timeSec * 5) * 0.025).toFixed(3)})`;
