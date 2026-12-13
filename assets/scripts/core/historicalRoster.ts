@@ -118,19 +118,19 @@ const EFFECT_LABEL_ES: Record<TraitDef['effectType'], string> = {
 const SKILL_ES: Record<string, { name: string; desc: string }> = {
   rubicon_charge: {
     name: 'Carga del Rubicón',
-    desc: 'Inflige 28% de daño de choque según la vida máxima enemiga',
+    desc: 'Carga dorada: inflige 18% de daño enemigo y sana +7%',
   },
   thermopylae_wall: {
     name: 'Muro de la Égida',
-    desc: 'Restaura 22% de moral y contraataca por 16% de daño',
+    desc: 'Muro dorado: restaura +12% moral y contraataca 14%',
   },
   solar_mirror: {
     name: 'Rayo Solar Celeste',
-    desc: 'Concentra un haz dorado que inflige 26% de daño enemigo',
+    desc: 'Haz dorado: quema 17% de vida enemiga y anima +7%',
   },
   radium_wave: {
     name: 'Onda Radiante',
-    desc: 'Inflige 22% de daño enemigo e impulsa aliados +12%',
+    desc: 'Onda de verdad: inflige 14% de daño y sana +7%',
   },
 };
 

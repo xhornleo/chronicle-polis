@@ -3,7 +3,7 @@ import { ActiveSkillDef, HeroicTemplate, OccupationKey, RegionKey, TraitDef } fr
 export const SKILL_RUBICON: ActiveSkillDef = {
   id: 'rubicon_charge',
   name: { en: 'Rubicon Cavalry Charge', zh: 'SS 英灵技 · 铁骑破阵' },
-  desc: { en: 'Deals 28% enemy max HP shock damage', zh: '黄金铁骑冲阵，瞬斩敌军 28% 兵力' },
+  desc: { en: 'Golden cavalry strikes 18% enemy HP & restores +7% morale', zh: '黄金铁骑冲阵，瞬斩敌军 18% 兵力并回复 +7%' },
   vfxType: 'cavalry_charge',
   damagePct: 0.28,
   healPct: 0.05,
@@ -12,7 +12,7 @@ export const SKILL_RUBICON: ActiveSkillDef = {
 export const SKILL_THERMOPYLAE: ActiveSkillDef = {
   id: 'thermopylae_wall',
   name: { en: 'Aegis Shield Wall', zh: 'SS 英灵技 · 不屈盾墙' },
-  desc: { en: 'Restores 22% morale & strikes 16% counter damage', zh: '黄金赤盾回血 22% 并反击 16%' },
+  desc: { en: 'Golden shield wall restores +12% morale & strikes 14% back', zh: '黄金赤盾回血 +12% 并反击敌军 14% 兵力' },
   vfxType: 'shield_wall',
   damagePct: 0.16,
   healPct: 0.22,
@@ -21,7 +21,7 @@ export const SKILL_THERMOPYLAE: ActiveSkillDef = {
 export const SKILL_SOLAR_BEAM: ActiveSkillDef = {
   id: 'solar_mirror',
   name: { en: 'Celestial Solar Beam', zh: 'SS 英灵技 · 天工烈焰' },
-  desc: { en: 'Focuses a golden beam dealing 26% enemy max HP', zh: '天工烈焰光柱灼烧敌阵 26% 兵力' },
+  desc: { en: 'Golden solar beam burns 17% enemy HP & rallies +7% morale', zh: '天工烈焰光柱灼烧敌阵 17% 兵力并回复 +7%' },
   vfxType: 'solar_beam',
   damagePct: 0.26,
   healPct: 0,
@@ -30,7 +30,7 @@ export const SKILL_SOLAR_BEAM: ActiveSkillDef = {
 export const SKILL_RADIUM_WAVE: ActiveSkillDef = {
   id: 'radium_wave',
   name: { en: 'Radiant Shockwave', zh: 'SS 英灵技 · 真理光波' },
-  desc: { en: 'Deals 22% enemy HP & boosts allies +12%', zh: '科学真理冲击敌军 22% 并振奋我军 12%' },
+  desc: { en: 'Radiant truth wave strikes 14% enemy HP & heals +7% allies', zh: '科学真理冲击敌军 14% 兵力并回复我军 +7%' },
   vfxType: 'radium_wave',
   damagePct: 0.22,
   healPct: 0.12,

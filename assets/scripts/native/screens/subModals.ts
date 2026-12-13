@@ -463,12 +463,27 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
       return (b.level * 25 + b.stats.might + b.stats.leadership) - (a.level * 25 + a.stats.might + a.stats.leadership);
     });
 
+  const estBodyW = app.viewport.width - 28;
+  const avSz = 50;
+  const btnW = 76;
+  const textW = Math.max(80, estBodyW - 11 - avSz - 9 - btnW - 10 - 8);
+
   ctx.font = fontSpec(600, 10.2);
-  const subLines = wrapTextLines(ctx, app.tr('war.spirit_picker_sub'), app.viewport.width - 44, 3);
-  const subH = subLines.length * 14 + 10;
+  const subLines = wrapTextLines(ctx, app.tr('war.spirit_picker_sub'), estBodyW - 8, 3);
+  const subH = subLines.length * 14 + 8;
   const rows = spirits.map((sp) => {
+    const sk = sp.activeSkill ?? ensureSpiritActiveSkill(sp);
     const combo = app.engine.getBattleComboSynergy(sp);
-    return { sp, sk: sp.activeSkill ?? ensureSpiritActiveSkill(sp), combo, h: combo ? 86 : 72 };
+    ctx.font = fontSpec(600, 8.8);
+    const descLines = wrapTextLines(ctx, app.t(sk.desc), textW, 2);
+    const shortTrait = app.t(sp.trait.name).replace(/^SS\s*英灵护佑\s*·\s*/i, '');
+    const effLabel = app.tr(`trait.eff_${sp.trait.effectType}`);
+    const livePct = Math.round(sp.trait.value * sp.level * 100);
+    const passiveLine = `✦ ${shortTrait} · ${effLabel} +${livePct}%`;
+    ctx.font = fontSpec(700, 8.5);
+    const traitLines = wrapTextLines(ctx, passiveLine, textW, 2);
+    const h = Math.max(84, Math.ceil(9 + 17 + 14 + descLines.length * 12.5 + 3 + traitLines.length * 12 + (combo ? 15 : 0) + 9));
+    return { sp, sk, combo, descLines, traitLines, h };
   });
   const contentH = 8 + subH + (rows.length ? rows.reduce((acc, r) => acc + r.h + 8, 0) : 96) + 8;
   const frame = drawBottomSheetFrame(ctx, app, app.tr('war.spirit_picker_title'), contentH, { icon: 'sword', borderColor: '#f59e0b' });
@@ -488,7 +503,7 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
       return;
     }
 
-    for (const { sp, sk, combo, h: cardH } of rows) {
+    for (const { sp, sk, combo, descLines, traitLines, h: cardH } of rows) {
       const isDeployed = sp.uid === active?.uid;
       if (cy + cardH >= minY - 20 && cy <= maxY + 20) {
         drawShadowCard(ctx, bx, cy, bw, cardH, {
@@ -502,7 +517,13 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
           shadowOffsetY: 2,
         });
 
-        const avX = bx + 11, avY = cy + Math.round((cardH - 50) * 0.5), avSz = 50;
+        // Whole card opens Hero Dossier (6-Stat Radar & full skill breakdown)
+        addClippedHit(app, `sp-dossier-${sp.uid}`, bx, cy, bw, cardH, minY, maxY, () => {
+          app.audio.playClick();
+          app.openDossier(sp.uid);
+        });
+
+        const avX = bx + 11, avY = cy + Math.round((cardH - avSz) * 0.5);
         const hs = app.getPortraitCanvas(sp, 'headshot');
         ctx.save();
         ctx.beginPath(); ctx.roundRect(avX, avY, avSz, avSz, 8); ctx.clip();
@@ -510,47 +531,61 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
         ctx.drawImage(hs, 0, 0, hs.width, hs.height, avX, avY, avSz, avSz);
         ctx.restore();
         strokeRoundRect(ctx, avX, avY, avSz, avSz, 8, isDeployed ? '#f59e0b' : '#d6c6a8', 1.5);
-        addClippedHit(app, `sp-dossier-${sp.uid}`, avX, avY, avSz, avSz, minY, maxY, () => {
-          app.audio.playClick(); app.openDossier(sp.uid);
-        });
 
-        const btnW = 78, btnH = 30, btnX = bx + bw - btnW - 10, btnY = cy + Math.round((cardH - btnH) * 0.5);
+        const btnH = 28, detH = 22, stackGap = 5;
+        const stackY = cy + Math.round((cardH - (btnH + stackGap + detH)) * 0.5);
+        const btnX = bx + bw - btnW - 10;
         if (isDeployed) {
-          fillRoundRect(ctx, btnX, btnY, btnW, btnH, 8, '#dcfce7');
-          strokeRoundRect(ctx, btnX, btnY, btnW, btnH, 8, '#22c55e', 1.2);
-          drawText(ctx, app.tr('war.spirit_deployed'), btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5, 9.2, 900, '#15803d', 'center', 'middle', btnW - 6);
+          fillRoundRect(ctx, btnX, stackY, btnW, btnH, 8, '#dcfce7');
+          strokeRoundRect(ctx, btnX, stackY, btnW, btnH, 8, '#22c55e', 1.2);
+          drawText(ctx, app.tr('war.spirit_deployed'), btnX + btnW * 0.5, stackY + btnH * 0.5 + 0.5, 9.0, 900, '#15803d', 'center', 'middle', btnW - 6);
         } else {
-          drawGlossyButton(ctx, btnX, btnY, btnW, btnH, {
+          drawGlossyButton(ctx, btnX, stackY, btnW, btnH, {
             label: app.tr('war.spirit_deploy_btn'),
             colors: ['#f59e0b', '#d97706'],
             textColor: '#ffffff',
             borderColor: '#fef08a',
             radius: 8,
-            fontSize: 9.2,
+            fontSize: 9.0,
             fontWeight: 900,
             vertical: true,
           });
-          addClippedHit(app, `sp-deploy-${sp.uid}`, btnX - 4, cy, btnW + 14, cardH, minY, maxY, () => {
+          addClippedHit(app, `sp-deploy-${sp.uid}`, btnX - 2, stackY - 2, btnW + 4, btnH + 4, minY, maxY, () => {
             if (!app.engine.setActiveBattleSpirit(sp.uid)) return;
             app.audio.playWarHorn();
-            app.spawnParticles(btnX + btnW * 0.5, btnY + btnH * 0.5, 18, ['#fde047', '#f59e0b', '#ffffff'], 130);
+            app.spawnParticles(btnX + btnW * 0.5, stackY + btnH * 0.5, 18, ['#fde047', '#f59e0b', '#ffffff'], 130);
             app.closeModal();
             app.saveNow(false);
           });
         }
 
+        // Explicit Details › button pill right below deploy button
+        const detY = stackY + btnH + stackGap;
+        fillRoundRect(ctx, btnX, detY, btnW, detH, 7, isDeployed ? '#fef3c7' : '#f8f3e7');
+        strokeRoundRect(ctx, btnX, detY, btnW, detH, 7, isDeployed ? '#d97706' : '#d6c3a1', 1.0);
+        drawText(ctx, app.tr('war.spirit_detail_btn'), btnX + btnW * 0.5, detY + detH * 0.5 + 0.5, 8.8, 800, '#92400e', 'center', 'middle', btnW - 6);
+
         const tx = avX + avSz + 9, tw = Math.max(80, btnX - tx - 8);
-        drawText(ctx, `${app.t(sp.name)} · Lv.${sp.level}`, tx, cy + 10, 11.4, 900, UI_COLORS.ink, 'left', 'top', tw);
-        drawText(ctx, `⚡ ${app.t(sk.name)}`, tx, cy + 28, 9.6, 800, '#b45309', 'left', 'top', tw);
-        const dmgPct = Math.round(Math.min(0.2, Math.max(0.14, sk.damagePct * 0.64)) * 100);
-        const healPct = Math.round(Math.min(0.12, Math.max(0.07, sk.healPct * 0.55)) * 100);
-        drawText(ctx, `DMG ${dmgPct}% · HEAL +${healPct}% · ${app.t(sp.trait.name)}`, tx, cy + 46, 8.6, 600, '#64748b', 'left', 'top', tw);
+        let ty = cy + 9;
+        drawText(ctx, `${app.t(sp.name)} · Lv.${sp.level}`, tx, ty, 11.4, 900, UI_COLORS.ink, 'left', 'top', tw);
+        ty += 17;
+        drawText(ctx, `⚡ ${app.t(sk.name)}`, tx, ty, 9.6, 800, '#b45309', 'left', 'top', tw);
+        ty += 14;
+        for (const dl of descLines) {
+          drawText(ctx, dl, tx, ty, 8.8, 600, '#78350f', 'left', 'top');
+          ty += 12.5;
+        }
+        ty += 3;
+        for (const tl of traitLines) {
+          drawText(ctx, tl, tx, ty, 8.5, 700, '#475569', 'left', 'top');
+          ty += 12;
+        }
         if (combo) {
           drawText(
             ctx,
             app.tr('war.spirit_combo_tag', { pct: Math.round(combo.bonusPct * 100), partner: app.t(combo.partner.name) }),
             tx,
-            cy + 63,
+            ty + 2,
             8.8,
             800,
             '#9333ea',

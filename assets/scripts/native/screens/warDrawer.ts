@@ -680,7 +680,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
   const activeSpirit = app.engine.getActiveBattleSpirit();
   const ssSpiritCount = s.heroicSpirits.filter((sp) => sp.rarity === 'SS').length;
   const spiritCombo = activeSpirit ? app.engine.getBattleComboSynergy(activeSpirit) : null;
-  const powerCardH = activeSpirit ? (spiritCombo ? 94 : 80) : 76;
+  const powerCardH = activeSpirit ? 94 : 76;
   const formH = 56;
   const sectionRowH = 28;
   const rivalGap = 8;
@@ -808,32 +808,32 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
     if (activeSpirit?.activeSkill) {
       const stripY = curY + 42;
-      const stripH = spiritCombo ? 44 : 30;
+      const stripH = 44;
       const stripW = innerW - 22;
       fillRoundRect(ctx, lx, stripY, stripW, stripH, 8, '#fffbeb');
       strokeRoundRect(ctx, lx, stripY, stripW, stripH, 8, '#f59e0b', 1.15);
 
-      // Mini pixel headshot of currently deployed SS Battle Spirit
+      // Pixel headshot of currently deployed SS Battle Spirit (tap to open Dossier)
       const spImg = app.getPortraitCanvas(activeSpirit, 'headshot');
-      const avSz = 22;
-      const avX = lx + 5;
+      const avSz = 30;
+      const avX = lx + 6;
       const avY = stripY + Math.round((stripH - avSz) * 0.5);
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(avX, avY, avSz, avSz, 5);
+      ctx.roundRect(avX, avY, avSz, avSz, 6);
       ctx.clip();
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(spImg, 0, 0, spImg.width, spImg.height, avX, avY, avSz, avSz);
       ctx.restore();
-      strokeRoundRect(ctx, avX, avY, avSz, avSz, 5, '#d97706', 1);
+      strokeRoundRect(ctx, avX, avY, avSz, avSz, 6, '#d97706', 1.2);
 
       // Right clickable Switch Spirit pill
       const swLabel = app.tr('war.spirit_switch', { count: ssSpiritCount });
       ctx.font = fontSpec(800, 8.8);
       const swW = Math.max(66, Math.min(104, Math.ceil(ctx.measureText(swLabel).width) + 14));
-      const swX = lx + stripW - swW - 4;
-      const swY = stripY + Math.round((stripH - 22) * 0.5);
-      drawGlossyButton(ctx, swX, swY, swW, 22, {
+      const swX = lx + stripW - swW - 5;
+      const swY = stripY + Math.round((stripH - 24) * 0.5);
+      drawGlossyButton(ctx, swX, swY, swW, 24, {
         label: swLabel,
         colors: ['#f59e0b', '#d97706'],
         textColor: '#ffffff',
@@ -844,13 +844,13 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         vertical: true,
       });
 
-      const tx = avX + avSz + 6;
+      const tx = avX + avSz + 7;
       const tw = Math.max(60, swX - tx - 6);
       txt(
         ctx,
         `✦ ${app.t(activeSpirit.name)} · ${app.t(activeSpirit.activeSkill.name)}`,
         tx,
-        stripY + (spiritCombo ? 14 : stripH * 0.5),
+        stripY + 14,
         800,
         9.2,
         '#92400e',
@@ -866,16 +866,22 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
           stripY + 31,
           800,
           8.4,
-          '#b45309',
+          '#9333ea',
           'left',
           'middle',
           tw
         );
+      } else {
+        txt(ctx, app.t(activeSpirit.activeSkill.desc), tx, stripY + 31, 600, 8.3, '#78350f', 'left', 'middle', tw);
       }
 
       addClippedHit(app, 'war-pick-spirit', lx, stripY, stripW, stripH, scrollRect.y, sheetBottom, () => {
         app.audio.playClick();
         app.openModal({ kind: 'spiritPicker' });
+      });
+      addClippedHit(app, 'war-spirit-dossier', avX - 2, avY - 2, avSz + 4, avSz + 4, scrollRect.y, sheetBottom, () => {
+        app.audio.playClick();
+        app.openDossier(activeSpirit.uid);
       });
     } else {
       fillRoundRect(ctx, lx, curY + 42, innerW - 22, 26, 7, '#fffbeb');

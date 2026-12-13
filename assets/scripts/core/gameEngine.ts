@@ -147,6 +147,17 @@ export function ensureSpiritActiveSkill(card: PersonCard): ActiveSkillDef {
   return { id: `spirit_${vfx}_${card.templateId || card.uid}`, ...SPIRIT_SKILL_PRESETS[vfx] };
 }
 
+export function getSpiritSkillBattleMetrics(sk: ActiveSkillDef): {
+  dmgFrac: number;
+  healFrac: number;
+  dmgPct: number;
+  healPct: number;
+} {
+  const dmgFrac = Math.min(0.2, Math.max(0.14, sk.damagePct * 0.64));
+  const healFrac = Math.min(0.12, Math.max(0.07, sk.healPct * 0.55));
+  return { dmgFrac, healFrac, dmgPct: Math.round(dmgFrac * 100), healPct: Math.round(healFrac * 100) };
+}
+
 export function getActiveBattleSpirit(state: GameState): PersonCard | null {
   let chosen: PersonCard | null = null;
   if (state.activeBattleSpiritUid) {
@@ -1760,8 +1771,9 @@ export class GameEngine {
     b.lastSkillWasPerfect = perfectCounter;
     b.allySkillVfxType = resolveSkillVfxType(b.activeSpiritCard, b.allySkillVfxType);
 
-    const dmg = Math.round(b.enemyMaxHp * Math.min(0.2, Math.max(0.14, sk.damagePct * 0.64)) * (perfectCounter ? 1.6 : 1.0) * (b.comboPartnerCard ? 1 + (b.comboBonusPct ?? 0.3) : 1.0));
-    const heal = Math.round(b.yourMaxHp * Math.min(0.12, Math.max(0.07, sk.healPct * 0.55)));
+    const metrics = getSpiritSkillBattleMetrics(sk);
+    const dmg = Math.round(b.enemyMaxHp * metrics.dmgFrac * (perfectCounter ? 1.6 : 1.0) * (b.comboPartnerCard ? 1 + (b.comboBonusPct ?? 0.3) : 1.0));
+    const heal = Math.round(b.yourMaxHp * metrics.healFrac);
     b.skillDamageDealt = dmg; b.skillHealDone = heal;
     b.enemyHp = Math.max(0, b.enemyHp - dmg); b.yourHp = Math.min(b.yourMaxHp, b.yourHp + heal);
     b.enemyGeneralHitTimer = perfectCounter ? 0.5 : 0.32;

@@ -1206,12 +1206,16 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
   'war.spirit_switch': { en: 'Switch ({count}) ▾', zh: '切换英灵 ({count}) ▾', es: 'Cambiar ({count}) ▾' },
   'war.spirit_picker_title': { en: 'SELECT BATTLE SPIRIT', zh: '选择出战英灵', es: 'ELEGIR ESPÍRITU DE BATALLA' },
   'war.spirit_picker_sub': {
-    en: 'Pick which awakened SS Eternal Spirit leads your army & unleashes their Ultimate in War.',
-    zh: '指定已觉醒的 SS 英灵率军出征，释放专属绝技并触发羁绊合击。',
-    es: 'Elige qué Espíritu Eterno SS lidera tu ejército y desata su Definitiva en combate.',
+    en: 'Tap any Spirit card to inspect full skills & 6-Stat Radar, or deploy for War.',
+    zh: '点击英灵卡查看完整技能与六维图，或直接设为出战。',
+    es: 'Toca un Espíritu para ver habilidades y radar, o despliégalo en guerra.',
   },
   'war.spirit_deployed': { en: '✓ DEPLOYED', zh: '✓ 已出战', es: '✓ ACTIVO' },
   'war.spirit_deploy_btn': { en: 'DEPLOY ⚔', zh: '设为出战 ⚔', es: 'DESPLEGAR ⚔' },
+  'war.spirit_detail_btn': { en: 'Details ›', zh: '详情 ›', es: 'Detalle ›' },
+  'war.spirit_dmg_pill': { en: '⚔ DMG {pct}%', zh: '⚔ 伤害 {pct}%', es: '⚔ DAÑO {pct}%' },
+  'war.spirit_heal_pill': { en: '✚ HEAL +{pct}%', zh: '✚ 回血 +{pct}%', es: '✚ CURA +{pct}%' },
+  'war.spirit_counter_pill': { en: '⚡ Counter 1.6×', zh: '⚡ 破招 1.6×', es: '⚡ Contra 1.6×' },
   'war.spirit_combo_tag': { en: '⚡ Combo +{pct}% · {partner}', zh: '⚡ 合击 +{pct}% · {partner}', es: '⚡ Combo +{pct}% · {partner}' },
   'war.spirit_empty': {
     en: 'No SS Eternal Spirits yet — SS legends awaken into the Pantheon when their mortal reign ends.',
@@ -1219,9 +1223,16 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
     es: 'Aún no hay Espíritus Eternos SS: las leyendas SS ascienden al Panteón al concluir su vida mortal.',
   },
   'war.spirit_badge': { en: '⚔ WAR', zh: '⚔ 出战', es: '⚔ BAT.' },
+  'trait.eff_army_bonus': { en: 'War Power', zh: '战争战力', es: 'Poder Bélico' },
+  'trait.eff_sci_bonus': { en: 'City Science', zh: '城邦科技', es: 'Ciencia' },
+  'trait.eff_gold_bonus': { en: 'Trade Gold', zh: '商贸金币', es: 'Oro Comercial' },
+  'trait.eff_pop_bonus': { en: 'Pop Cap', zh: '人口上限', es: 'Límite Pob.' },
+  'trait.eff_crisis_shield': { en: 'Crisis Shield', zh: '危机减损', es: 'Escudo Crisis' },
+  'trait.eff_build_speed': { en: 'Realm Growth', zh: '疆域建设', es: 'Crecimiento' },
   'card.deploy_spirit_title': { en: 'War Battle Spirit', zh: '征战出战英灵', es: 'Espíritu de Batalla' },
   'card.deploy_spirit_sub_on': { en: 'Currently leading your armies in War', zh: '当前正率军出征，战斗中释放专属绝技', es: 'Liderando actualmente tus ejércitos en Guerra' },
   'card.deploy_spirit_sub_off': { en: 'Assign to lead battles with signature Ultimate', zh: '设为出战后将在征战中亲自率军并施放大招', es: 'Asigna para liderar batallas con su Definitiva' },
+  'card.spirit_blessing_active': { en: 'Active Lv.{lv} Blessing: {eff} +{pct}%', zh: '当前 Lv.{lv} 生效：{eff} +{pct}%', es: 'Bendición Nv.{lv}: {eff} +{pct}%' },
 };
 
 /**

@@ -1,5 +1,11 @@
 import { formatNum, HEROIC_SPIRITS, REGION_NAMES } from '../../core/gameData';
-import { buildEnemyGeneralCard, getAgeMultiplier, shardsNeededForLevel } from '../../core/gameEngine';
+import {
+  buildEnemyGeneralCard,
+  ensureSpiritActiveSkill,
+  getAgeMultiplier,
+  getSpiritSkillBattleMetrics,
+  shardsNeededForLevel,
+} from '../../core/gameEngine';
 import { renderAgeCurveCanvas, renderFullRadarCanvas } from '../../core/portraitRenderer';
 import { Lang, PersonCard, Rarity } from '../../core/types';
 import { isRewardedAdUiEnabled } from '../../core/webAdProvider';
@@ -279,7 +285,18 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
   ctx.font = fontSpec(800, 11);
   ry = drawLines(ctx, wrapTextLines(ctx, app.t(card.trait.name), rw, 2), rx, ry, 14, 800, 11, '#9a5d0a') + 2;
   ctx.font = fontSpec(500, 10);
-  ry = drawLines(ctx, wrapTextLines(ctx, app.t(card.trait.desc), rw, 3), rx, ry, 13.5, 500, 10, '#475569') + 8;
+  ry = drawLines(ctx, wrapTextLines(ctx, app.t(card.trait.desc), rw, 3), rx, ry, 13.5, 500, 10, '#475569') + 2;
+  if (card.isAscendedSpirit && card.rarity === 'SS') {
+    const liveBlessing = app.tr('card.spirit_blessing_active', {
+      lv: card.level,
+      eff: app.tr(`trait.eff_${card.trait.effectType}`),
+      pct: Math.round(card.trait.value * card.level * 100),
+    });
+    ctx.font = fontSpec(800, 9.4);
+    ry = drawLines(ctx, wrapTextLines(ctx, liveBlessing, rw, 2), rx, ry, 13, 800, 9.4, '#15803d') + 6;
+  } else {
+    ry += 6;
+  }
 
   // 2×2 Meta Cards
   const regionMeta = REGION_NAMES[card.region];
@@ -315,57 +332,141 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
   }
   cursorY = Math.max(cursorY + portH, ry - 6) + 14;
 
-  // Section B: Historical Milestone
-  if (card.milestone) {
-    ctx.font = fontSpec(500, 11);
-    const lines = wrapTextLines(ctx, app.t(card.milestone), innerW - 22);
-    const boxH = 36 + lines.length * 16;
-    const g = ctx.createLinearGradient(innerX, cursorY, innerX + innerW, cursorY + boxH);
-    g.addColorStop(0, '#fffbeb');
-    g.addColorStop(0.55, '#fef3c7');
-    g.addColorStop(1, '#fde68a');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.roundRect(innerX, cursorY, innerW, boxH, 11);
-    ctx.fill();
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    txt(ctx, `✦ ${app.tr('card.milestone')}`, innerX + 11, cursorY + 9, 900, 9.6, '#b45309');
-    drawLines(ctx, lines, innerX + 11, cursorY + 27, 16, 500, 11, '#78350f');
-    cursorY += boxH + 10;
-  }
-
-  // Section C: Biography
-  {
-    ctx.font = fontSpec(500, 11);
-    const lines = wrapTextLines(ctx, app.t(card.bio), innerW - 22);
-    const boxH = 39 + lines.length * 16.5;
-    drawShadowCard(ctx, innerX, cursorY, innerW, boxH, WHITE_CARD);
-    txt(ctx, app.tr('card.biography'), innerX + 11, cursorY + 10, 900, 9.6, '#64748b');
-    drawLines(ctx, lines, innerX + 11, cursorY + 29, 16.5, 500, 11, '#334155');
-    cursorY += boxH + 10;
-  }
-
-  // Section C2: SS-Only Spirit Combat Skill Banner
-  if (card.rarity === 'SS' && card.activeSkill) {
-    const skHeadline = app.tr(card.isAscendedSpirit ? 'card.spirit_skill_active' : 'card.spirit_skill_locked', { skill: app.t(card.activeSkill.name) });
+  // Section B: SS-Only Spirit Combat Skill Banner (Promoted above fold with combat stats & quick Deploy)
+  const spiritSkill = card.rarity === 'SS' ? (card.activeSkill ?? ensureSpiritActiveSkill(card)) : null;
+  if (spiritSkill) {
+    const isAsc = Boolean(card.isAscendedSpirit);
+    const canDeployHere = isAsc && card.kind !== 'citizen' && !card.isDuplicateShard;
+    const isDeployed = canDeployHere && app.engine.getActiveBattleSpirit()?.uid === card.uid;
+    const dBtnW = 86;
+    const headMaxW = innerW - 22 - (canDeployHere ? dBtnW + 10 : 0);
+    const skHeadline = app.tr(isAsc ? 'card.spirit_skill_active' : 'card.spirit_skill_locked', { skill: app.t(spiritSkill.name) });
     ctx.font = fontSpec(900, 10.6);
-    const hLines = wrapTextLines(ctx, skHeadline, innerW - 22, 2);
-    ctx.font = fontSpec(600, 10.2);
-    const dLines = wrapTextLines(ctx, app.t(card.activeSkill.desc), innerW - 22, 3);
-    const boxH = 22 + hLines.length * 14.5 + dLines.length * 14;
-    drawLinearPill(ctx, innerX, cursorY, innerW, boxH, card.isAscendedSpirit ? ['#241709', '#151226'] : ['#fffbeb', '#fef3c7'], {
-      radius: 12,
-      borderColor: card.isAscendedSpirit ? '#f59e0b' : '#d97706',
-      borderWidth: card.isAscendedSpirit ? 1.5 : 1.2,
+    const hLines = wrapTextLines(ctx, skHeadline, headMaxW, 2);
+    ctx.font = fontSpec(600, 10.1);
+    const descMaxW = canDeployHere && hLines.length === 1 ? headMaxW : innerW - 22;
+    const dLines = wrapTextLines(ctx, app.t(spiritSkill.desc), descMaxW, 3);
+    const metrics = getSpiritSkillBattleMetrics(spiritSkill);
+    const combo = isAsc ? app.engine.getBattleComboSynergy(card) : null;
+
+    const pills: { label: string; bg: string; border: string; fg: string }[] = [
+      {
+        label: app.tr('war.spirit_dmg_pill', { pct: metrics.dmgPct }),
+        bg: isAsc ? 'rgba(239, 68, 68, 0.24)' : 'rgba(220, 38, 38, 0.12)',
+        border: isAsc ? 'rgba(252, 165, 165, 0.5)' : 'rgba(220, 38, 38, 0.3)',
+        fg: isAsc ? '#fecaca' : '#991b1b',
+      },
+      {
+        label: app.tr('war.spirit_heal_pill', { pct: metrics.healPct }),
+        bg: isAsc ? 'rgba(34, 197, 94, 0.22)' : 'rgba(22, 163, 74, 0.12)',
+        border: isAsc ? 'rgba(134, 239, 172, 0.5)' : 'rgba(22, 163, 74, 0.3)',
+        fg: isAsc ? '#bbf7d0' : '#166534',
+      },
+      {
+        label: app.tr('war.spirit_counter_pill'),
+        bg: isAsc ? 'rgba(245, 158, 11, 0.24)' : 'rgba(217, 119, 6, 0.14)',
+        border: isAsc ? 'rgba(253, 224, 71, 0.5)' : 'rgba(217, 119, 6, 0.34)',
+        fg: isAsc ? '#fde68a' : '#92400e',
+      },
+    ];
+    if (combo) {
+      pills.push({
+        label: app.tr('war.spirit_combo_tag', { pct: Math.round(combo.bonusPct * 100), partner: app.t(combo.partner.name) }),
+        bg: 'rgba(168, 85, 247, 0.28)',
+        border: 'rgba(216, 180, 254, 0.6)',
+        fg: '#f3e8ff',
+      });
+    }
+
+    ctx.font = fontSpec(800, 8.8);
+    let pillRows = 1;
+    let pCurX = 0;
+    const pMaxW = innerW - 22;
+    const pillLayouts = pills.map((p) => {
+      const pw = Math.min(pMaxW, Math.ceil(ctx.measureText(p.label).width) + 12);
+      if (pCurX > 0 && pCurX + pw > pMaxW + 0.5) {
+        pCurX = 0;
+        pillRows += 1;
+      }
+      const out = { ...p, x: pCurX, row: pillRows - 1, w: pw };
+      pCurX += pw + 5;
+      return out;
     });
-    const nextY = drawLines(ctx, hLines, innerX + 11, cursorY + 9, 14.5, 900, 10.6, card.isAscendedSpirit ? '#fde047' : '#92400e');
-    drawLines(ctx, dLines, innerX + 11, nextY + 4, 14, 600, 10.2, card.isAscendedSpirit ? '#fef3c7' : '#78350f');
+
+    const descStartRelY = 9 + hLines.length * 14.5 + 4;
+    const pillsStartRelY = Math.max(canDeployHere ? 40 : 0, descStartRelY + dLines.length * 14) + 6;
+    const boxH = pillsStartRelY + pillRows * 22 + 6;
+
+    drawLinearPill(ctx, innerX, cursorY, innerW, boxH, isAsc ? ['#241709', '#151226'] : ['#fffbeb', '#fef3c7'], {
+      radius: 12,
+      borderColor: isAsc ? '#f59e0b' : '#d97706',
+      borderWidth: isAsc ? 1.5 : 1.2,
+    });
+    drawLines(ctx, hLines, innerX + 11, cursorY + 9, 14.5, 900, 10.6, isAsc ? '#fde047' : '#92400e');
+
+    if (canDeployHere) {
+      const dBtnX = innerX + innerW - dBtnW - 9;
+      const dBtnY = cursorY + 8;
+      if (isDeployed) {
+        fillRoundRect(ctx, dBtnX, dBtnY, dBtnW, 28, 8, '#dcfce7');
+        strokeRoundRect(ctx, dBtnX, dBtnY, dBtnW, 28, 8, '#22c55e', 1.2);
+        txt(ctx, app.tr('war.spirit_deployed'), dBtnX + dBtnW * 0.5, dBtnY + 14.5, 900, 9.2, '#15803d', 'center', 'middle', dBtnW - 6);
+      } else {
+        drawGlossyButton(ctx, dBtnX, dBtnY, dBtnW, 28, {
+          label: app.tr('war.spirit_deploy_btn'),
+          colors: ['#f59e0b', '#d97706', '#b45309'],
+          textColor: '#ffffff',
+          borderColor: '#fef08a',
+          glowColor: 'rgba(217, 119, 6, 0.35)',
+          glowBlur: 8,
+          radius: 8,
+          fontSize: 9.4,
+          fontWeight: 900,
+          vertical: true,
+        });
+        pendingHits.push({
+          id: 'dossier-deploy-spirit',
+          x: dBtnX - 2,
+          localY: dBtnY - 2,
+          w: dBtnW + 4,
+          h: 32,
+          onTap: () => {
+            if (!app.engine.setActiveBattleSpirit(card.uid)) return;
+            app.audio.playWarHorn();
+            app.spawnParticles(w * 0.5, h * 0.45, 22, ['#fde047', '#f59e0b', '#ffffff'], 160);
+            app.saveNow(false);
+            app.markDirty();
+          },
+        });
+      }
+    }
+
+    drawLines(ctx, dLines, innerX + 11, cursorY + descStartRelY, 14, 600, 10.1, isAsc ? '#fef3c7' : '#78350f');
+    for (const pl of pillLayouts) {
+      const px = innerX + 11 + pl.x;
+      const py = cursorY + pillsStartRelY + pl.row * 22;
+      fillRoundRect(ctx, px, py, pl.w, 18, 9, pl.bg);
+      strokeRoundRect(ctx, px, py, pl.w, 18, 9, pl.border, 0.9);
+      txt(ctx, pl.label, px + pl.w * 0.5, py + 9.4, 800, 8.8, pl.fg, 'center', 'middle', pl.w - 8);
+    }
     cursorY += boxH + 10;
   }
 
-  // Section C3: Historical Relations & Synergy Network
+  // Section C: 6-Stat Radar & Age Peak Curve (Promoted right below Combat Skill)
+  const chartCards = [
+    { title: app.tr('card.radar_legend'), titleSize: 9.5, titleCol: '#64748b', drawW: Math.min(266, innerW - 14), ratio: 372 / 512, canvas: getCachedRadarCanvas(card, app.lang) },
+    { title: app.t(card.peakNote), titleSize: 10, titleCol: '#9a5d0a', drawW: innerW - 16, ratio: 152 / 580, canvas: getCachedCurveCanvas(card, app.lang) },
+  ];
+  for (const cc of chartCards) {
+    const drawH = Math.round(cc.drawW * cc.ratio);
+    const boxH = 40 + drawH;
+    drawShadowCard(ctx, innerX, cursorY, innerW, boxH, WHITE_CARD);
+    txt(ctx, cc.title, innerX + innerW * 0.5, cursorY + 10, 800, cc.titleSize, cc.titleCol, 'center', 'top', innerW - 16);
+    ctx.drawImage(cc.canvas, innerX + (innerW - cc.drawW) * 0.5, cursorY + 30, cc.drawW, drawH);
+    cursorY += boxH + 10;
+  }
+
+  // Section D: Historical Relations & Synergy Network
   const heroBonds = card.templateId ? app.engine.getBondsForHero(card.templateId) : [];
   if (heroBonds.length > 0) {
     const relTitle = app.lang === 'zh' ? '人物历史关联 · 羁绊共鸣网络' : app.lang === 'es' ? 'VÍNCULOS HISTÓRICOS Y SINERGIA' : 'HISTORICAL RELATIONS & SYNERGY';
@@ -463,82 +564,39 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
     cursorY += relBoxH + 10;
   }
 
-  // Section D: 6-Stat Radar & Section E: Age Peak Curve
-  const chartCards = [
-    { title: app.tr('card.radar_legend'), titleSize: 9.5, titleCol: '#64748b', drawW: Math.min(266, innerW - 14), ratio: 372 / 512, canvas: getCachedRadarCanvas(card, app.lang) },
-    { title: app.t(card.peakNote), titleSize: 10, titleCol: '#9a5d0a', drawW: innerW - 16, ratio: 152 / 580, canvas: getCachedCurveCanvas(card, app.lang) },
-  ];
-  for (const cc of chartCards) {
-    const drawH = Math.round(cc.drawW * cc.ratio);
-    const boxH = 40 + drawH;
-    drawShadowCard(ctx, innerX, cursorY, innerW, boxH, WHITE_CARD);
-    txt(ctx, cc.title, innerX + innerW * 0.5, cursorY + 10, 800, cc.titleSize, cc.titleCol, 'center', 'top', innerW - 16);
-    ctx.drawImage(cc.canvas, innerX + (innerW - cc.drawW) * 0.5, cursorY + 30, cc.drawW, drawH);
+  // Section E: Historical Milestone & Biography
+  if (card.milestone) {
+    ctx.font = fontSpec(500, 11);
+    const lines = wrapTextLines(ctx, app.t(card.milestone), innerW - 22);
+    const boxH = 36 + lines.length * 16;
+    const g = ctx.createLinearGradient(innerX, cursorY, innerX + innerW, cursorY + boxH);
+    g.addColorStop(0, '#fffbeb');
+    g.addColorStop(0.55, '#fef3c7');
+    g.addColorStop(1, '#fde68a');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(innerX, cursorY, innerW, boxH, 11);
+    ctx.fill();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    txt(ctx, `✦ ${app.tr('card.milestone')}`, innerX + 11, cursorY + 9, 900, 9.6, '#b45309');
+    drawLines(ctx, lines, innerX + 11, cursorY + 27, 16, 500, 11, '#78350f');
     cursorY += boxH + 10;
   }
 
-  // Section F: Action Controls (Deploy Battle Spirit, Train, Star Up, Extend Reign AD)
+  {
+    ctx.font = fontSpec(500, 11);
+    const lines = wrapTextLines(ctx, app.t(card.bio), innerW - 22);
+    const boxH = 39 + lines.length * 16.5;
+    drawShadowCard(ctx, innerX, cursorY, innerW, boxH, WHITE_CARD);
+    txt(ctx, app.tr('card.biography'), innerX + 11, cursorY + 10, 900, 9.6, '#64748b');
+    drawLines(ctx, lines, innerX + 11, cursorY + 29, 16.5, 500, 11, '#334155');
+    cursorY += boxH + 10;
+  }
+
+  // Section F: Action Controls (Train, Star Up, Extend Reign AD)
   if (card.kind !== 'citizen' && !card.isDuplicateShard) {
-    if (card.isAscendedSpirit && card.rarity === 'SS') {
-      const isDeployed = app.engine.getActiveBattleSpirit()?.uid === card.uid;
-      drawShadowCard(ctx, innerX, cursorY, innerW, 54, {
-        bg: isDeployed ? '#fffbeb' : '#ffffff',
-        borderColor: isDeployed ? '#f59e0b' : '#e4ddd0',
-        borderWidth: isDeployed ? 1.5 : 1.1,
-        radius: 12,
-        shadowColor: isDeployed ? 'rgba(245, 158, 11, 0.16)' : 'rgba(32, 26, 16, 0.05)',
-        shadowBlur: 7,
-        shadowOffsetY: 2,
-      });
-      const dBtnW = 94, dBtnX = innerX + innerW - dBtnW - 10, dBtnY = cursorY + 10;
-      const dTextW = dBtnX - innerX - 18;
-      txt(ctx, `⚔ ${app.tr('card.deploy_spirit_title')}`, innerX + 11, cursorY + 11, 900, 11, '#92400e', 'left', 'top', dTextW);
-      txt(
-        ctx,
-        app.tr(isDeployed ? 'card.deploy_spirit_sub_on' : 'card.deploy_spirit_sub_off'),
-        innerX + 11,
-        cursorY + 29,
-        600,
-        9.4,
-        '#64748b',
-        'left',
-        'top',
-        dTextW
-      );
-      if (isDeployed) {
-        fillRoundRect(ctx, dBtnX, dBtnY, dBtnW, 34, 9, '#dcfce7');
-        strokeRoundRect(ctx, dBtnX, dBtnY, dBtnW, 34, 9, '#22c55e', 1.2);
-        txt(ctx, app.tr('war.spirit_deployed'), dBtnX + dBtnW * 0.5, dBtnY + 17.5, 900, 10, '#15803d', 'center', 'middle', dBtnW - 8);
-      } else {
-        drawGlossyButton(ctx, dBtnX, dBtnY, dBtnW, 34, {
-          label: app.tr('war.spirit_deploy_btn'),
-          colors: ['#f59e0b', '#d97706', '#b45309'],
-          textColor: '#ffffff',
-          borderColor: '#fef08a',
-          glowColor: 'rgba(217, 119, 6, 0.35)',
-          glowBlur: 8,
-          radius: 9,
-          fontSize: 10.2,
-          fontWeight: 900,
-          vertical: true,
-        });
-        pendingHits.push({
-          id: 'dossier-deploy-spirit',
-          x: dBtnX,
-          localY: dBtnY,
-          w: dBtnW,
-          h: 34,
-          onTap: () => {
-            if (!app.engine.setActiveBattleSpirit(card.uid)) return;
-            app.audio.playWarHorn();
-            app.spawnParticles(w * 0.5, h * 0.45, 22, ['#fde047', '#f59e0b', '#ffffff'], 160);
-            app.saveNow(false);
-            app.markDirty();
-          },
-        });
-      }
-      cursorY += 62;
-    }
 
     const trainCost = app.engine.getTrainCost(card);
     const canTrain = s.gold >= trainCost && card.level < 30;
