@@ -86,8 +86,8 @@ function getEnemyTintedStrip(
     const sw = (src as HTMLImageElement).naturalWidth || src.width || 0;
     const sh = (src as HTMLImageElement).naturalHeight || src.height || 0;
     if (sw <= 0 || sh <= 0) return src;
-    const off = create2DCanvas(sw, sh);
-    const octx = get2DContext(off);
+    const off = create2DCanvas(sw, sh, true);
+    const octx = get2DContext(off, true);
     octx.imageSmoothingEnabled = false;
     octx.drawImage(src, 0, 0, sw, sh);
     const imgData = octx.getImageData(0, 0, sw, sh);

@@ -302,11 +302,11 @@ function collectSkyPillars(app: NativeAppContext): Hd2dSkyPillarInput[] {
 export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): Hd2dRuntimeBundle {
   if (activeBundle) return activeBundle;
 
-  // Cap worldSurface DPR at 1.25 to cut texture upload bandwidth by ~2.5x on Retina while keeping crisp HD-2D pixels
-  const computeWorldDpr = (dpr: number) => Math.min(dpr, 1.25);
+  // Full native Retina DPR on all surfaces (zero resolution downgrade)
+  const computeWorldDpr = (dpr: number) => dpr;
   const worldSurface = new CanvasTextureSurface(runtime.logicalW, runtime.logicalH, { dpr: computeWorldDpr(runtime.dpr), label: 'worldSurface' });
   const uiSurface = new CanvasTextureSurface(runtime.logicalW, runtime.logicalH, { dpr: runtime.dpr, label: 'uiSurface' });
-  const battleArenaSurface = new CanvasTextureSurface(360, 168, { dpr: 1, pixelArt: true, label: 'battleArenaSurface' });
+  const battleArenaSurface = new CanvasTextureSurface(360, 168, { dpr: runtime.dpr, pixelArt: false, label: 'battleArenaSurface' });
   battleArenaSurface.sprite.visible = false;
   const sanctumSurface = new CanvasTextureSurface(runtime.logicalW, runtime.logicalH, { dpr: runtime.dpr, label: 'sanctumSurface' });
   const modalSurface = new CanvasTextureSurface(runtime.logicalW, runtime.logicalH, { dpr: runtime.dpr, label: 'modalSurface' });
@@ -802,9 +802,9 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     const b = s.liveBattle;
     const battleKey =
       app.activeTab === 'war' && b
-        ? `b:${b.finished ? 'fin' : Math.floor(app.fx.timeSec * 3)}:${b.formation}:${b.skillCastCount}:${b.enemyUltTriggerCount}:${b.enemyWindupTimer > 0 ? 1 : 0}`
-        : app.activeTab === 'war' ? `wm:${Math.floor(app.fx.timeSec * 4)}`
-        : app.activeTab === 'council' && app.councilSubTab === 'seats' && app.engine.getCouncilResonancePairs().length > 0 ? `cr:${Math.floor(app.fx.timeSec * 5)}` : '';
+        ? `b:${b.finished ? `fin:${Math.floor(app.fx.timeSec * 15)}` : Math.floor(app.fx.timeSec * 30)}:${b.formation}:${b.skillCastCount}:${b.enemyUltTriggerCount}:${b.enemyWindupTimer > 0 ? 1 : 0}`
+        : app.activeTab === 'war' ? `wm:${Math.floor(app.fx.timeSec * 15)}`
+        : app.activeTab === 'council' && app.councilSubTab === 'seats' && app.engine.getCouncilResonancePairs().length > 0 ? `cr:${Math.floor(app.fx.timeSec * 15)}` : '';
     const scrollPrefix = app.activeTab === 'council' ? 'drawer:council:' : app.activeTab === 'war' ? 'drawer:war' : '';
     return [
       interactionRev, app.viewport.width, app.viewport.height, app.lang, app.activeTab, app.councilSubTab, app.selectedFormation,
@@ -834,7 +834,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     else if (m?.kind === 'victory') mDetail = `vic:${s.victoryBannerId ?? ''}:${s.victoryClaimedIds.length}:${s.conqueredCount}:${s.unlockedTechIds.length}:${s.unlockedCivPolicyIds.length}:${s.builtWonderIds.length}:${s.heroicSpirits.length}`;
     else if (m?.kind === 'crisis') mDetail = `cr:${s.activeCrisis?.id ?? ''}:${formatNum(s.gold)}`;
     else if (m?.kind === 'techUnlock') mDetail = `tu:${m.tech.id}`;
-    else if (m?.kind === 'spirit_ascension') mDetail = `sa:${m.spiritUid}:${Math.floor(app.fx.timeSec * 10)}`;
+    else if (m?.kind === 'spirit_ascension') mDetail = `sa:${m.spiritUid}:${Math.floor(app.fx.timeSec * 15)}`;
 
     const dc = app.dossierCardId
       ? s.livingRoster.find((c) => c.uid === app.dossierCardId) ?? s.heroicSpirits.find((c) => c.uid === app.dossierCardId) ?? s.lastPull?.find((c) => c.uid === app.dossierCardId)
@@ -956,7 +956,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
         worldSurface.sprite.visible = true;
         const covered = Boolean(app.activeModal || app.dossierCardId);
         worldDrawAccum += dt;
-        const interval = draggingMap || recentZoomTimer > 0 || app.state.mapPulseTimer > 0 ? 0.042 : 0.26;
+        const interval = 0.0145; // Lock cleanly to 60 FPS on both 60Hz and 120Hz displays without beat judder
         if (lastWorldMode !== 'realm' || worldSurface.version === 0 || worldSurface.dirty || (!covered && worldDrawAccum >= interval)) {
           lastWorldMode = 'realm'; worldDrawAccum = 0;
           hits.beginLayer('world'); scrolls.beginLayer('world');
@@ -989,14 +989,15 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
           hits.endLayer(); scrolls.endLayer();
         }
 
-        // Dedicated lightweight GPU Battle Arena Surface (stays visible behind modals; freezes redraw when modal covers it)
+        // Dedicated full-Retina 60 FPS GPU Battle Arena Surface (stays visible behind modals; freezes redraw when modal covers it)
         const slot = warMod?.getLiveBattleArenaSlot();
         if (app.activeTab === 'war' && app.state.liveBattle && warMod && slot?.visible) {
           battleArenaSurface.sprite.visible = true;
-          battleArenaSurface.resize(slot.w, slot.h, 1);
+          battleArenaSurface.resize(slot.w, slot.h, runtime.dpr);
           battleArenaSurface.sprite.position.set(slot.x, slot.y);
           battleArenaAccum += dt;
-          if (battleArenaSurface.version === 0 || battleArenaSurface.dirty || (battleOnScreen && battleArenaAccum >= 1 / 12)) {
+          const battleInterval = app.state.liveBattle.finished ? 0.031 : 0.0145;
+          if (battleArenaSurface.version === 0 || battleArenaSurface.dirty || (battleOnScreen && battleArenaAccum >= battleInterval)) {
             battleArenaAccum = 0;
             warMod.renderLiveBattleArenaCanvas(battleArenaSurface.beginDraw(true), app, slot.w, slot.h);
             battleArenaSurface.commit();
@@ -1113,7 +1114,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       tutorialSurface.sprite.visible = true;
       tutorialPulseAccum += dt;
       const tutSig = `${interactionRev}|${app.screenMode}|${app.tutorial.step}|${app.tutorial.cardInspectUid ?? ''}|${app.activeTab}|${app.packModal.open ? app.packModal.stage : ''}|${app.state.fxBanner?.id ?? 0}|${app.fx.toast?.text ?? ''}`;
-      if (fastFx || tutSig !== lastTutorialSig || tutorialSurface.version === 0 || tutorialPulseAccum >= 1 / 15) {
+      if (fastFx || tutSig !== lastTutorialSig || tutorialSurface.version === 0 || tutorialPulseAccum >= 1 / 30) {
         lastTutorialSig = tutSig; tutorialPulseAccum = 0;
         hits.beginLayer('tutorial'); scrolls.beginLayer('tutorial');
         const tCtx = tutorialSurface.beginDraw(true);

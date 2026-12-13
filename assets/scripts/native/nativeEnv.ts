@@ -38,7 +38,7 @@ export function createOffscreenCanvas(w: number, h: number): OffscreenCanvasHand
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w));
   canvas.height = Math.max(1, Math.round(h));
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('[nativeEnv] Failed to acquire offscreen 2D context.');
   ensureCanvasRoundRect(ctx);
   return { canvas, ctx };

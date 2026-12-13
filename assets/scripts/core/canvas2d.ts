@@ -187,7 +187,7 @@ ensureCanvasRoundRect();
  * Uses `(globalThis.TTMinis?.game ?? globalThis.tt).createCanvas()` on TikTok Minis Native,
  * falling back cleanly to `document.createElement('canvas')` in Web Browsers.
  */
-export function create2DCanvas(width: number, height: number): HTMLCanvasElement {
+export function create2DCanvas(width: number, height: number, readback = false): HTMLCanvasElement {
   const g = globalThis as unknown as GlobalCanvasScope;
   const ttHost = g.TTMinis?.game ?? g.tt;
 
@@ -204,7 +204,7 @@ export function create2DCanvas(width: number, height: number): HTMLCanvasElement
   canvas.height = Math.max(1, Math.round(height));
 
   try {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = readback ? canvas.getContext('2d', { willReadFrequently: true }) : canvas.getContext('2d');
     if (ctx) ensureCanvasRoundRect(ctx);
   } catch {
     // ignore if runtime defers context creation
@@ -233,8 +233,8 @@ export function isDrawableImage(
 /**
  * Acquires the 2D rendering context for `canvas` and guarantees `ctx.roundRect` is available.
  */
-export function get2DContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+export function get2DContext(canvas: HTMLCanvasElement, readback = false): CanvasRenderingContext2D {
+  const ctx = readback ? canvas.getContext('2d', { willReadFrequently: true }) : canvas.getContext('2d');
   if (!ctx) {
     throw new Error('[canvas2d] Failed to acquire 2D rendering context');
   }

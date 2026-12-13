@@ -92,7 +92,7 @@ function getEnemyTintedSprite(src: HTMLImageElement | HTMLCanvasElement): HTMLIm
   try {
     const sw = (src as HTMLImageElement).naturalWidth || src.width || 0, sh = (src as HTMLImageElement).naturalHeight || src.height || 0;
     if (sw <= 0 || sh <= 0) return src;
-    const off = create2DCanvas(sw, sh), octx = get2DContext(off);
+    const off = create2DCanvas(sw, sh, true), octx = get2DContext(off, true);
     octx.imageSmoothingEnabled = false; octx.drawImage(src, 0, 0, sw, sh);
     const imgData = octx.getImageData(0, 0, sw, sh), d = imgData.data;
     for (let i = 0; i < d.length; i += 4) {

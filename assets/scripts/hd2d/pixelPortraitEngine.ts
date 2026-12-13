@@ -669,7 +669,7 @@ function buildTintedBodyCell(bodiesAtlas: HTMLImageElement, body: ModularBodyMet
   const hit = tintedBodyCache.get(key);
   if (hit) return hit;
 
-  const S = BODIES_ATLAS_CELL, c = create2DCanvas(S, S), ctx = get2DContext(c);
+  const S = BODIES_ATLAS_CELL, c = create2DCanvas(S, S, true), ctx = get2DContext(c, true);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(bodiesAtlas, body.sx, body.sy, S, S, 0, 0, S, S);
   const harmony = OCTOPATH_HARMONIES[hIdx];
@@ -701,7 +701,7 @@ function buildTintedBodyCell(bodiesAtlas: HTMLImageElement, body: ModularBodyMet
 function applySunlitRimLight(canvas: HTMLCanvasElement, rarity: Rarity): void {
   const boost = rarity === 'SS' ? 0.24 : rarity === 'S' ? 0.18 : 0.11;
   try {
-    const ctx = get2DContext(canvas), w = canvas.width, h = canvas.height, imgData = ctx.getImageData(0, 0, w, h), d = imgData.data;
+    const ctx = get2DContext(canvas, true), w = canvas.width, h = canvas.height, imgData = ctx.getImageData(0, 0, w, h), d = imgData.data;
     const rimR = rarity === 'S' ? 236 : 255, rimG = rarity === 'S' ? 210 : 242, rimB = rarity === 'S' ? 255 : 196;
     for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
@@ -787,7 +787,7 @@ export function buildModularHeroSprite(card: PersonCard, images: Record<string, 
   const facesAtlas = lookupFacesAtlas(images), bodiesAtlas = lookupBodiesAtlas(images);
   if (!facesAtlas || !bodiesAtlas) return null;
   const doll = resolvePaperDoll(card), face = MODULAR_FACES[doll.faceIdx] ?? MODULAR_FACES[0], body = MODULAR_BODIES[doll.bodyIdx] ?? MODULAR_BODIES[0];
-  const W = 128, H = 144, out = create2DCanvas(W, H), ctx = get2DContext(out);
+  const W = 128, H = 144, out = create2DCanvas(W, H, true), ctx = get2DContext(out, true);
   ctx.imageSmoothingEnabled = false;
 
   const bodyOx = Math.round(W / 2 - body.collarX), bodyOy = 30;

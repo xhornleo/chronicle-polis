@@ -44,12 +44,12 @@ const SUN_AUTUMN: Rgb = [255, 168, 84];
 const SUN_WINTER: Rgb = [178, 214, 255];
 
 const HEARTH_POOL = 14;
-const TITLE_EMBERS = 24;
-const REALM_DUST = 12;
-const WEATHER_COUNT = 22;
+const TITLE_EMBERS = 34;
+const REALM_DUST = 22;
+const WEATHER_COUNT = 42;
 const PILLAR_POOL = 4;
 const PILLAR_RINGS = 3;
-const PILLAR_SPARKS = 12;
+const PILLAR_SPARKS = 14;
 
 const BEAM_CFGS = [
   { nx: 0.25, ws: 0.92, deg: -26, sway: 22, sSpd: 0.28, bSpd: 0.55, ph: 0.0, a: 0.16 },

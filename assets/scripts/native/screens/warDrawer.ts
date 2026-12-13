@@ -230,7 +230,7 @@ export function renderLiveBattleArenaCanvas(
     comboPartnerPortrait: b.comboPartnerCard ? app.getPortraitCanvas(b.comboPartnerCard, 'headshot') : null,
   };
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
   ctx.beginPath();
   ctx.roundRect(0, 0, w, h, 8);
   ctx.clip();
@@ -730,7 +730,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       );
     }
 
-    const pulseBucket = Math.floor(app.fx.timeSec * 12);
+    const pulseBucket = Math.floor(app.fx.timeSec * 15);
     if (staticChanged || pulseBucket !== lastWarMapPulseBucket) {
       lastWarMapPulseBucket = pulseBucket;
       warMapSurface.ctx.clearRect(0, 0, WAR_MAP_W, WAR_MAP_H);
