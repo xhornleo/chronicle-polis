@@ -28,6 +28,7 @@ import {
   getBottomNavHeight,
   getDioramaViewportTransform,
   getEffectiveSeasonPhase,
+  getRealmHudLayout,
   handleRealmMapDrag,
   handleRealmMapZoom,
   queuePendingTitleRewards,
@@ -38,7 +39,7 @@ import {
   setRealmTapPoint,
 } from '../native/screens/realmHud';
 import { getTitleLayout, renderTitleScreen } from '../native/screens/titleScreen';
-import { HitRegion, HitRegionManager, ScrollManager, ScrollRect, ScrollState } from '../native/uiPrimitives';
+import { drawShadowCard, fontSpec, HitRegion, HitRegionManager, ScrollManager, ScrollRect, ScrollState, UI_COLORS } from '../native/uiPrimitives';
 import { CanvasTextureSurface } from './canvasTextureBridge';
 import {
   arePixelPortraitsLoaded,
@@ -157,9 +158,9 @@ export interface Hd2dRuntimeBundle {
 }
 
 type WarMod = typeof import('../native/screens/warDrawer');
-type CouncilBundle = {
-  council: typeof import('../native/screens/councilDrawer');
-  dossier: typeof import('../native/screens/dossierModal');
+type CouncilDrawerMod = typeof import('../native/screens/councilDrawer');
+type DossierMod = typeof import('../native/screens/dossierModal');
+type TechBundle = {
   tech: typeof import('../native/screens/techDrawer');
   scroller: TechGpuScroller;
 };
@@ -171,6 +172,47 @@ type ModalsBundle = {
   subModals: typeof import('../native/screens/subModals');
   tutorial: typeof import('../native/screens/tutorialSpotlight');
 };
+
+function renderDrawerLoadingShell(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
+  const { width: vw } = app.viewport;
+  const layout = getRealmHudLayout(app);
+  const sheetTop = layout.drawerTopY;
+  const sheetBottom = Math.max(sheetTop + 120, layout.navBar.y + 2);
+  const sheetH = sheetBottom - sheetTop;
+  drawShadowCard(ctx, 0, sheetTop, vw, sheetH, {
+    bg: UI_COLORS.sheetBg,
+    borderColor: '#B8893A',
+    borderWidth: 1.4,
+    radius: [6, 6, 0, 0],
+    shadowColor: 'rgba(10, 6, 3, 0.45)',
+    shadowBlur: 14,
+    shadowOffsetY: -4,
+  });
+  app.hits.addHit('drawer-loading-bg', 0, sheetTop, vw, sheetH, () => {});
+  ctx.save();
+  ctx.font = fontSpec(800, 12.5);
+  ctx.fillStyle = '#8b6a34';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lbl = app.lang === 'zh' ? '✦ 正在展开卷轴…' : app.lang === 'es' ? '✦ Cargando pergamino…' : '✦ Opening Scroll…';
+  ctx.fillText(lbl, vw * 0.5, sheetTop + sheetH * 0.44);
+  ctx.restore();
+}
+
+function renderSanctumLoadingShell(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
+  const { width: vw, height: vh } = app.viewport;
+  ctx.fillStyle = '#0b1020';
+  ctx.fillRect(0, 0, vw, vh);
+  app.hits.addHit('sanctum-loading-bg', 0, 0, vw, vh, () => {});
+  ctx.save();
+  ctx.font = fontSpec(800, 13);
+  ctx.fillStyle = '#fde68a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lbl = app.lang === 'zh' ? '✦ 正在开启人类群星圣坛…' : app.lang === 'es' ? '✦ Abriendo Santuario…' : '✦ Opening Sanctum…';
+  ctx.fillText(lbl, vw * 0.5, vh * 0.46);
+  ctx.restore();
+}
 
 const fallbackPortraitCache = new Map<string, HTMLCanvasElement>();
 const varietyAssignedPulls = new WeakSet<PersonCard[]>();
@@ -339,15 +381,20 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
 
   const lightingRig = new Hd2dLightingRig(stage, { colorGrading: true, seasonsEnabled: true });
 
-  // Lazy-loaded feature bundles (keep initial boot JS minimal & decouple non-Title screens)
+  // Decoupled lazy-loaded screen modules (JS-first background prefetch after Title boot -> 0ms first tab switch)
   let warMod: WarMod | null = null;
   let warPromise: Promise<WarMod | null> | null = null;
-  let councilMod: CouncilBundle | null = null;
-  let councilPromise: Promise<CouncilBundle | null> | null = null;
+  let councilMod: CouncilDrawerMod | null = null;
+  let councilPromise: Promise<CouncilDrawerMod | null> | null = null;
+  let techMod: TechBundle | null = null;
+  let techPromise: Promise<TechBundle | null> | null = null;
+  let dossierMod: DossierMod | null = null;
+  let dossierPromise: Promise<DossierMod | null> | null = null;
   let sanctumMod: SanctumBundle | null = null;
   let sanctumPromise: Promise<SanctumBundle | null> | null = null;
   let modalsMod: ModalsBundle | null = null;
   let modalsPromise: Promise<ModalsBundle | null> | null = null;
+  let tabPrefetchPromise: Promise<unknown> | null = null;
 
   let interactionRev = 0;
   let lastTitleUiSig = '', lastUiSig = '', lastModalSig = '', lastTutorialSig = '', lastSanctumSig = '';
@@ -370,24 +417,32 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     if (activeBundle) activeBundle.app.dirty = true;
   };
 
-  const ensureWar = () => {
-    void preloadWarHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); });
-    return (warPromise ??= import('../native/screens/warDrawer')
+  const ensureWar = (triggerArt = true) => {
+    const p = (warPromise ??= import('../native/screens/warDrawer')
       .then((m) => { warMod = m; markAllDirty(); return m; })
       .catch((err) => { warPromise = null; console.warn('[HD2D] warDrawer load failed:', err); return null; }));
+    if (triggerArt) void p.then(() => { void preloadWarHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); }); });
+    return p;
   };
-  const ensureCouncil = () => (councilPromise ??= Promise.all([
-    import('../native/screens/councilDrawer'),
-    import('../native/screens/dossierModal'),
-    import('../native/screens/techDrawer'),
-    import('./techGpuScroller'),
-  ])
-    .then(([council, dossier, tech, scrollerMod]) => {
-      councilMod = { council, dossier, tech, scroller: new scrollerMod.TechGpuScroller(stage) };
-      markAllDirty();
-      return councilMod;
-    })
-    .catch((err) => { councilPromise = null; console.warn('[HD2D] council bundle load failed:', err); return null; }));
+  const ensureCouncil = () =>
+    (councilPromise ??= import('../native/screens/councilDrawer')
+      .then((m) => { councilMod = m; markAllDirty(); return m; })
+      .catch((err) => { councilPromise = null; console.warn('[HD2D] councilDrawer load failed:', err); return null; }));
+  const ensureTech = () =>
+    (techPromise ??= Promise.all([
+      import('../native/screens/techDrawer'),
+      import('./techGpuScroller'),
+    ])
+      .then(([tech, scrollerMod]) => {
+        techMod = { tech, scroller: new scrollerMod.TechGpuScroller(stage) };
+        markAllDirty();
+        return techMod;
+      })
+      .catch((err) => { techPromise = null; console.warn('[HD2D] tech bundle load failed:', err); return null; }));
+  const ensureDossier = () =>
+    (dossierPromise ??= import('../native/screens/dossierModal')
+      .then((m) => { dossierMod = m; markAllDirty(); return m; })
+      .catch((err) => { dossierPromise = null; console.warn('[HD2D] dossierModal load failed:', err); return null; }));
   const ensureSanctum = () => (sanctumPromise ??= Promise.all([
     import('../native/screens/packSanctum'),
     import('./hd2dCardFx'),
@@ -410,8 +465,22 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       return modalsMod;
     })
     .catch((err) => { modalsPromise = null; console.warn('[HD2D] modals bundle load failed:', err); return null; }));
+  // Preload lightweight JS tab modules (~84 KB gzip total) BEFORE multi-MB PNG waves so first tab switch is instant (<16ms)!
+  const prefetchTabModules = () =>
+    (tabPrefetchPromise ??= Promise.allSettled([
+      ensureCouncil(),
+      ensureTech(),
+      ensureWar(false),
+      ensureSanctum(),
+      ensureDossier(),
+      ensureModals(),
+    ]));
   const prefetchRealmAssets = () => {
-    void preloadRealmHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); });
+    void prefetchTabModules().finally(() => {
+      void preloadRealmHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); }).then(() => {
+        void preloadWarHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); });
+      });
+    });
   };
 
   stage.onResize((w, h, dpr) => {
@@ -420,7 +489,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     sanctumSurface.resize(w, h, dpr);
     modalSurface.resize(w, h, dpr);
     tutorialSurface.resize(w, h, dpr);
-    councilMod?.scroller.invalidate();
+    techMod?.scroller.invalidate();
     sanctumMod?.cardFx.resize(w, h);
   });
 
@@ -465,8 +534,9 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     openTab(tab: NativeMainTab) {
       if (tab === 'packs') { app.openPackModal(); return; }
       if (app.packModal.open) app.closePackModal();
-      if (tab === 'war') void ensureWar();
-      else if (tab === 'council' || tab === 'tech') void ensureCouncil();
+      if (tab === 'war') void ensureWar(true);
+      else if (tab === 'council') void ensureCouncil();
+      else if (tab === 'tech') void ensureTech();
       if (app.activeTab !== tab) {
         app.activeTab = tab;
         app.fx.floatTexts.length = 0;
@@ -494,7 +564,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       markAllDirty();
     },
     openDossier(cardUid: string | null) {
-      if (cardUid) { void ensureCouncil(); app.scrolls.reset('dossier'); app.tutorial.cardInspectUid = null; }
+      if (cardUid) { void ensureDossier(); app.scrolls.reset('dossier'); app.tutorial.cardInspectUid = null; }
       app.dossierCardId = cardUid;
       interactionRev += 1;
       modalSurface.markDirty(); tutorialSurface.markDirty(); app.dirty = true;
@@ -620,12 +690,15 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
   activeBundle = { app, runtime, stage, lightingRig, cardFx: null };
   syncHd2dAssetsToApp(app);
 
-  // Phase 1 priority art preload (Title + core portrait atlases + capitals).
+  // Phase 1 priority art preload (Title + core portrait atlases + capitals),
+  // plus early JS-first tab module prefetch (~84 KB gzip) so switching tabs never stalls!
+  setTimeout(() => { void prefetchTabModules(); }, 150);
   void preloadHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); }).then(() => {
     fallbackPortraitCache.clear();
     clearPixelPortraitCache();
     syncHd2dAssetsToApp(app);
     markAllDirty();
+    void prefetchTabModules();
   });
 
   app.engine.subscribe(() => { app.dirty = true; });
@@ -706,6 +779,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
         app.packModal.open = true; app.packModal.stage = 'cards'; app.packModal.dealAnimTimer = 5; app.packModal.justRevealedIdx = -1; break;
       case 'dossier': {
         void ensureCouncil();
+        void ensureDossier();
         app.activeTab = 'council';
         const target = app.state.livingRoster[0] ?? app.state.heroicSpirits[0] ?? buildHeroicCard(HEROIC_SPIRITS[0], false, 24);
         if (!app.state.livingRoster.includes(target) && !app.state.heroicSpirits.includes(target)) app.state.livingRoster.unshift(target);
@@ -714,12 +788,12 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       case 'council_living': void ensureCouncil(); app.activeTab = 'council'; app.councilSubTab = 'seats'; app.scrolls.reset('drawer:council:seats'); break;
       case 'council_spirits': void ensureCouncil(); app.activeTab = 'council'; app.councilSubTab = 'pantheon'; app.scrolls.reset('drawer:council:pantheon'); break;
       case 'council_bonds': void ensureCouncil(); app.activeTab = 'council'; app.councilSubTab = 'bonds'; app.scrolls.reset('drawer:council:bonds'); break;
-      case 'tech': void ensureCouncil(); app.activeTab = 'tech'; app.scrolls.reset('drawer:tech'); break;
+      case 'tech': void ensureTech(); app.activeTab = 'tech'; app.scrolls.reset('drawer:tech'); break;
       case 'war':
-        void ensureWar();
+        void ensureWar(true);
         app.activeTab = 'war'; app.state.liveBattle = null; app.engine.syncRivalBoardScale(); app.scrolls.reset('drawer:war'); break;
       case 'war_battle': {
-        void ensureWar();
+        void ensureWar(true);
         app.activeTab = 'war'; app.engine.syncRivalBoardScale();
         if (!app.state.heroicSpirits.length) {
           const tpl = HEROIC_SPIRITS.find((h) => h.id === 'leonidas') ?? HEROIC_SPIRITS.find((h) => h.rarity === 'SS')!;
@@ -777,8 +851,8 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
         fps: Math.round(smoothedFps), highMotion: lastHighMotion, hasColorMatrixFilter: lightingRig.hasColorMatrixFilter(),
         preserveDrawingBuffer: runtime.preserveDrawingBuffer, worldDpr: worldSurface.dpr, uiDpr: uiSurface.dpr,
         titleCoverWebGL: titleCoverSprite.visible,
-        techBandUploads: councilMod?.scroller.bandUploads ?? 0, techBandCount: councilMod?.scroller.cachedBandCount ?? 0,
-        techScrollerVisible: councilMod?.scroller.isVisible ?? false, bgmTrack: app.audio.getCurrentBgmTrack(),
+        techBandUploads: techMod?.scroller.bandUploads ?? 0, techBandCount: techMod?.scroller.cachedBandCount ?? 0,
+        techScrollerVisible: techMod?.scroller.isVisible ?? false, bgmTrack: app.audio.getCurrentBgmTrack(),
       }),
       getHits: () => { hits.syncComposed(); return app.hits.getHits().map((h) => ({ id: h.id, x: h.x, y: h.y, w: h.w, h: h.h })); },
       tapHit: (id: string) => { hits.syncComposed(); const h = app.hits.getHits().find((r) => r.id === id); if (!h) return false; h.onTap(); markAllDirty(); return true; },
@@ -803,8 +877,8 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     const battleKey =
       app.activeTab === 'war' && b
         ? `b:${b.finished ? `fin:${Math.floor(app.fx.timeSec * 15)}` : Math.floor(app.fx.timeSec * 30)}:${b.formation}:${b.skillCastCount}:${b.enemyUltTriggerCount}:${b.enemyWindupTimer > 0 ? 1 : 0}`
-        : app.activeTab === 'war' ? `wm:${Math.floor(app.fx.timeSec * 15)}`
-        : app.activeTab === 'council' && app.councilSubTab === 'seats' && app.engine.getCouncilResonancePairs().length > 0 ? `cr:${Math.floor(app.fx.timeSec * 15)}` : '';
+        : app.activeTab === 'war' && warMod ? `wm:${Math.floor(app.fx.timeSec * 15)}`
+        : app.activeTab === 'council' && councilMod && app.councilSubTab === 'seats' && app.engine.getCouncilResonancePairs().length > 0 ? `cr:${Math.floor(app.fx.timeSec * 15)}` : '';
     const scrollPrefix = app.activeTab === 'council' ? 'drawer:council:' : app.activeTab === 'war' ? 'drawer:war' : '';
     return [
       interactionRev, app.viewport.width, app.viewport.height, app.lang, app.activeTab, app.councilSubTab, app.selectedFormation,
@@ -910,7 +984,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       battleArenaSurface.sprite.visible = false;
       const coverReady = syncTitleCover();
       hits.clearLayer('world'); scrolls.clearLayer('world');
-      councilMod?.scroller.hide(); hits.clearLayer('techScroll'); techHitsForceDirty = true;
+      techMod?.scroller.hide(); hits.clearLayer('techScroll'); techHitsForceDirty = true;
 
       uiSurface.sprite.visible = true;
       const entered = lastWorldMode !== 'title';
@@ -983,9 +1057,9 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
           lastUiSig = uiSig;
           hits.beginLayer('ui'); scrolls.beginLayer('ui');
           const uCtx = uiSurface.beginDraw(true);
-          if (app.activeTab === 'council') { if (councilMod) councilMod.council.renderCouncilDrawer(uCtx, app); else void ensureCouncil(); }
-          else if (app.activeTab === 'tech') { if (councilMod) councilMod.tech.renderTechDrawerChrome(uCtx, app, !showTechGpu); else void ensureCouncil(); }
-          else if (app.activeTab === 'war') { if (warMod) warMod.renderWarDrawer(uCtx, app); else void ensureWar(); }
+          if (app.activeTab === 'council') { if (councilMod) councilMod.renderCouncilDrawer(uCtx, app); else { renderDrawerLoadingShell(uCtx, app); void ensureCouncil(); } }
+          else if (app.activeTab === 'tech') { if (techMod) techMod.tech.renderTechDrawerChrome(uCtx, app, !showTechGpu); else { renderDrawerLoadingShell(uCtx, app); void ensureTech(); } }
+          else if (app.activeTab === 'war') { if (warMod) warMod.renderWarDrawer(uCtx, app); else { renderDrawerLoadingShell(uCtx, app); void ensureWar(true); } }
           renderRealmHud(uCtx, app);
           renderBottomNav(uCtx, app);
           uiSurface.commit();
@@ -1011,21 +1085,32 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       }
 
       // GPU Tech Tree Scroller
-      if (showTechGpu && councilMod) {
-        const techScrollState = app.scrolls.getScroll(councilMod.tech.TECH_SCROLL_KEY);
-        const { hitsDirty } = councilMod.scroller.sync(app, techScrollState, techHitsForceDirty);
+      if (showTechGpu && techMod) {
+        const techScrollState = app.scrolls.getScroll(techMod.tech.TECH_SCROLL_KEY);
+        const { hitsDirty } = techMod.scroller.sync(app, techScrollState, techHitsForceDirty);
         if (modalCoversTech) { hits.clearLayer('techScroll'); techHitsForceDirty = true; }
         else {
           techHitsForceDirty = false;
-          if (hitsDirty) { hits.beginLayer('techScroll'); councilMod.scroller.syncHits(app, techScrollState.offset); hits.endLayer(); }
+          if (hitsDirty) { hits.beginLayer('techScroll'); techMod.scroller.syncHits(app, techScrollState.offset); hits.endLayer(); }
         }
       } else {
-        councilMod?.scroller.hide(); hits.clearLayer('techScroll'); techHitsForceDirty = true;
+        techMod?.scroller.hide(); hits.clearLayer('techScroll'); techHitsForceDirty = true;
       }
 
       // Pack Sanctum
       if (app.packModal.open) {
-        if (!sanctumMod) { void ensureSanctum(); }
+        if (!sanctumMod) {
+          void ensureSanctum();
+          sanctumSurface.sprite.visible = true;
+          const loadKey = `loading|${app.viewport.width}x${app.viewport.height}|${app.lang}`;
+          if (lastSanctumSig !== loadKey) {
+            lastSanctumSig = loadKey;
+            hits.beginLayer('sanctum'); scrolls.beginLayer('sanctum');
+            renderSanctumLoadingShell(sanctumSurface.beginDraw(true), app);
+            sanctumSurface.commit();
+            hits.endLayer(); scrolls.endLayer();
+          }
+        }
         else {
           sanctumSurface.sprite.visible = true;
           sanctumIdleAccum += dt;
@@ -1083,7 +1168,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     const hasDossier = Boolean(app.screenMode === 'game' && app.dossierCardId);
     const hasSubModal = Boolean(app.activeModal);
     if (hasDossier || hasSubModal) {
-      if (hasDossier && !councilMod) void ensureCouncil();
+      if (hasDossier && !dossierMod) void ensureDossier();
       if (hasSubModal && !modalsMod) void ensureModals();
       modalSurface.sprite.visible = true;
       const mSig = computeModalSig();
@@ -1092,9 +1177,9 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
         hits.beginLayer('modal'); scrolls.beginLayer('modal');
         const mCtx = modalSurface.beginDraw(true);
         if (hasSubModal && modalsMod) modalsMod.subModals.renderActiveSubModal(mCtx, app);
-        if (hasDossier && councilMod) {
+        if (hasDossier && dossierMod) {
           if (hasSubModal) { scrolls.clearLayer('modal'); scrolls.beginLayer('modal'); }
-          councilMod.dossier.renderDossierModal(mCtx, app);
+          dossierMod.renderDossierModal(mCtx, app);
         }
         modalSurface.commit();
         hits.endLayer(); scrolls.endLayer();

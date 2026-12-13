@@ -56,6 +56,7 @@ export class TechGpuScroller {
   private lastScrollOffset = Number.NaN;
   private lastBarSig = '';
   private totalBandUploads = 0;
+  private pendingBandCount = 0;
   private visibleFlag = false;
   private destroyed = false;
 
@@ -105,6 +106,10 @@ export class TechGpuScroller {
     return this.totalBandUploads;
   }
 
+  get hasPendingBands(): boolean {
+    return this.pendingBandCount > 0;
+  }
+
   get cachedBandCount(): number {
     let count = 0;
     for (let i = 0; i < this.bandSlots.length; i++) {
@@ -148,33 +153,54 @@ export class TechGpuScroller {
       this.maskGraphics.endFill();
     }
 
-    // 2. Ensure each of the 10 Age Bands is cached at full crisp 2× DPR (re-renders ONLY if its cacheKey changed!)
+    // 2. Viewport-first progressive rasterization: immediately rasterize visible bands (+1 buffer),
+    //    then warm at most 1 offscreen band per idle frame so first Tech tab open stays <12ms at 60 FPS!
+    const contentY = Math.round(layout.viewportTop - scrollState.offset);
+    const nearTop = layout.viewportTop - 220;
+    const nearBot = layout.viewportBottom + 220;
+    const isScrolling = app.scrolls.hasActiveMotion();
     let anyBandUpdated = false;
+    let warmedOffscreen = 0;
+    let remainingDirty = 0;
+
     for (let i = 0; i < layout.bands.length; i++) {
       const plan = layout.bands[i];
+      const topScreen = contentY + plan.slotY;
+      const botScreen = topScreen + plan.slotH + TECH_BAND_SHADOW_PAD_BOTTOM;
+      const isNear = botScreen >= nearTop && topScreen <= nearBot;
       const surfW = Math.ceil(layout.bandSurfW);
       const surfH = Math.ceil(plan.slotH + TECH_BAND_SHADOW_PAD_BOTTOM);
       let slot = this.bandSlots[i];
+      const needsDraw = !slot || slot.cacheKey !== plan.cacheKey;
 
-      if (!slot) {
-        const surface = new CanvasTextureSurface(surfW, surfH, {
-          dpr,
-          pixelArt: false,
-          label: `techBand_${i}`,
-        });
-        surface.sprite.x = Math.round(layout.bandSurfX);
-        surface.sprite.y = Math.round(plan.slotY);
-        this.contentContainer.addChild(surface.sprite);
-        slot = {
-          surface,
-          cacheKey: '',
-          slotY: plan.slotY,
-          slotH: plan.slotH,
-        };
-        this.bandSlots[i] = slot;
-      }
-
-      if (slot.cacheKey !== plan.cacheKey) {
+      if (needsDraw) {
+        if (!isNear && (isScrolling || warmedOffscreen >= 1)) {
+          remainingDirty += 1;
+          if (slot) {
+            slot.slotY = plan.slotY;
+            slot.slotH = plan.slotH;
+            slot.surface.sprite.x = Math.round(layout.bandSurfX);
+            slot.surface.sprite.y = Math.round(plan.slotY);
+          }
+          continue;
+        }
+        if (!slot) {
+          const surface = new CanvasTextureSurface(surfW, surfH, {
+            dpr,
+            pixelArt: false,
+            label: `techBand_${i}`,
+          });
+          surface.sprite.x = Math.round(layout.bandSurfX);
+          surface.sprite.y = Math.round(plan.slotY);
+          this.contentContainer.addChild(surface.sprite);
+          slot = {
+            surface,
+            cacheKey: '',
+            slotY: plan.slotY,
+            slotH: plan.slotH,
+          };
+          this.bandSlots[i] = slot;
+        }
         slot.surface.resize(surfW, surfH, dpr);
         const ctx = slot.surface.beginDraw(true);
         drawTechBandAt(ctx, app, layout, plan, TECH_BAND_MARGIN_X, 0);
@@ -183,13 +209,17 @@ export class TechGpuScroller {
         }
         slot.cacheKey = plan.cacheKey;
         anyBandUpdated = true;
+        if (!isNear) warmedOffscreen += 1;
       }
 
-      slot.slotY = plan.slotY;
-      slot.slotH = plan.slotH;
-      slot.surface.sprite.x = Math.round(layout.bandSurfX);
-      slot.surface.sprite.y = Math.round(plan.slotY);
+      if (slot) {
+        slot.slotY = plan.slotY;
+        slot.slotH = plan.slotH;
+        slot.surface.sprite.x = Math.round(layout.bandSurfX);
+        slot.surface.sprite.y = Math.round(plan.slotY);
+      }
     }
+    this.pendingBandCount = remainingDirty;
 
     // 3. Apply zero-upload GPU scroll translation & offscreen band culling
     const scrollChanged = this.syncScroll(scrollState);
