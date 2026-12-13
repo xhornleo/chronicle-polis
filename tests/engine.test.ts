@@ -265,3 +265,51 @@ test('milestone quests (all checkTypes including seats and pop) and victory clai
   eng.dismissVictoryBanner();
   assert.equal(eng.state.victoryBannerId, null);
 });
+
+test('review regressions: era ascension updates popCap/cities, autoAssign no self-resonance, peak FX, no 0-HP ult revive', () => {
+  // 1. autoAssignBestCouncil with only 2 starter heroes must clear vacant seats and never self-resonate
+  const eng = new GameEngine(createInitialState());
+  eng.autoAssignBestCouncil();
+  const assigned = COUNCIL_SEATS.map((seat) => eng.state.council[seat.id]).filter((u): u is string => u !== null);
+  assert.equal(assigned.length, 2, 'only 2 unique seats filled for 2 living heroes');
+  assert.equal(new Set(assigned).size, 2, 'no hero duplicated across two council seats');
+  assert.equal(eng.getCouncilResonancePairs().every((p) => p.cardA.uid !== p.cardB.uid), true, 'no self-resonance');
+
+  // 2. Era Ascension immediately updates popCap & unlocks Age-1 cities + upgrades tick emit to full
+  const eng2 = new GameEngine(createInitialState());
+  const kinds: string[] = [];
+  eng2.subscribe((k) => kinds.push(k));
+  eng2.state.population = AGES[1].reqPop;
+  eng2.state.unlockedTechIds = ['hearth_farming', 'stone_circle', 'flint_spears'];
+  const oldCap = eng2.state.popCap;
+  eng2.emit('tick');
+  assert.equal(eng2.state.ageIndex, 1);
+  assert.ok(eng2.state.popCap > oldCap * 2, 'popCap immediately updated to Age 1');
+  assert.ok(eng2.state.settlementLevels.granary_town >= 1 && eng2.state.settlementLevels.sanctuary_grove >= 1, 'Age 1 cities unlocked immediately');
+  assert.equal(kinds[kinds.length - 1], 'full', 'era ascension upgrades tick emit to full');
+
+  // 3. Peak prime banner triggers on crossing peakStart & popCap updates when Archon retires
+  const eng3 = new GameEngine(createInitialState());
+  const h = eng3.state.livingRoster[0];
+  h.currentAge = h.peakStart - 1;
+  eng3.state.fxBanner = null;
+  eng3.advanceAllLivingAges(1);
+  assert.equal(eng3.state.fxBanner?.type, 'peak_reached', 'PEAK PRIME banner triggers on entering peak phase');
+
+  // 4. Lethal enemy special hit finalizes immediately before auto-cast Spirit Ult can revive 0-HP player + Grand Tactics counterPct=50
+  const eng4 = new GameEngine(createInitialState());
+  eng4.state.heroicSpirits.push(buildHeroicCard(HEROIC_SPIRITS.find((x) => x.rarity === 'SS')!, true, 30));
+  eng4.state.ageIndex = 5;
+  eng4.setPolicy('military', 'pol_tactics');
+  const r = eng4.state.rivalBoard[0];
+  const b = eng4.startLiveBattle(r.id, getFormationCounterFor(r.formation))!;
+  assert.equal(b.counterPct, 50, 'Grand Tactics sets counterPct to 50');
+  b.yourHp = 1;
+  b.enemyHp = b.enemyMaxHp;
+  b.enemyWindupTimer = 0.05;
+  b.skillCharge = 100;
+  b.autoCastTimer = 0.01;
+  eng4.tickBattle(0.1);
+  assert.equal(b.finished, true);
+  assert.equal(b.won, false, '0-HP player loses instead of being resurrected by same-tick auto-cast ult');
+});

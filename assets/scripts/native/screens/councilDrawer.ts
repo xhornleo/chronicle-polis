@@ -262,7 +262,7 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
     const rows = Math.ceil(spiritsSorted.length / 2);
     totalContentH += 96 + (rows > 0 ? rows * cardH + (rows - 1) * 8 : 118);
   } else {
-    const bondsKey = `${Math.round(innerW)}|${app.lang}|${ownedSet.size}`;
+    const bondsKey = `${Math.round(innerW)}|${app.lang}|${s.everOwnedTemplateIds.join(',')}`;
     if (bondsKey === cachedBondsKey && cachedBondPlans.length === HISTORICAL_BONDS.length) {
       bondPlans = cachedBondPlans;
     } else {

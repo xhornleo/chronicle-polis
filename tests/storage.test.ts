@@ -130,3 +130,23 @@ test('7-day daily check-in streak, same-day idempotency, missed-day reset, and d
   const d8 = new Date(2026, 0, 8, 12, 0, 0);
   assert.equal(getDailyCheckInStatus(settings, { now: d8 }).nextDay, 1);
 });
+
+test('review regressions: preserveSavedAt keeps offline clock & sanitizeGameState deduplicates council UIDs', () => {
+  clearSavedGame();
+  const s = createInitialState();
+  const fixedTs = 1_700_000_000_000;
+  const env = saveGameState(s, fixedTs);
+  assert.ok(env && env.savedAt === fixedTs, 'preserveSavedAt keeps original timestamp');
+  const loaded = loadGameEnvelope(createInitialState());
+  assert.ok(loaded && loaded.savedAt === fixedTs);
+
+  // Duplicate council UID in legacy save must be deduplicated
+  const heroUid = s.livingRoster[0].uid;
+  const dup = sanitizeGameState(
+    { livingRoster: s.livingRoster, council: { ...s.council, archon: heroUid, general: heroUid, scholar: heroUid } },
+    createInitialState()
+  );
+  const kept = Object.values(dup.council).filter((u) => u === heroUid);
+  assert.equal(kept.length, 1, 'duplicate council UID deduplicated to a single seat');
+  clearSavedGame();
+});

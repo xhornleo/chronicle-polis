@@ -278,7 +278,8 @@ function collectCityAnchors(app: NativeAppContext): Hd2dCityAnchor[] {
   for (const a of DIORAMA_ANCHORS) {
     const isCap = a.id === 'capital';
     if (!isCap && (levels[a.id] ?? 0) <= 0) continue;
-    const sPos = dioramaToScreen(...Object.values(getDioramaSettlementPos(a.id, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom)) as [number, number], tf);
+    const d = getDioramaSettlementPos(a.id, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
+    const sPos = dioramaToScreen(d.x, d.y, tf);
     if (sPos.x < -72 || sPos.x > w + 72 || sPos.y < -72 || sPos.y > navY + 48) continue;
     anchors.push({ id: a.id, x: sPos.x, y: sPos.y - (isCap ? 10 : 4) * app.mapCamera.zoom, isCapital: isCap, radius: (isCap ? 78 : 48) * zoomF, intensity: isCap ? 1.15 : 0.85 });
   }
@@ -340,13 +341,13 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
 
   // Lazy-loaded feature bundles (keep initial boot JS minimal & decouple non-Title screens)
   let warMod: WarMod | null = null;
-  let warPromise: Promise<WarMod> | null = null;
+  let warPromise: Promise<WarMod | null> | null = null;
   let councilMod: CouncilBundle | null = null;
-  let councilPromise: Promise<CouncilBundle> | null = null;
+  let councilPromise: Promise<CouncilBundle | null> | null = null;
   let sanctumMod: SanctumBundle | null = null;
-  let sanctumPromise: Promise<SanctumBundle> | null = null;
+  let sanctumPromise: Promise<SanctumBundle | null> | null = null;
   let modalsMod: ModalsBundle | null = null;
-  let modalsPromise: Promise<ModalsBundle> | null = null;
+  let modalsPromise: Promise<ModalsBundle | null> | null = null;
 
   let interactionRev = 0;
   let lastTitleUiSig = '', lastUiSig = '', lastModalSig = '', lastTutorialSig = '', lastSanctumSig = '';
@@ -362,6 +363,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     techHitsForceDirty = true;
     worldSurface.markDirty();
     uiSurface.markDirty();
+    battleArenaSurface.markDirty();
     sanctumSurface.markDirty();
     modalSurface.markDirty();
     tutorialSurface.markDirty();
@@ -370,36 +372,44 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
 
   const ensureWar = () => {
     void preloadWarHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); });
-    return (warPromise ??= import('../native/screens/warDrawer').then((m) => { warMod = m; markAllDirty(); return m; }));
+    return (warPromise ??= import('../native/screens/warDrawer')
+      .then((m) => { warMod = m; markAllDirty(); return m; })
+      .catch((err) => { warPromise = null; console.warn('[HD2D] warDrawer load failed:', err); return null; }));
   };
   const ensureCouncil = () => (councilPromise ??= Promise.all([
     import('../native/screens/councilDrawer'),
     import('../native/screens/dossierModal'),
     import('../native/screens/techDrawer'),
     import('./techGpuScroller'),
-  ]).then(([council, dossier, tech, scrollerMod]) => {
-    councilMod = { council, dossier, tech, scroller: new scrollerMod.TechGpuScroller(stage) };
-    markAllDirty();
-    return councilMod;
-  }));
+  ])
+    .then(([council, dossier, tech, scrollerMod]) => {
+      councilMod = { council, dossier, tech, scroller: new scrollerMod.TechGpuScroller(stage) };
+      markAllDirty();
+      return councilMod;
+    })
+    .catch((err) => { councilPromise = null; console.warn('[HD2D] council bundle load failed:', err); return null; }));
   const ensureSanctum = () => (sanctumPromise ??= Promise.all([
     import('../native/screens/packSanctum'),
     import('./hd2dCardFx'),
-  ]).then(([sanctum, fxMod]) => {
-    const cardFx = new fxMod.Hd2dCardFxLayer(stage);
-    sanctumMod = { sanctum, cardFx };
-    if (activeBundle) activeBundle.cardFx = cardFx;
-    markAllDirty();
-    return sanctumMod;
-  }));
+  ])
+    .then(([sanctum, fxMod]) => {
+      const cardFx = new fxMod.Hd2dCardFxLayer(stage);
+      sanctumMod = { sanctum, cardFx };
+      if (activeBundle) activeBundle.cardFx = cardFx;
+      markAllDirty();
+      return sanctumMod;
+    })
+    .catch((err) => { sanctumPromise = null; console.warn('[HD2D] sanctum bundle load failed:', err); return null; }));
   const ensureModals = () => (modalsPromise ??= Promise.all([
     import('../native/screens/subModals'),
     import('../native/screens/tutorialSpotlight'),
-  ]).then(([subModals, tutorial]) => {
-    modalsMod = { subModals, tutorial };
-    markAllDirty();
-    return modalsMod;
-  }));
+  ])
+    .then(([subModals, tutorial]) => {
+      modalsMod = { subModals, tutorial };
+      markAllDirty();
+      return modalsMod;
+    })
+    .catch((err) => { modalsPromise = null; console.warn('[HD2D] modals bundle load failed:', err); return null; }));
   const prefetchRealmAssets = () => {
     void preloadRealmHd2dAssets(() => { syncHd2dAssetsToApp(app); markAllDirty(); });
   };
@@ -536,7 +546,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
           app.state.packsAvailable = titleBasePacks; app.state.gold = titleBaseGold;
           if (app.savedEnvelope?.state) {
             app.savedEnvelope.state.packsAvailable += dp; app.savedEnvelope.state.gold += dg;
-            const u = saveGameState(app.savedEnvelope.state);
+            const u = saveGameState(app.savedEnvelope.state, app.savedEnvelope.savedAt);
             if (u) app.savedEnvelope = u;
           } else queuePendingTitleRewards(dp, dg);
         }
@@ -778,7 +788,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       openScreen: (name: QaScreenName) => { suppressNextTitleAutoFlow = true; return openQaScreen(name); },
       getTitleLayout: () => getTitleLayout(app),
       setLang: (lang: Lang) => app.setLang(lang),
-      startPackOpen: (multi = 1) => { void ensureSanctum().then((m) => m.sanctum.startPackOpenSequence(app, multi)); },
+      startPackOpen: (multi = 1) => { void ensureSanctum().then((m) => m?.sanctum.startPackOpenSequence(app, multi)); },
     };
   }
 
@@ -840,7 +850,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       pointerDownActive || draggingMap || recentZoomTimer > 0 || scrolls.hasActiveMotion() ||
       app.fx.particles.length > 0 || app.fx.floatTexts.length > 0 || app.fx.screenShakeTimer > 0 || app.fx.screenFlashAlpha > 0.01 || Boolean(app.fx.powerSurge) ||
       (app.screenMode === 'game' && (
-        (app.packModal.open && (app.packModal.stage === 'tearing' || app.packModal.stage === 'burst' || app.packModal.dealAnimTimer < 2.2 || recentSanctumFlipTimer > 0 || Boolean(sanctumMod?.cardFx.hasActiveBurst()))) ||
+        (app.packModal.open && (Boolean(sanctumMod?.sanctum.isPackSanctumAnimating(app)) || recentSanctumFlipTimer > 0 || Boolean(sanctumMod?.cardFx.hasActiveBurst()))) ||
         (app.activeTab === 'war' && Boolean(app.state.liveBattle && !app.state.liveBattle.finished)) ||
         (app.activeTab === 'realm' && !app.packModal.open && (app.state.mapPulseTimer > 0 || app.fx.skyPillars.length > 0))
       ));
@@ -979,14 +989,14 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
           hits.endLayer(); scrolls.endLayer();
         }
 
-        // Dedicated lightweight GPU Battle Arena Surface (5.5x fewer pixels than full-screen uiSurface!)
+        // Dedicated lightweight GPU Battle Arena Surface (stays visible behind modals; freezes redraw when modal covers it)
         const slot = warMod?.getLiveBattleArenaSlot();
-        if (battleOnScreen && app.state.liveBattle && warMod && slot?.visible) {
+        if (app.activeTab === 'war' && app.state.liveBattle && warMod && slot?.visible) {
           battleArenaSurface.sprite.visible = true;
           battleArenaSurface.resize(slot.w, slot.h, 1);
           battleArenaSurface.sprite.position.set(slot.x, slot.y);
           battleArenaAccum += dt;
-          if (battleArenaSurface.version === 0 || battleArenaSurface.dirty || battleArenaAccum >= 1 / 12) {
+          if (battleArenaSurface.version === 0 || battleArenaSurface.dirty || (battleOnScreen && battleArenaAccum >= 1 / 12)) {
             battleArenaAccum = 0;
             warMod.renderLiveBattleArenaCanvas(battleArenaSurface.beginDraw(true), app, slot.w, slot.h);
             battleArenaSurface.commit();
@@ -1019,8 +1029,9 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
           const nextMask = flippedArr.map((f) => (f ? '1' : '0')).join('');
           const pullSig = (app.state.lastPull ?? []).map((c) => `${c.uid}:${c.level}:${c.lifespan}:${c.shards}`).join(',');
           const sKey = `${interactionRev}|${app.packModal.stage}|${nextMask}|${pullSig}|${app.state.packsAvailable}|${app.state.onlinePacksReady}|${Math.floor(app.state.onlinePackChargeSec)}|${app.lang}|${app.assets.loadedCount}`;
-          const fast = app.packModal.stage === 'tearing' || app.packModal.stage === 'burst' || app.packModal.dealAnimTimer < 2.2 || recentSanctumFlipTimer > 0;
-          if (sKey !== lastSanctumSig || sanctumSurface.version === 0 || fast || (app.packModal.stage === 'idle' && sanctumIdleAccum >= 0.08)) {
+          const fast = sanctumMod.sanctum.isPackSanctumAnimating(app) || recentSanctumFlipTimer > 0;
+          const needsPulse = app.packModal.stage === 'idle' || (app.packModal.stage === 'cards' && flippedArr.some((f) => !f));
+          if (sKey !== lastSanctumSig || sanctumSurface.version === 0 || fast || (needsPulse && sanctumIdleAccum >= 0.1)) {
             lastSanctumSig = sKey; sanctumIdleAccum = 0;
             hits.beginLayer('sanctum'); scrolls.beginLayer('sanctum');
             sanctumMod.sanctum.renderPackSanctum(sanctumSurface.beginDraw(true), app);
@@ -1076,10 +1087,10 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
         lastModalSig = mSig;
         hits.beginLayer('modal'); scrolls.beginLayer('modal');
         const mCtx = modalSurface.beginDraw(true);
-        if (hasDossier && councilMod) councilMod.dossier.renderDossierModal(mCtx, app);
-        if (hasSubModal && modalsMod) {
-          if (hasDossier) { scrolls.clearLayer('modal'); scrolls.beginLayer('modal'); }
-          modalsMod.subModals.renderActiveSubModal(mCtx, app);
+        if (hasSubModal && modalsMod) modalsMod.subModals.renderActiveSubModal(mCtx, app);
+        if (hasDossier && councilMod) {
+          if (hasSubModal) { scrolls.clearLayer('modal'); scrolls.beginLayer('modal'); }
+          councilMod.dossier.renderDossierModal(mCtx, app);
         }
         modalSurface.commit();
         hits.endLayer(); scrolls.endLayer();
@@ -1089,7 +1100,12 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     }
 
     // LAYER 7: Tutorials & Floating FX Overlay
-    const tutorialActive = modalsMod ? modalsMod.tutorial.isTutorialSpotlightActive(app) : app.tutorial.step >= 0;
+    const tutorialActive = modalsMod
+      ? modalsMod.tutorial.isTutorialSpotlightActive(app)
+      : !app.activeModal && app.screenMode === 'game' && (
+          (app.tutorial.step >= 0 && app.tutorial.step < 6) ||
+          (app.packModal.open && app.tutorial.cardInspectUid !== null && !app.dossierCardId && app.tutorial.step < 0)
+        );
     if (tutorialActive && !modalsMod) void ensureModals();
     const fastFx = Boolean(app.fx.floatTexts.length || app.fx.particles.length || app.fx.screenFlashAlpha > 0.01 || app.fx.powerSurge);
     const fxActive = hadFxOverlay || fastFx || Boolean(app.fx.toast || app.state.fxBanner);

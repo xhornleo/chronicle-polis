@@ -50,7 +50,15 @@ const assignedPackVarietyPulls = new WeakSet<PersonCard[]>();
 
 let pendingMultiCount = 1;
 let pendingPrevPower = 0;
-let lastFrameTimeSec = -1;
+export function isPackSanctumAnimating(app: NativeAppContext): boolean {
+  return (
+    app.packModal.stage === 'tearing' ||
+    app.packModal.stage === 'burst' ||
+    dealAnimActive ||
+    activeFlips.size > 0 ||
+    newRevealBanner !== null
+  );
+}
 let dealAudioPlayed = 0;
 let dealAnimActive = false;
 let firstPullSpotlightArmed = false;
@@ -149,7 +157,7 @@ function triggerRareRevealCelebration(app: NativeAppContext, rarity: 'S' | 'SS',
     isSS ? ['#fef08a', '#fbbf24', '#f59e0b', '#ffffff'] : ['#f3e8ff', '#d8b4fe', '#a855f7', '#ffffff'],
     220
   );
-  app.spawnFloatText(ox, oy - 14, `✦ NEW ${rarity} ✦`, isSS ? '#fde047' : '#e9d5ff', 1.15);
+  app.spawnFloatText(ox, oy - 14, app.tr('pack.new_tag', { rarity }), isSS ? '#fde047' : '#e9d5ff', 1.15);
 }
 
 function beginCardFlip(app: NativeAppContext, idx: number, card: PersonCard, cx: number, cy: number): void {
@@ -522,7 +530,7 @@ function drawBurstStage(ctx: CanvasRenderingContext2D, w: number, h: number, rar
   ctx.restore();
 }
 
-function drawNewPullBannerOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, banner: NewRevealBannerState): void {
+function drawNewPullBannerOverlay(ctx: CanvasRenderingContext2D, app: NativeAppContext, w: number, h: number, banner: NewRevealBannerState): void {
   const p = banner.elapsed / Math.max(0.01, banner.duration);
   const alpha = p < 0.14 ? p / 0.14 : p > 0.76 ? Math.max(0, (1 - p) / 0.24) : 1;
   const popScale = p < 0.2 ? 0.65 + easeOutBack(p / 0.2) * 0.35 : 1;
@@ -539,7 +547,7 @@ function drawNewPullBannerOverlay(ctx: CanvasRenderingContext2D, w: number, h: n
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  const text = `✦ NEW ${banner.rarity} · ${banner.name} ✦`;
+  const text = app.tr('pack.new_banner', { rarity: banner.rarity, name: banner.name });
   ctx.font = fontSpec(900, 15.5);
   const bw = Math.min(w - 32, ctx.measureText(text).width + 40);
   ctx.translate(cx, cy);
@@ -606,15 +614,7 @@ function drawDarkAdSupplyRow(
 }
 
 export function renderPackSanctum(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  if (!app.packModal.open) {
-    lastFrameTimeSec = -1;
-    return;
-  }
-  if (lastFrameTimeSec >= 0) {
-    const dt = app.fx.timeSec - lastFrameTimeSec;
-    if (dt > 0.0001 && dt < 0.25) tickPackSanctum(app, dt);
-  }
-  lastFrameTimeSec = app.fx.timeSec;
+  if (!app.packModal.open) return;
 
   const { width: w, height: h } = app.viewport;
   const s = app.state;
@@ -887,7 +887,7 @@ export function renderPackSanctum(ctx: CanvasRenderingContext2D, app: NativeAppC
     });
     if (canMulti) app.hits.addHit('pack-again-multi', xMulti, rowY, wMulti, btnRowH, () => startPackOpenSequence(app, 5));
 
-    if (newRevealBanner) drawNewPullBannerOverlay(ctx, w, h, newRevealBanner);
+    if (newRevealBanner) drawNewPullBannerOverlay(ctx, app, w, h, newRevealBanner);
     return;
   }
 

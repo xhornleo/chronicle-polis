@@ -447,6 +447,7 @@ export interface LiveBattleState {
   /** Enemy's live active formation (starts as rival.formation; Commander shifts formation in Wave 2!) */
   enemyFormation: FormationId;
   counterState: 'advantage' | 'neutral' | 'disadvantage';
+  counterPct?: number;
   yourPower: number;
   enemyPower: number;
   yourHp: number;

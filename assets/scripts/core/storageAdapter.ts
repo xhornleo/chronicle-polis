@@ -21,6 +21,7 @@ const LEGACY_V1_TECH_MAP: Record<string, string> = {
 
 const VALID_TECH_IDS = new Set(TECH_NODES.map((n) => n.id));
 const memoryFallback = new Map<string, string>();
+let localStorageWriteFailed = false;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function getLocalDateKey(now = new Date()): string {
@@ -71,9 +72,15 @@ export function sanitizeGameState(raw: Partial<GameState>, fresh: GameState, fro
 
   const councilSrc = raw.council && typeof raw.council === 'object' ? raw.council : fresh.council;
   const council = { ...fresh.council };
+  const usedCouncil = new Set<string>();
   (Object.keys(council) as Array<keyof GameState['council']>).forEach((k) => {
     const uid = councilSrc[k];
-    council[k] = typeof uid === 'string' && livingUids.has(uid) ? uid : null;
+    if (typeof uid === 'string' && livingUids.has(uid) && !usedCouncil.has(uid)) {
+      council[k] = uid;
+      usedCouncil.add(uid);
+    } else {
+      council[k] = null;
+    }
   });
 
   const settlementLevels = { ...fresh.settlementLevels, ...(raw.settlementLevels ?? {}) };
@@ -222,6 +229,7 @@ export interface SaveEnvelope {
 }
 
 function readRaw(key: string): string | null {
+  if (localStorageWriteFailed && memoryFallback.has(key)) return memoryFallback.get(key) ?? null;
   try {
     if (typeof window !== 'undefined' && window.localStorage) return window.localStorage.getItem(key);
   } catch { /* ignore */ }
@@ -232,9 +240,15 @@ function writeRaw(key: string, val: string): boolean {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(key, val);
+      localStorageWriteFailed = false;
+      memoryFallback.delete(key);
       return true;
     }
-  } catch { /* ignore */ }
+  } catch {
+    localStorageWriteFailed = true;
+    memoryFallback.set(key, val);
+    return false;
+  }
   memoryFallback.set(key, val);
   return true;
 }
@@ -347,12 +361,12 @@ export function buildSaveSummary(state: GameState, savedAt = Date.now()): SaveSu
   };
 }
 
-export function saveGameState(state: GameState): SaveEnvelope | null {
+export function saveGameState(state: GameState, preserveSavedAt?: number): SaveEnvelope | null {
   try {
     const clean: GameState = { ...state, liveBattle: null, fxBanner: null, recentTechUnlock: null, mapPulseTimer: 0, mapPulseLabel: null };
-    const now = Date.now();
-    const env: SaveEnvelope = { version: SAVE_SCHEMA_VERSION, savedAt: now, state: clean, summary: buildSaveSummary(clean, now) };
-    writeRaw(SAVE_KEY, JSON.stringify(env));
+    const savedAt = typeof preserveSavedAt === 'number' && Number.isFinite(preserveSavedAt) ? preserveSavedAt : Date.now();
+    const env: SaveEnvelope = { version: SAVE_SCHEMA_VERSION, savedAt, state: clean, summary: buildSaveSummary(clean, savedAt) };
+    if (!writeRaw(SAVE_KEY, JSON.stringify(env))) return null;
     return env;
   } catch {
     return null;

@@ -363,6 +363,8 @@ export interface ArticulatedHeroOpts {
  *   Back Cape (spring wave) -> Back Striding Leg -> Front Striding Leg -> Modular Hero Upper Body & Head ->
  *   Optional Dragon Kite Shield -> Articulated Gauntlet Arm + Class Weapon (with swing smear & afterimage!)
  */
+let puppetFlashCanvas: HTMLCanvasElement | null = null;
+
 export function drawArticulatedHeroPuppet(
   ctx: CanvasRenderingContext2D,
   opts: ArticulatedHeroOpts
@@ -449,37 +451,46 @@ export function drawArticulatedHeroPuppet(
     : 'cape_azure';
   const showShield = vfxType === 'aegis_sanctuary' || (weaponKind === 'sword' && !castingUlt);
 
-  ctx.save();
-  ctx.translate(x, y + 6);
-  ctx.scale(dir * scaleX, scaleY);
-  if (stunned) ctx.globalAlpha = 0.8;
+  const drawTarget = hitFlash
+    ? (() => {
+        if (!puppetFlashCanvas) puppetFlashCanvas = create2DCanvas(180, 180);
+        const fctx = get2DContext(puppetFlashCanvas);
+        fctx.clearRect(0, 0, 180, 180);
+        return fctx;
+      })()
+    : ctx;
+
+  drawTarget.save();
+  drawTarget.translate(hitFlash ? 90 : x, hitFlash ? 148 : y + 6);
+  drawTarget.scale(dir * scaleX, scaleY);
+  if (stunned) drawTarget.globalAlpha = 0.8;
 
   if (hasRig && rigAtlas && upperBody) {
     // 1. Articulated Flowing Cape behind back
-    drawRigPart(ctx, rigAtlas, capeKey, -8, -Math.round(drawH * 0.62) + torsoBounce, Math.round(drawW * 0.74), capeWave, capeStretch, 1);
+    drawRigPart(drawTarget, rigAtlas, capeKey, -8, -Math.round(drawH * 0.62) + torsoBounce, Math.round(drawW * 0.74), capeWave, capeStretch, 1);
 
     // 2. Articulated Back Armored Leg (pivots at hip!)
     const hipY = -Math.round(drawH * 0.31);
     const legSz = Math.round(drawH * 0.38);
-    drawRigPart(ctx, rigAtlas, 'leg_left', -5, hipY, legSz, legLeftRot, 0.92, 0.98);
+    drawRigPart(drawTarget, rigAtlas, 'leg_left', -5, hipY, legSz, legLeftRot, 0.92, 0.98);
 
     // 3. Articulated Front Armored Leg (opposite stride phase!)
-    drawRigPart(ctx, rigAtlas, 'leg_right', 5, hipY, legSz, legRightRot, 0.95, 1.0);
+    drawRigPart(drawTarget, rigAtlas, 'leg_right', 5, hipY, legSz, legRightRot, 0.95, 1.0);
 
     // 4. Modular Hero Upper Torso & Pixel Head (tilts dynamically with attack lean!)
-    ctx.save();
-    ctx.translate(0, hipY + 5 + torsoBounce);
-    ctx.rotate(leanRad);
-    ctx.imageSmoothingEnabled = false;
+    drawTarget.save();
+    drawTarget.translate(0, hipY + 5 + torsoBounce);
+    drawTarget.rotate(leanRad);
+    drawTarget.imageSmoothingEnabled = false;
     const upperH = Math.round(drawH * 0.74);
-    ctx.drawImage(upperBody, -Math.round(drawW * 0.5), -upperH + 4, drawW, upperH);
+    drawTarget.drawImage(upperBody, -Math.round(drawW * 0.5), -upperH + 4, drawW, upperH);
 
     // 5. Optional Offhand Dragon Kite Shield (braces forward during strikes!)
     if (showShield) {
       const shX = Math.round(drawW * 0.22);
       const shY = -Math.round(upperH * 0.36);
       const shRot = attackSwingProg > 0 ? -0.18 : Math.sin(timeSec * 4.5) * 0.05;
-      drawRigPart(ctx, rigAtlas, 'shield_kite', shX, shY, Math.round(drawW * 0.42), shRot);
+      drawRigPart(drawTarget, rigAtlas, 'shield_kite', shX, shY, Math.round(drawW * 0.42), shRot);
     }
 
     // 6. Articulated Weapon Arm + Hero Weapon with Motion Afterimage Ghost during swing!
@@ -489,38 +500,37 @@ export function drawArticulatedHeroPuppet(
     const weapSz = Math.round(drawW * (weaponKind === 'halberd' ? 0.86 : 0.72));
 
     if (attackSwingProg > 0.28 && attackSwingProg < 0.88) {
-      // Translucent golden/crimson speed afterimage ghost of weapon!
-      ctx.save();
-      ctx.globalAlpha = 0.36;
-      drawRigPart(ctx, rigAtlas, weaponKey, shoulderX + 8, shoulderY + 2, weapSz, armRot - 0.34 + weaponExtraRot);
-      ctx.restore();
+      drawTarget.save();
+      drawTarget.globalAlpha = 0.36;
+      drawRigPart(drawTarget, rigAtlas, weaponKey, shoulderX + 8, shoulderY + 2, weapSz, armRot - 0.34 + weaponExtraRot);
+      drawTarget.restore();
     }
 
-    // Arm gauntlet joint
-    drawRigPart(ctx, rigAtlas, 'arm_right', shoulderX, shoulderY, armSz, armRot * 0.65);
+    drawRigPart(drawTarget, rigAtlas, 'arm_right', shoulderX, shoulderY, armSz, armRot * 0.65);
 
-    // Weapon anchored at hand tip of arm joint
     const handDist = Math.round(armSz * 0.32);
     const handX = shoulderX + Math.cos(armRot * 0.65) * handDist;
     const handY = shoulderY + Math.sin(armRot * 0.65) * handDist;
-    drawRigPart(ctx, rigAtlas, weaponKey, handX, handY, weapSz, armRot + weaponExtraRot);
+    drawRigPart(drawTarget, rigAtlas, weaponKey, handX, handY, weapSz, armRot + weaponExtraRot);
 
-    ctx.restore();
+    drawTarget.restore();
   } else {
-    // Fallback before rig atlas finishes loading
-    ctx.rotate(leanRad);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(fullBodySprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
+    drawTarget.rotate(leanRad);
+    drawTarget.imageSmoothingEnabled = false;
+    drawTarget.drawImage(fullBodySprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
   }
 
-  // Hit-flash white overlay on struck frames
+  // Hit-flash white overlay applied cleanly to opaque puppet pixels only
   if (hitFlash) {
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.fillRect(-Math.round(drawW * 0.7), -drawH - 12, Math.round(drawW * 1.4), drawH + 24);
+    drawTarget.globalCompositeOperation = 'source-atop';
+    drawTarget.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    drawTarget.fillRect(-Math.round(drawW * 0.7), -drawH - 12, Math.round(drawW * 1.4), drawH + 24);
   }
 
-  ctx.restore();
+  drawTarget.restore();
+  if (hitFlash && puppetFlashCanvas) {
+    ctx.drawImage(puppetFlashCanvas, Math.round(x - 90), Math.round(y + 6 - 148));
+  }
 }
 
 /**

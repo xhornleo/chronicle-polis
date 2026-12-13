@@ -8,6 +8,7 @@ import { FormationId, Lang, LiveBattleState, SkillVfxType } from './types';
 import { WarPixelSpriteMap } from './warMapRenderer';
 
 export const DIORAMA_BATTLE_W = 560;
+let generalFlashCanvas: HTMLCanvasElement | null = null;
 export const DIORAMA_BATTLE_H = 260;
 
 export interface BattleGeneralVisuals {
@@ -387,11 +388,22 @@ function drawAnimatedBattleGeneral(ctx: CanvasRenderingContext2D, opts: {
   } else if (bossAnimStrip) {
     drawAnimatedSquadUnit(ctx, { kind: 'boss', strip: bossAnimStrip, x, y: y - 4, isAlly: false, isCommander: true, size: Math.round(drawW * 1.25), counterGlow: false, timeSec, phaseOffset, finished, stunned });
   } else {
-    ctx.save(); ctx.translate(x, y + 6); ctx.rotate(dir * anim.leanRad); ctx.scale(dir * anim.scaleX, anim.scaleY);
-    if (stunned) ctx.globalAlpha = 0.78;
-    ctx.drawImage(sprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
-    if (anim.hitFlash) { ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = 'rgba(255,255,255,0.72)'; ctx.fillRect(-Math.round(drawW * 0.5), -drawH, drawW, drawH); }
-    ctx.restore();
+    if (anim.hitFlash) {
+      if (!generalFlashCanvas) generalFlashCanvas = create2DCanvas(160, 160);
+      const fctx = get2DContext(generalFlashCanvas);
+      fctx.clearRect(0, 0, 160, 160);
+      fctx.save(); fctx.translate(80, 136); fctx.rotate(dir * anim.leanRad); fctx.scale(dir * anim.scaleX, anim.scaleY);
+      if (stunned) fctx.globalAlpha = 0.78;
+      fctx.drawImage(sprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
+      fctx.globalCompositeOperation = 'source-atop'; fctx.fillStyle = 'rgba(255,255,255,0.72)'; fctx.fillRect(-Math.round(drawW * 0.5), -drawH, drawW, drawH);
+      fctx.restore();
+      ctx.drawImage(generalFlashCanvas, Math.round(x - 80), Math.round(y + 6 - 136));
+    } else {
+      ctx.save(); ctx.translate(x, y + 6); ctx.rotate(dir * anim.leanRad); ctx.scale(dir * anim.scaleX, anim.scaleY);
+      if (stunned) ctx.globalAlpha = 0.78;
+      ctx.drawImage(sprite, -Math.round(drawW * 0.5), -drawH, drawW, drawH);
+      ctx.restore();
+    }
   }
 
   if (anim.attackSwingProg > 0) {
@@ -627,7 +639,7 @@ function drawBattleHudPills(ctx: CanvasRenderingContext2D, battle: LiveBattleSta
   ctx.save(); ctx.imageSmoothingEnabled = false; ctx.font = '900 9.5px Inter, -apple-system, sans-serif';
   const waveTxt = battle.isGreatEmpire ? `★ ${tr('war.great_empire_tag', undefined, lang)} · ${battle.wave === 2 ? 'II' : 'I'}` : battle.wave === 2 ? tr('war.wave_2', undefined, lang) : tr('war.wave_1', undefined, lang);
   drawHudPill(ctx, 10, 8, Math.round(ctx.measureText(waveTxt).width + 16), battle.isGreatEmpire ? '#fde047' : battle.wave === 2 ? '#ef4444' : '#d97706', battle.isGreatEmpire ? '#5c1116' : battle.wave === 2 ? '#450a0a' : '#1e1b2e', battle.wave === 2 && !battle.isGreatEmpire ? '#fecaca' : '#fef08a', waveTxt, 'left');
-  const cTxt = battle.counterState === 'advantage' ? tr('war.counter_win', { pct: 35 }, lang) : battle.counterState === 'disadvantage' ? tr('war.counter_lose', undefined, lang) : tr('war.counter_even', undefined, lang);
+  const cTxt = battle.counterState === 'advantage' ? tr('war.counter_win', { pct: battle.counterPct ?? 35 }, lang) : battle.counterState === 'disadvantage' ? tr('war.counter_lose', undefined, lang) : tr('war.counter_even', undefined, lang);
   const cw = Math.round(ctx.measureText(cTxt).width + 16);
   drawHudPill(ctx, DIORAMA_BATTLE_W - 10 - cw, 8, cw, battle.counterState === 'advantage' ? '#eab308' : battle.counterState === 'disadvantage' ? '#ef4444' : '#64748b', battle.counterState === 'advantage' ? '#14532d' : battle.counterState === 'disadvantage' ? '#450a0a' : '#1e293b', battle.counterState === 'advantage' ? '#fef08a' : battle.counterState === 'disadvantage' ? '#fecaca' : '#e2e8f0', cTxt, 'center');
   ctx.restore();

@@ -164,6 +164,7 @@ export function getHd2dAssetStore(): Hd2dAssetStore {
 }
 
 export function preloadHd2dAssets(onProgress?: (loaded: number, total: number) => void): Promise<Hd2dAssetStore> {
+  if (onProgress) storedProgressCb = onProgress;
   if (preloadPromise) {
     onProgress?.(loadedCount, totalCount);
     return preloadPromise;
@@ -195,7 +196,7 @@ export function preloadHd2dAssets(onProgress?: (loaded: number, total: number) =
       }
       loadedCount += 1;
       setAssetLoadCounts(loadedCount, totalCount);
-      onProgress?.(loadedCount, totalCount);
+      storedProgressCb?.(loadedCount, totalCount);
     });
 
   const prioritySet = new Set([

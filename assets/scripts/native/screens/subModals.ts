@@ -498,7 +498,7 @@ function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext,
           drawShadowCard(ctx, bx, cy, bw, boxH, { bg: mastered ? '#fffdf5' : '#ffffff', borderColor: mastered ? '#f59e0b' : '#dfd7c7', borderWidth: mastered ? 1.6 : 1.2, radius: 13, accentLeftColor: br.accent, shadowColor: 'rgba(32,26,16,0.05)', shadowBlur: 7, shadowOffsetY: 2 });
           drawText(ctx, app.t(br.name), bx + 13, cy + 14, 11.8, 900, br.accent, 'left', 'middle');
           drawText(ctx, app.t(br.subtitle), bx + 13, cy + 27, 8.8, 600, '#64748b', 'left', 'middle', bw - 120);
-          drawText(ctx, mastered ? (app.lang === 'zh' ? '★ 圆满' : '★ MASTERED') : `${unlocked}/4`, bx + bw - 11, cy + 17, 9.6, 900, mastered ? '#15803d' : br.accent, 'right', 'middle');
+          drawText(ctx, mastered ? app.tr('policy.mastered') : `${unlocked}/4`, bx + bw - 11, cy + 17, 9.6, 900, mastered ? '#15803d' : br.accent, 'right', 'middle');
 
           const spineX = bx + 20;
           ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(spineX, cy + 60); ctx.lineTo(spineX, cy + 36 + (nodes.length - 1) * 53 + 24); ctx.stroke();
@@ -518,10 +518,10 @@ function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext,
             const rbx = nx + nw - 74, rby = ny + 11;
             if (adopted) {
               fillRoundRect(ctx, rbx, rby, 68, 26, 7, '#dcfce7');
-              drawText(ctx, app.lang === 'zh' ? '✓ 已采纳' : '✓ ACTIVE', rbx + 34, rby + 13.5, 9.2, 900, '#15803d', 'center', 'middle');
+              drawText(ctx, app.tr('policy.adopted'), rbx + 34, rby + 13.5, 9.2, 900, '#15803d', 'center', 'middle', 64);
             } else if (isFin) {
               fillRoundRect(ctx, rbx, rby, 68, 26, 7, '#f1f5f9');
-              drawText(ctx, app.lang === 'zh' ? '圆满赠予' : 'AUTO', rbx + 34, rby + 13.5, 8.6, 800, '#64748b', 'center', 'middle');
+              drawText(ctx, app.tr('policy.auto_finisher'), rbx + 34, rby + 13.5, 8.6, 800, '#64748b', 'center', 'middle', 64);
             } else if (check.ok) {
               drawGlossyButton(ctx, rbx, rby, 68, 26, { label: `${formatNum(check.cost)} ✦`, colors: ['#9333ea', '#6b21a8'], textColor: '#ffffff', borderColor: '#fde047', radius: 7, fontSize: 9.5, fontWeight: 900, vertical: true });
               addClippedHit(app, `civpol-${node.id}`, nx, ny, nw, 48, minY, maxY, () => {
@@ -529,7 +529,7 @@ function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext,
               });
             } else {
               fillRoundRect(ctx, rbx, rby, 68, 26, 7, '#f1f5f9');
-              drawText(ctx, check.prereqMet ? `${formatNum(check.cost)} ✦` : app.lang === 'zh' ? '前置未启' : 'LOCKED', rbx + 34, rby + 13.5, 8.6, 800, '#94a3b8', 'center', 'middle');
+              drawText(ctx, check.prereqMet ? `${formatNum(check.cost)} ✦` : app.tr('policy.locked'), rbx + 34, rby + 13.5, 8.6, 800, '#94a3b8', 'center', 'middle', 64);
             }
           });
         }
@@ -577,14 +577,14 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
     if (activeDef) {
       drawLinearPill(ctx, bx, cy, bw, 108, ['#78350f', '#1c1917'], { radius: 14, borderColor: '#fde047', borderWidth: 2, shadowColor: 'rgba(245,158,11,0.35)', shadowBlur: 14 });
       drawText(ctx, `✦ ${app.t(activeDef.name)} ✦`, bx + bw * 0.5, cy + 14, 14.5, 900, '#fde047', 'center');
-      drawText(ctx, app.t(activeDef.subtitle), bx + bw * 0.5, cy + 37, 10.6, 700, '#fef3c7', 'center');
+      drawText(ctx, app.t(activeDef.subtitle), bx + bw * 0.5, cy + 37, 10.6, 700, '#fef3c7', 'center', 'top', bw - 20);
       drawText(ctx, app.lang === 'zh' ? '已解锁永久 +25% 全疆域遗产光环，并获赠 +10 全人类卡包！' : app.lang === 'es' ? '¡+25% Aura de Legado permanente y +10 Sobres obtenidos!' : '+25% Permanent Legacy Aura & +10 Humanity Packs unlocked!', bx + bw * 0.5, cy + 58, 10.2, 800, '#86efac', 'center', 'top', bw - 20);
       drawText(ctx, app.lang === 'zh' ? '点击下方「再来一回合」继续冲刺剩余史诗胜利！' : app.lang === 'es' ? 'Pulsa «Solo un turno más» para lograr las 4 Victorias.' : 'Tap "Just One More Turn" below to pursue all 4 Victories!', bx + bw * 0.5, cy + 80, 9.4, 700, '#cbd5e1', 'center', 'top', bw - 20);
       cy += 118;
     }
 
     drawLinearPill(ctx, bx, cy, bw, 62, ['#0f172a', '#1e293b'], { radius: 12, borderColor: '#fbbf24', borderWidth: 1.3 });
-    drawText(ctx, app.lang === 'zh' ? `文明遗产光环：+${legacyPct}% 全产出与军力 (${s.victoryClaimedIds.length}/4)` : app.lang === 'es' ? `Prestigio de Legado: +${legacyPct}% Prod. y Ejército (${s.victoryClaimedIds.length}/4)` : `Legacy Prestige: +${legacyPct}% All Output & Army (${s.victoryClaimedIds.length}/4)`, bx + 12, cy + 11, 11, 900, '#fde047');
+    drawText(ctx, app.lang === 'zh' ? `文明遗产光环：+${legacyPct}% 全产出与军力 (${s.victoryClaimedIds.length}/4)` : app.lang === 'es' ? `Prestigio de Legado: +${legacyPct}% Prod. y Ejército (${s.victoryClaimedIds.length}/4)` : `Legacy Prestige: +${legacyPct}% All Output & Army (${s.victoryClaimedIds.length}/4)`, bx + 12, cy + 11, 11, 900, '#fde047', 'left', 'top', bw - 24);
     const gaPct = Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100), hSign = happy.total >= 0 ? `+${happy.total}` : `${happy.total}`;
     drawText(ctx, app.lang === 'zh' ? `帝国满意度 ${hSign} · 黄金时代进度 ${gaPct}%` : app.lang === 'es' ? `Felicidad ${hSign} · Edad de Oro ${gaPct}%` : `Happiness ${hSign} · Golden Age ${gaPct}%`, bx + 12, cy + 33, 9.5, 700, happy.total >= 5 ? '#4ade80' : happy.total >= 0 ? '#93c5fd' : '#fca5a5', 'left', 'top', bw - 24);
     cy += 72;
@@ -772,7 +772,9 @@ function drawMiniHeroFoilPack(ctx: CanvasRenderingContext2D, cx: number, cy: num
 
 function renderDailyCheckInModal(ctx: CanvasRenderingContext2D, app: NativeAppContext, modal: Extract<NonNullable<NativeAppContext['activeModal']>, { kind: 'daily_checkin' }>): void {
   drawBackdrop(ctx, app, 'checkin-backdrop', true);
-  const s = app.state, set = app.settings, timeSec = app.fx.timeSec, ageMul = AGES[s.ageIndex]?.popMultiplier ?? 1;
+  const s = app.state, set = app.settings, timeSec = app.fx.timeSec;
+  const effAge = app.screenMode === 'title' && app.savedEnvelope?.state ? app.savedEnvelope.state.ageIndex : s.ageIndex;
+  const ageMul = AGES[effAge]?.popMultiplier ?? 1;
   const activeDay = Math.max(1, Math.min(7, modal.day || 1)), claimed = Boolean(modal.alreadyClaimed || set.todayCheckedIn);
   const todayTier = DAILY_CHECKIN_REWARDS[activeDay - 1] ?? DAILY_CHECKIN_REWARDS[0];
   const rewardPacks = todayTier.packs, rewardGold = Math.round(todayTier.gold * ageMul), adsEnabled = isRewardedAdUiEnabled();

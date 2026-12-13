@@ -1188,6 +1188,21 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
     zh: '携英灵出征 ⚔',
     es: 'Batallar con Espíritu ⚔',
   },
+  'war.att_vassal': { en: 'Vassal', zh: '附庸', es: 'Vasallo' },
+  'war.att_friendly': { en: 'Friendly', zh: '友好', es: 'Amistoso' },
+  'war.att_hostile': { en: 'Hostile', zh: '敌对', es: 'Hostil' },
+  'war.att_guarded': { en: 'Guarded', zh: '戒备', es: 'Receloso' },
+  'war.dip_trade_on': { en: '✓ Trade', zh: '✓ 商队中', es: '✓ Ruta' },
+  'war.dip_trade': { en: 'Trade {cur}/{max}', zh: '商队 {cur}/{max}', es: 'Ruta {cur}/{max}' },
+  'war.dip_pact_on': { en: '✓ +16% Sci', zh: '✓ 科研+16%', es: '✓ +16% Cie' },
+  'war.dip_pact': { en: 'Pact {cost}G', zh: '协定 {cost}G', es: 'Pacto {cost}G' },
+  'war.dip_tribute': { en: 'Tribute +1P', zh: '索贡 +1包', es: 'Tributo +1S' },
+  'policy.mastered': { en: '★ MASTERED', zh: '★ 圆满', es: '★ DOMINADA' },
+  'policy.adopted': { en: '✓ ACTIVE', zh: '✓ 已采纳', es: '✓ ACTIVA' },
+  'policy.auto_finisher': { en: 'AUTO', zh: '圆满赠予', es: 'AUTO' },
+  'policy.locked': { en: 'LOCKED', zh: '前置未启', es: 'BLOQ.' },
+  'pack.new_tag': { en: '✦ NEW {rarity} ✦', zh: '✦ 全新 {rarity} ✦', es: '✦ NUEVO {rarity} ✦' },
+  'pack.new_banner': { en: '✦ NEW {rarity} · {name} ✦', zh: '✦ 全新 {rarity} · {name} ✦', es: '✦ NUEVO {rarity} · {name} ✦' },
 };
 
 /**

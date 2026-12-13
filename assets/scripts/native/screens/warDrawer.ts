@@ -53,10 +53,10 @@ const TIER_COLORS: Record<RivalPolisDef['tier'], readonly string[]> = {
   boss: ['#7c3aed', '#312e81'],
 };
 const ATT_META = {
-  vassal: { zh: '附庸', en: 'Vassal', bg: '#dcfce7', fg: '#15803d' },
-  friendly: { zh: '友好', en: 'Friendly', bg: '#e0f2fe', fg: '#0369a1' },
-  hostile: { zh: '敌对', en: 'Hostile', bg: '#fee2e2', fg: '#b91c1c' },
-  guarded: { zh: '戒备', en: 'Guarded', bg: '#f1f5f9', fg: '#475569' },
+  vassal: { key: 'war.att_vassal', bg: '#dcfce7', fg: '#15803d' },
+  friendly: { key: 'war.att_friendly', bg: '#e0f2fe', fg: '#0369a1' },
+  hostile: { key: 'war.att_hostile', bg: '#fee2e2', fg: '#b91c1c' },
+  guarded: { key: 'war.att_guarded', bg: '#f1f5f9', fg: '#475569' },
 } as const;
 
 type Surf = { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
@@ -1036,19 +1036,18 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       const att = ATT_META[dip.attitude] ?? ATT_META.guarded;
       const attW = 46;
       fillRoundRect(ctx, dipX, dipY + 2, attW, dipH - 4, 6, att.bg);
-      txt(ctx, app.lang === 'zh' ? att.zh : att.en, dipX + attW * 0.5, dipY + dipH * 0.5, 800, 8.3, att.fg, 'center', 'middle', attW - 4);
+      txt(ctx, app.tr(att.key), dipX + attW * 0.5, dipY + dipH * 0.5, 800, 8.3, att.fg, 'center', 'middle', attW - 4);
 
       const actX0 = dipX + attW + 5;
       const actW = (dipX + dipW - actX0 - 8) / 3;
       const canTrade = dip.tradeActive || (dip.attitude !== 'hostile' && tradeCount < maxTrades);
       const canPact = !r.conquered && !dip.researchPact && dip.attitude !== 'hostile' && s.gold >= pactCost;
       const tribCheck = app.engine.canDemandTribute(r.id);
-      const isZh = app.lang === 'zh';
 
       const dipBtns = [
         {
           key: 'trade',
-          label: dip.tradeActive ? (isZh ? '✓ 商队中' : '✓ Trade') : isZh ? `商队 ${tradeCount}/${maxTrades}` : `Trade ${tradeCount}/${maxTrades}`,
+          label: dip.tradeActive ? app.tr('war.dip_trade_on') : app.tr('war.dip_trade', { cur: tradeCount, max: maxTrades }),
           bg: dip.tradeActive ? '#fef3c7' : canTrade ? '#fffbeb' : '#f1f5f9',
           fg: dip.tradeActive ? '#b45309' : canTrade ? '#92400e' : '#94a3b8',
           border: dip.tradeActive ? '#f59e0b' : canTrade ? '#fcd34d' : '#cbd5e1',
@@ -1062,7 +1061,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         },
         {
           key: 'pact',
-          label: dip.researchPact ? (isZh ? '✓ 科研+16%' : '✓ +16% Sci') : isZh ? `协定 ${formatNum(pactCost)}G` : `Pact ${formatNum(pactCost)}G`,
+          label: dip.researchPact ? app.tr('war.dip_pact_on') : app.tr('war.dip_pact', { cost: formatNum(pactCost) }),
           bg: dip.researchPact ? '#dbeafe' : canPact ? '#eff6ff' : '#f1f5f9',
           fg: dip.researchPact ? '#1d4ed8' : canPact ? '#2563eb' : '#94a3b8',
           border: dip.researchPact ? '#3b82f6' : canPact ? '#93c5fd' : '#cbd5e1',
@@ -1076,7 +1075,7 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         },
         {
           key: 'tribute',
-          label: dip.tributeCooldownSec > 0 ? `${Math.ceil(dip.tributeCooldownSec)}s` : isZh ? '索贡 +1包' : 'Tribute +1P',
+          label: dip.tributeCooldownSec > 0 ? `${Math.ceil(dip.tributeCooldownSec)}s` : app.tr('war.dip_tribute'),
           bg: tribCheck.ok ? '#dcfce7' : '#f1f5f9',
           fg: tribCheck.ok ? '#15803d' : '#94a3b8',
           border: tribCheck.ok ? '#4ade80' : '#cbd5e1',

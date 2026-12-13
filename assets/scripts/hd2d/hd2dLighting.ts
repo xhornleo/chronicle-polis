@@ -33,6 +33,9 @@ type SeasonWeights = { spring: number; summer: number; autumn: number; winter: n
 
 const TINT_TITLE: Rgb = [255, 222, 158];
 const TINT_SPRING: Rgb = [255, 234, 204];
+const TINT_SUMMER: Rgb = [255, 208, 118];
+const TINT_AUTUMN: Rgb = [245, 162, 78];
+const TINT_WINTER_MULTIPLY: Rgb = [174, 204, 255];
 
 const SUN_TITLE: Rgb = [255, 222, 144];
 const SUN_SPRING: Rgb = [255, 234, 186];
@@ -497,15 +500,32 @@ export class Hd2dLightingRig {
 
     const w = getSeasonWeights(this.seasonsEnabled ? seasonProgress : 1);
 
-    this.seasonalTintSprite.visible = this.colorGradingEnabled && mode === 'title';
-    if (this.seasonalTintSprite.visible) {
-      this.seasonalTintSprite.blendMode = PIXI.BLEND_MODES.SCREEN;
-      this.seasonalTintSprite.tint = rgbHex(...TINT_TITLE);
-      this.seasonalTintSprite.alpha = 0.08;
+    this.seasonalTintSprite.visible = this.colorGradingEnabled;
+    if (this.colorGradingEnabled) {
+      if (mode === 'title') {
+        this.seasonalTintSprite.blendMode = PIXI.BLEND_MODES.SCREEN;
+        this.seasonalTintSprite.tint = rgbHex(...TINT_TITLE);
+        this.seasonalTintSprite.alpha = 0.08;
+      } else if (w.winter > 0.52) {
+        const winterFade = clamp((w.winter - 0.52) / 0.48, 0, 1);
+        this.seasonalTintSprite.blendMode = PIXI.BLEND_MODES.MULTIPLY;
+        this.seasonalTintSprite.tint = rgbHex(...TINT_WINTER_MULTIPLY);
+        this.seasonalTintSprite.alpha = 0.06 + winterFade * 0.08;
+      } else {
+        const warm = Math.max(0.001, w.spring + w.summer + w.autumn);
+        const r = (TINT_SPRING[0] * w.spring + TINT_SUMMER[0] * w.summer + TINT_AUTUMN[0] * w.autumn) / warm;
+        const g = (TINT_SPRING[1] * w.spring + TINT_SUMMER[1] * w.summer + TINT_AUTUMN[1] * w.autumn) / warm;
+        const b = (TINT_SPRING[2] * w.spring + TINT_SUMMER[2] * w.summer + TINT_AUTUMN[2] * w.autumn) / warm;
+        const baseA = (0.07 * w.spring + 0.11 * w.summer + 0.12 * w.autumn) / warm;
+        const atten = w.winter > 0.25 ? clamp((0.52 - w.winter) / 0.27, 0, 1) : 1;
+        this.seasonalTintSprite.blendMode = PIXI.BLEND_MODES.SCREEN;
+        this.seasonalTintSprite.tint = rgbHex(r, g, b);
+        this.seasonalTintSprite.alpha = baseA * atten;
+      }
     }
 
-    this.vignetteSprite.visible = mode === 'title';
-    this.vignetteSprite.alpha = 0.36;
+    this.vignetteSprite.visible = true;
+    this.vignetteSprite.alpha = mode === 'title' ? 0.36 : 0.64;
     this.updateSunbeams(mode, w);
     this.updateCityHearths(mode, w, cityAnchors);
 

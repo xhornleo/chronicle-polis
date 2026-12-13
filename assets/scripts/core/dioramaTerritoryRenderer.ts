@@ -185,16 +185,24 @@ function ensureStaticTerrainCache(
   return terrainCacheCanvas;
 }
 
+const imgIdentityMap = new WeakMap<object, number>();
+let nextImgIdentity = 1;
+const getImgIdentity = (img: MaybeImg): number => {
+  if (!isDrawableImage(img)) return 0;
+  let id = imgIdentityMap.get(img);
+  if (!id) { id = nextImgIdentity++; imgIdentityMap.set(img, id); }
+  return id;
+};
+
 function ensureStaticCitiesCache(
   items: CityRenderItem[],
   citySprites: CitySpritePack | null,
   state: GameState,
-  panX: number, panY: number, zoom: number,
-  seasonBucket: number
+  panX: number, panY: number, zoom: number
 ): HTMLCanvasElement {
-  const spriteMask = items.map((it) => `${it.unlocked ? 1 : 0}:${it.tier}:${isDrawableImage(it.img) ? 1 : 0}`).join(',');
-  const wReady = `${isDrawableImage(citySprites?.wonderLibrary) ? 1 : 0}${isDrawableImage(citySprites?.wonderGardens) ? 1 : 0}${isDrawableImage(citySprites?.metropolis) ? 1 : 0}`;
-  const key = `${Math.round(panX * 10)}|${Math.round(panY * 10)}|${Math.round(zoom * 100)}|${seasonBucket}|${spriteMask}|${state.builtWonderIds.join(',')}|${wReady}`;
+  const spriteMask = items.map((it) => `${it.unlocked ? 1 : 0}:${it.tier}:${it.drawW}:${getImgIdentity(it.img)}`).join(',');
+  const wReady = `${getImgIdentity(citySprites?.wonderLibrary)}:${getImgIdentity(citySprites?.wonderGardens)}:${getImgIdentity(citySprites?.metropolis)}`;
+  const key = `${Math.round(panX * 10)}|${Math.round(panY * 10)}|${Math.round(zoom * 100)}|${spriteMask}|${state.builtWonderIds.join(',')}|${wReady}`;
   if (citiesCacheCanvas && citiesCacheKey === key) return citiesCacheCanvas;
   if (!citiesCacheCanvas) citiesCacheCanvas = create2DCanvas(DIORAMA_W, DIORAMA_H);
   const cctx = get2DContext(citiesCacheCanvas);
@@ -364,7 +372,7 @@ export function renderDioramaTerritory(
 
   // 5. Static Cached Pixel Cities + Wonders Layer (1 drawImage blit!) + Dynamic City Accents & Locked Clouds
   const items = buildCityItems(state, citySprites, panX, panY, zoom);
-  ctx.drawImage(ensureStaticCitiesCache(items, citySprites, state, panX, panY, zoom, seasonBucket), 0, 0);
+  ctx.drawImage(ensureStaticCitiesCache(items, citySprites, state, panX, panY, zoom), 0, 0);
 
   const px = Math.max(1.5, Math.round(zoom * 2));
   ctx.save();

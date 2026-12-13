@@ -345,15 +345,17 @@ export class GameEngine {
   }
 
   public emit(kind: 'full' | 'tick' = 'full'): void {
+    let effKind = kind;
     if (kind === 'full') {
       this.recomputeDerived();
     } else {
       const nextAge = AGES[this.state.ageIndex + 1];
       if (nextAge && this.state.population >= nextAge.reqPop && this.state.unlockedTechIds.length >= nextAge.reqTechCount) {
         this.recomputeDerived();
+        effKind = 'full';
       }
     }
-    this.listeners.forEach((fn) => fn(kind));
+    this.listeners.forEach((fn) => fn(effKind));
   }
 
   public setLang(lang: Lang): void {
@@ -459,6 +461,7 @@ export class GameEngine {
       if (!bondsA) continue;
       for (let j = i + 1; j < seated.length; j++) {
         const idB = seated[j].card.templateId!;
+        if (idA === idB || seated[i].card.uid === seated[j].card.uid) continue;
         const bond = bondsA.find((b) => b.memberIds.includes(idB));
         if (bond) pairs.push({ seatA: seated[i].seat, seatB: seated[j].seat, cardA: seated[i].card, cardB: seated[j].card, bond });
       }
@@ -1045,27 +1048,34 @@ export class GameEngine {
     return this.cachedArmyPower;
   }
 
-  public recomputeDerived(): void {
-    const s = this.state;
-    this.invalidateCache();
-    this.ensureCache();
-    // Sanitize dangling council UIDs so seatedCount and seat scores stay accurate
-    for (const seat of COUNCIL_SEATS) {
-      const uid = s.council[seat.id];
-      if (uid && !this.rosterByUid.has(uid)) s.council[seat.id] = null;
-    }
-    s.ageIndex = Math.min(AGES.length - 1, Math.max(0, Math.floor(s.ageIndex || 0)));
-    const age = getAgeDef(s.ageIndex);
-    const baseCap = 2200 * Math.pow(3.8, s.ageIndex);
-    s.popCap = Math.round(baseCap * (1 + this.getSeatScore('archon') / 100) * (this.getTechMultiplier('pop_cap') + this.getSpiritBlessing('pop_bonus') + this.getPolicyBonus('pop_pct') + this.getWonderBonus('pop_pct') + this.getBondBonus('pop_pct')));
-
-    const nextAge = AGES[s.ageIndex + 1];
+  private updateTerritoryRadius(): void {
+    const s = this.state, age = getAgeDef(s.ageIndex), nextAge = AGES[s.ageIndex + 1];
     let radius = age.territoryRadius;
     if (nextAge) {
       const popFrac = Math.min(1, Math.max(0, (s.population - age.reqPop) / Math.max(1, nextAge.reqPop - age.reqPop)));
       radius = age.territoryRadius + popFrac * (nextAge.territoryRadius - age.territoryRadius) * 0.45;
     }
     s.territoryRadius = Math.round(radius * 100) / 100;
+  }
+
+  public recomputeDerived(): void {
+    const s = this.state;
+    this.invalidateCache();
+    this.ensureCache();
+    const seenCouncil = new Set<string>();
+    for (const seat of COUNCIL_SEATS) {
+      const uid = s.council[seat.id];
+      if (uid && (!this.rosterByUid.has(uid) || seenCouncil.has(uid))) s.council[seat.id] = null;
+      else if (uid) seenCouncil.add(uid);
+    }
+    s.ageIndex = Math.min(AGES.length - 1, Math.max(0, Math.floor(s.ageIndex || 0)));
+
+    let ascendedEra: (typeof AGES)[number] | null = null;
+    while (AGES[s.ageIndex + 1] && s.population >= AGES[s.ageIndex + 1].reqPop && s.unlockedTechIds.length >= AGES[s.ageIndex + 1].reqTechCount) {
+      ascendedEra = AGES[s.ageIndex + 1];
+      s.ageIndex = ascendedEra.index;
+      s.packsAvailable += 3;
+    }
 
     const techs = new Set(s.unlockedTechIds), lv = s.ageIndex + 1;
     const hasAny = (...ids: string[]) => ids.some((id) => techs.has(id));
@@ -1080,14 +1090,16 @@ export class GameEngine {
       port_east: s.ageIndex >= 5 || hasAny('maritime_banking', 'guild_harbor', 'celestial_nav', 'cannon_armada') ? Math.max(1, lv - 4) : 0,
     };
 
-    if (nextAge && s.population >= nextAge.reqPop && s.unlockedTechIds.length >= nextAge.reqTechCount) {
-      s.ageIndex = nextAge.index;
-      s.territoryRadius = nextAge.territoryRadius;
-      s.packsAvailable += 3;
-      this.invalidateCache();
+    const baseCap = 2200 * Math.pow(3.8, s.ageIndex);
+    s.popCap = Math.round(baseCap * (1 + this.getSeatScore('archon') / 100) * (this.getTechMultiplier('pop_cap') + this.getSpiritBlessing('pop_bonus') + this.getPolicyBonus('pop_pct') + this.getWonderBonus('pop_pct') + this.getBondBonus('pop_pct')));
+    this.updateTerritoryRadius();
+    this.invalidateCache();
+
+    if (ascendedEra) {
       s.rivalBoard = generateRivalBoard(s.ageIndex, this.getArmyPower());
-      this.triggerFx('era_up', { en: `ERA ASCENSION: ${nextAge.name.en}`, zh: `时代跃迁：${nextAge.name.zh}`, es: `NUEVA ERA: ${t(nextAge.name, 'es')}` }, { en: `Territory expanded to ${formatAgeGridLabel(nextAge, 'en')} (+3 Packs)!`, zh: `大陆疆域扩张至 ${formatAgeGridLabel(nextAge, 'zh')}，获赠 3 卡包！`, es: `¡Territorio expandido a ${formatAgeGridLabel(nextAge, 'es')} (+3 Sobres)!` }, 'capital');
-      this.pushTicker({ en: `ERA ASCENSION! Your realm entered ${nextAge.name.en} (${formatAgeGridLabel(nextAge, 'en')})!`, zh: `时代跃迁！文明步入【${nextAge.name.zh}】，疆域扩张至${formatAgeGridLabel(nextAge, 'zh')}！`, es: `¡ASCENSO DE ERA! Tu reino entró en ${t(nextAge.name, 'es')} (${formatAgeGridLabel(nextAge, 'es')}).` });
+      this.triggerFx('era_up', { en: `ERA ASCENSION: ${ascendedEra.name.en}`, zh: `时代跃迁：${ascendedEra.name.zh}`, es: `NUEVA ERA: ${t(ascendedEra.name, 'es')}` }, { en: `Territory expanded to ${formatAgeGridLabel(ascendedEra, 'en')} (+3 Packs)!`, zh: `大陆疆域扩张至 ${formatAgeGridLabel(ascendedEra, 'zh')}，获赠 3 卡包！`, es: `¡Territorio expandido a ${formatAgeGridLabel(ascendedEra, 'es')} (+3 Sobres)!` }, 'capital');
+      this.pushTicker({ en: `ERA ASCENSION! Your realm entered ${ascendedEra.name.en} (${formatAgeGridLabel(ascendedEra, 'en')})!`, zh: `时代跃迁！文明步入【${ascendedEra.name.zh}】，疆域扩张至${formatAgeGridLabel(ascendedEra, 'zh')}！`, es: `¡ASCENSO DE ERA! Tu reino entró en ${t(ascendedEra.name, 'es')} (${formatAgeGridLabel(ascendedEra, 'es')}).` });
+      this.checkVictories();
     }
   }
 
@@ -1128,6 +1140,7 @@ export class GameEngine {
     s.science += Math.round(rates.sciPerSec * secs);
     s.culture += Math.round(rates.culturePerSec * secs * 10) / 10;
     s.population = Math.min(Math.max(s.popCap, s.population), Math.round(s.population + rates.popPerSec * secs));
+    this.updateTerritoryRadius();
     if (s.goldenAgeSec > 0) {
       s.goldenAgeSec = Math.max(0, s.goldenAgeSec - secs);
     } else {
@@ -1192,8 +1205,10 @@ export class GameEngine {
   public advanceAllLivingAges(years: number): void {
     const s = this.state, retiredIds = new Set<string>();
     for (const card of s.livingRoster) {
+      const wasPeak = getLifePhase(card) === 'peak';
       card.currentAge += years;
-      if (syncCardStatsForAge(card) && (card.rarity === 'SS' || card.rarity === 'S')) {
+      syncCardStatsForAge(card);
+      if (!wasPeak && getLifePhase(card) === 'peak' && (card.rarity === 'SS' || card.rarity === 'S')) {
         this.triggerFx('peak_reached', { en: `PEAK PRIME: ${card.name.en}!`, zh: `步入巅峰：${card.name.zh}！`, es: `APOGEO: ${t(card.name, 'es')}` }, { en: `Reached age ${card.currentAge} — all 6 stats now at 100%!`, zh: `年满 ${card.currentAge} 岁进入成名期，六维达到 100% 巅峰！`, es: `Alcanzó ${card.currentAge} años: ¡los 6 atributos al 100%!` }, 'capital');
       }
       if (card.currentAge >= card.lifespan) {
@@ -1204,7 +1219,7 @@ export class GameEngine {
       }
     }
     if (retiredIds.size > 0) s.livingRoster = s.livingRoster.filter((c) => !retiredIds.has(c.uid));
-    this.invalidateCache();
+    this.recomputeDerived();
   }
 
   private ascendSsToHeroicSpirit(card: PersonCard): void {
@@ -1421,6 +1436,7 @@ export class GameEngine {
         if (!used.has(c.uid) && c.stats[seat.stat] > bestVal) { bestVal = c.stats[seat.stat]; best = c; }
       }
       if (best) { s.council[seat.id] = best.uid; used.add(best.uid); }
+      else s.council[seat.id] = null;
     }
     this.pushTicker({ en: 'Council auto-seated by current effective stats.', zh: '已按当前实际年龄战力一键委任最强在世官员。', es: 'Consejo asignado automáticamente según los atributos actuales.' });
     this.invalidateCache();
@@ -1516,7 +1532,7 @@ export class GameEngine {
     const enemyMaxHp = Math.max(480, Math.round(rival.power * 3.2 * (isGreatEmpire ? 1.18 : rival.tier === 'boss' ? 1.12 : 1.0)));
 
     const battle: LiveBattleState = {
-      rival, formation, enemyFormation: rival.formation, counterState: counter.state,
+      rival, formation, enemyFormation: rival.formation, counterState: counter.state, counterPct: counter.pct,
       yourPower: Math.round(baseArmyPower * counter.mul), enemyPower: rival.power,
       yourHp: yourMaxHp, yourMaxHp, enemyHp: enemyMaxHp, enemyMaxHp,
       elapsed: 0, duration: 22.0, skillCharge: activeSpiritCard ? 28 : 0, skillUsed: false, skillCastCount: 0,
@@ -1551,7 +1567,7 @@ export class GameEngine {
     if (!b || b.finished || b.formation === nextFormation || b.formationSwitchCd > 0) return { switched: false, countered: false };
     b.formation = nextFormation; b.formationSwitchCd = 4.0;
     const counter = evaluateFormationCounter(b.formation, b.enemyFormation, this.getPolicyBonus('counter_double') > 0);
-    b.counterState = counter.state; b.yourPower = Math.round(this.getArmyPower() * counter.mul);
+    b.counterState = counter.state; b.counterPct = counter.pct; b.yourPower = Math.round(this.getArmyPower() * counter.mul);
 
     let countered = false;
     if (counter.state === 'advantage') {
@@ -1594,12 +1610,12 @@ export class GameEngine {
 
     const enemyPct = b.enemyHp / Math.max(1, b.enemyMaxHp), hasGrandTactics = this.getPolicyBonus('counter_double') > 0;
     let counter = evaluateFormationCounter(b.formation, b.enemyFormation, hasGrandTactics);
-    b.counterState = counter.state;
+    b.counterState = counter.state; b.counterPct = counter.pct;
 
     if (!b.enemyShifted && enemyPct <= 0.56 && b.elapsed >= 3.2) {
       b.enemyShifted = true; b.wave = 2; b.enemyFormation = getFormationCounterFor(b.formation);
       counter = evaluateFormationCounter(b.formation, b.enemyFormation, hasGrandTactics);
-      b.counterState = counter.state; b.yourPower = Math.round(this.getArmyPower() * counter.mul); b.shakeTimer = Math.max(b.shakeTimer, 0.35);
+      b.counterState = counter.state; b.counterPct = counter.pct; b.yourPower = Math.round(this.getArmyPower() * counter.mul); b.shakeTimer = Math.max(b.shakeTimer, 0.35);
       const shiftLabels: Record<FormationId, BiText> = {
         phalanx: { en: '⚡ ENEMY SHIFT: SHIELD WALL!', zh: '⚡ 敌军变阵：重盾铁壁！', es: '⚡ CAMBIO RIVAL: ¡MURO DE ESCUDOS!' },
         cavalry: { en: '⚡ ENEMY SHIFT: CAVALRY CHARGE!', zh: '⚡ 敌军变阵：铁骑突击！', es: '⚡ CAMBIO RIVAL: ¡CARGA DE CABALLERÍA!' },
@@ -1647,6 +1663,13 @@ export class GameEngine {
           if (b.enemyWindupTimer === 0) applyEnemySpecialHit(0.175, 0.55, 0.3, 0.48, 215, 114, 1.3, false);
         }
       }
+    }
+
+    if (b.enemyHp <= 0 || b.yourHp <= 0) {
+      b.finished = true;
+      b.won = b.enemyHp <= 0 && b.yourHp > 0;
+      this.finalizeBattle(b);
+      return;
     }
 
     if (b.activeSpiritCard) {
