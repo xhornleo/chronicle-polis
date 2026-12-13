@@ -103,25 +103,6 @@ Chronicle Polis funciona 100% del lado del cliente como Web App estática con un
 
 ---
 
-## Estructura del Proyecto
-
-```text
-chronicle-polis/
-├── index.html                    # Contenedor Web responsivo (escritorio centrado + móvil pantalla completa)
-├── vite.config.ts                # Configuración de Vite + copia automática de arte y audio -> dist-web/
-├── wrangler.jsonc                # Configuración de Cloudflare Workers Static Assets (polis.xhorn.win)
-├── docs/media/                   # GIFs de gameplay y capturas HD-2D para la documentación
-└── assets/
-    ├── art/                      # Fondos y atlas pixel HD-2D de ciudades, unidades y maravillas
-    ├── resources/audio/          # 2 pistas BGM + 19 efectos de sonido MP3
-    └── scripts/
-        ├── core/                 # Motor del juego, códice de 500 héroes, árbol tecnológico, i18n, guardado y anuncios Web
-        ├── hd2d/                 # Escena WebGL PixiJS v7, iluminación, efectos de cartas y retratos modulares
-        └── native/               # Pantallas Canvas2D (Portada, Reino, Santuario, Consejo, Tecnología y Guerra)
-```
-
----
-
 ## Licencia
 
 Este proyecto se distribuye bajo la licencia **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`SPDX: PolyForm-Noncommercial-1.0.0`).

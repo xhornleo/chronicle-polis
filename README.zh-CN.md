@@ -103,25 +103,6 @@
 
 ---
 
-## 目录结构
-
-```text
-chronicle-polis/
-├── index.html                    # 响应式 Web 外壳，PC 端居中展示，移动端全屏适配
-├── vite.config.ts                # Vite 打包配置与自动资源拷贝插件，输出至 dist-web/
-├── wrangler.jsonc                # Cloudflare Workers 静态部署配置，绑定 polis.xhorn.win
-├── docs/media/                   # README 展示用实机动态 GIF 与高清中英文实机截图
-└── assets/
-    ├── art/                      # 封面、大陆底图与 HD-2D 像素图集、城邦、兵种及奇观素材
-    ├── resources/audio/          # 2 首背景音乐与 19 组 MP3 音效
-    └── scripts/
-        ├── core/                 # 核心游戏引擎、500 名臣图鉴、科技树、多语言、存档与 Web 广告适配层
-        ├── hd2d/                 # PixiJS v7 WebGL 舞台、光影系统、卡牌特效与模块化像素立绘引擎
-        └── native/               # Canvas2D 全套界面，涵盖标题、城邦、抽卡圣所、议会、科技与战争
-```
-
----
-
 ## 开源许可
 
 本项目采用 **[PolyForm Noncommercial License 1.0.0](LICENSE)** 非商业许可协议，`SPDX: PolyForm-Noncommercial-1.0.0`。
