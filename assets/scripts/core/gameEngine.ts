@@ -3228,7 +3228,18 @@ export class GameEngine {
   }
 
   public closeLiveBattle(): void {
-    this.state.liveBattle = null;
+    const s = this.state;
+    s.liveBattle = null;
+    // Auto-deploy a fresh campaign wave (+1 Bonus Pack!) whenever all 3 rivals on the board are conquered
+    if (s.rivalBoard.length > 0 && s.rivalBoard.every((r) => r.conquered)) {
+      s.rivalBoard = generateRivalBoard(s.ageIndex, this.getArmyPower());
+      s.packsAvailable += 1;
+      this.pushTicker({
+        en: 'FRONTIER CLEARED! +1 Bonus Pack & 3 new rival powers emerged across the continent!',
+        zh: '全境平定！获赠 +1 奖励卡包，大陆远方已出现 3 处全新强敌与霸主帝国！',
+        es: '¡FRONTERA CONQUISTADA! +1 Sobre extra y 3 nuevos reinos rivales descubiertos.',
+      });
+    }
     this.emit('full');
   }
 

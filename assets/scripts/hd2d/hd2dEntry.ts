@@ -1792,14 +1792,19 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     }
   );
 
-  // Window resize & pagehide sync on Web
+  // Window & container ResizeObserver sync on Web (prevents canvas/hit-target coordinate drift on pane resize!)
   if (!isTikTokNative() && typeof window !== 'undefined') {
-    window.addEventListener('resize', () => {
+    const syncWebResize = () => {
       const next = stage.resize();
       app.viewport = { width: next.logicalW, height: next.logicalH, dpr: next.dpr };
       app.safe = getSafeMetrics(next.logicalW, next.logicalH);
       markAllSurfacesDirty();
-    });
+    };
+    window.addEventListener('resize', syncWebResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => syncWebResize());
+      ro.observe(runtime.canvas.parentElement ?? runtime.canvas);
+    }
     window.addEventListener('pagehide', () => app.saveNow(false));
   }
 
@@ -1918,7 +1923,7 @@ export function bootstrapHd2dGame(containerOrCanvasId?: string): Hd2dRuntimeBund
     const policyHash = Object.values(s.activePolicies ?? {}).join(',');
     const battleKey =
       app.activeTab === 'war' && s.liveBattle
-        ? `b:${s.liveBattle.finished ? 'fin' : Math.floor(app.fx.timeSec * 45)}:${s.liveBattle.formation}:${s.liveBattle.skillUsed ? 1 : 0}`
+        ? `b:${s.liveBattle.finished ? `fin:${Math.floor(app.fx.timeSec * 10)}` : Math.floor(app.fx.timeSec * 45)}:${s.liveBattle.formation}:${s.liveBattle.skillUsed ? 1 : 0}`
         : app.activeTab === 'war'
         ? `wm:${Math.floor(app.fx.timeSec * 10)}`
         : app.activeTab === 'council' && app.councilSubTab === 'seats' && app.engine.getCouncilResonancePairs().length > 0

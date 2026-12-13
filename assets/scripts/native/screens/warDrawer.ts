@@ -721,13 +721,21 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
     }
     cy += ultRowH + 10;
 
-    // Crisp Victory / Defeat Summary Card + Return CTA
+    // Crisp Victory / Defeat Summary Card + Bulletproof Return CTA (tapping card OR button dismisses cleanly!)
     if (b.finished) {
+      const dismissBattle = () => {
+        app.audio.playClick();
+        app.engine.closeLiveBattle();
+        app.scrolls.reset(WAR_SCROLL_KEY);
+        app.saveNow(false);
+        app.markDirty();
+      };
+
       const boxH = summaryH - 50;
       drawShadowCard(ctx, contentX, cy, arenaW, boxH, {
         bg: b.won ? '#f0fdf4' : '#fff5f5',
         borderColor: b.won ? '#86efac' : '#fca5a5',
-        borderWidth: 1.2,
+        borderWidth: 1.4,
         radius: 10,
         shadowBlur: 0,
       });
@@ -749,29 +757,25 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       }
 
       const btnY = cy + boxH + 10;
-      const btnH = 40;
+      const btnH = 42;
       drawGlossyButton(ctx, contentX, btnY, arenaW, btnH, {
         label: app.tr('war.return'),
-        colors: ['#df9323', '#b86c0e'],
+        colors: b.won ? ['#16a34a', '#15803d'] : ['#df9323', '#b86c0e'],
         textColor: '#ffffff',
-        borderColor: 'rgba(254, 240, 138, 0.75)',
-        glowColor: 'rgba(184, 108, 14, 0.35)',
-        glowBlur: 10,
+        borderColor: b.won ? 'rgba(187, 247, 208, 0.85)' : 'rgba(254, 240, 138, 0.75)',
+        glowColor: b.won ? 'rgba(22, 163, 74, 0.35)' : 'rgba(184, 108, 14, 0.35)',
+        glowBlur: 12,
         radius: 11,
-        fontSize: 12.5,
+        fontSize: 12.8,
         fontWeight: 900,
         vertical: true,
       });
 
-      const hitTop = Math.max(scrollRect.y, btnY - 4);
-      const hitBot = Math.min(sheetBottom, btnY + btnH + 6);
+      // Generous dismiss hit target covering summary card, RETURN button, and lower sheet area so taps NEVER miss!
+      const hitTop = Math.max(scrollRect.y, cy - 4);
+      const hitBot = Math.min(sheetBottom, Math.max(btnY + btnH + 24, sheetBottom - 4));
       if (hitBot > hitTop + 4) {
-        app.hits.addHit('battle-return-btn', contentX, hitTop, arenaW, hitBot - hitTop, () => {
-          app.audio.playClick();
-          app.engine.closeLiveBattle();
-          app.saveNow(false);
-          app.markDirty();
-        });
+        app.hits.addHit('battle-return-btn', padX, hitTop, innerW, hitBot - hitTop, dismissBattle);
       }
     }
 

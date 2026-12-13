@@ -99,13 +99,15 @@ let totalCount = Object.keys(NATIVE_ASSET_PATHS).length;
 let preloadPromise: Promise<NativeAssetStore> | null = null;
 let cachedCitySprites: CitySpritePack | null = null;
 
+const WEB_ART_CACHE_VER = 'hd2d2';
+
 export function resolveArtUrl(relPath: string): string {
   const clean = relPath.replace(/^\/+/, '');
   if (isTikTokNative()) {
     return clean;
   }
   if (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol)) {
-    return `/assets/${clean}`;
+    return `/assets/${clean}?v=${WEB_ART_CACHE_VER}`;
   }
   return clean;
 }

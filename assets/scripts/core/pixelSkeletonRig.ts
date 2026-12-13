@@ -25,7 +25,10 @@ export type BlenderVfxKey =
   | 'vfx_aegis_shield'
   | 'vfx_arrow_storm'
   | 'vfx_hit_clash'
-  | 'vfx_golden_aura';
+  | 'vfx_golden_aura'
+  | 'vfx_realm_sunbeams'
+  | 'vfx_realm_water'
+  | 'vfx_realm_border_spark';
 
 export type HeroWeaponKind = 'sword' | 'halberd' | 'bow' | 'staff';
 export type HeroCapeKind = 'gold' | 'crimson' | 'azure';

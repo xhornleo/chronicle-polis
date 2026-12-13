@@ -115,8 +115,8 @@ export interface InputHandlers {
   onWheel?: (deltaY: number, x: number, y: number, ctrlKey: boolean) => void;
 }
 
-/** Drag vs Tap threshold in logical CSS pixels (scrolling never triggers accidental taps). */
-export const TAP_MOVE_THRESHOLD_PX = 8;
+/** Drag vs Tap threshold in logical CSS pixels (forgiving to mouse/trackpad clicks while preventing scroll accidental taps). */
+export const TAP_MOVE_THRESHOLD_PX = 14;
 
 export function getTTNativeHost(): TTNativeHost | null {
   const g = globalThis as unknown as {

@@ -463,44 +463,173 @@ function drawExtraSkyPillars(
   }
 }
 
+interface ImperialPanelOpts {
+  radius?: number;
+  bgTop?: string;
+  bgBottom?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  topAccentColor?: string;
+  ornate?: boolean;
+  shadowBlur?: number;
+}
+
+/**
+ * Handcrafted Octopath HD-2D × Civ V Obsidian-and-Antique-Gold panel primitive:
+ * warm obsidian-espresso gradient, subtle top ivory specular bevel, dark outer ink rim,
+ * burnished gold inner trim, and optional gilded diamond corner studs.
+ */
+function drawImperialPanel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts: ImperialPanelOpts = {}
+): void {
+  const r = opts.radius ?? 9;
+  const bgTop = opts.bgTop ?? 'rgba(30, 23, 17, 0.90)';
+  const bgBottom = opts.bgBottom ?? 'rgba(15, 11, 8, 0.93)';
+  const borderColor = opts.borderColor ?? 'rgba(209, 163, 74, 0.72)';
+  const borderWidth = opts.borderWidth ?? 1.1;
+
+  ctx.save();
+  if ((opts.shadowBlur ?? 8) > 0) {
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowBlur = opts.shadowBlur ?? 8;
+    ctx.shadowOffsetY = 2;
+  }
+
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0, bgTop);
+  grad.addColorStop(1, bgBottom);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  // Inner top specular ivory highlight & optional resource color strip
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.clip();
+  const topSpec = ctx.createLinearGradient(x, y, x, y + Math.min(10, h * 0.4));
+  topSpec.addColorStop(0, 'rgba(255, 246, 214, 0.14)');
+  topSpec.addColorStop(1, 'rgba(255, 246, 214, 0)');
+  ctx.fillStyle = topSpec;
+  ctx.fillRect(x, y, w, Math.min(10, h * 0.4));
+  if (opts.topAccentColor) {
+    ctx.fillStyle = opts.topAccentColor;
+    ctx.fillRect(x + 8, y + 0.5, Math.max(8, w - 16), 2);
+  }
+  ctx.restore();
+
+  // Outer carved bronze ink frame
+  ctx.strokeStyle = 'rgba(10, 7, 4, 0.76)';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, Math.max(0, r - 0.5));
+  ctx.stroke();
+
+  // Inner antique gold hairline bevel
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = borderWidth;
+  ctx.beginPath();
+  ctx.roundRect(x + 1.1, y + 1.1, w - 2.2, h - 2.2, Math.max(0, r - 1.1));
+  ctx.stroke();
+
+  // Optional tiny antique-gold diamond corner studs
+  if (opts.ornate && w >= 64 && h >= 22) {
+    ctx.fillStyle = '#F5D07B';
+    for (const [dx, dy] of [
+      [x + 6, y + h * 0.5],
+      [x + w - 6, y + h * 0.5],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 2.4);
+      ctx.lineTo(dx + 2.4, dy);
+      ctx.lineTo(dx, dy + 2.4);
+      ctx.lineTo(dx - 2.4, dy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 function drawHarvestBubblePill(ctx: CanvasRenderingContext2D, b: PlacedBubble): void {
   const bx = b.cx - b.w * 0.5;
   const by = b.cy + b.bobOffset - b.h * 0.5;
+  const cy = b.cy + b.bobOffset;
 
   ctx.save();
   if (b.pulseScale !== 1) {
-    ctx.translate(b.cx, b.cy + b.bobOffset);
+    ctx.translate(b.cx, cy);
     ctx.scale(b.pulseScale, b.pulseScale);
-    ctx.translate(-b.cx, -(b.cy + b.bobOffset));
+    ctx.translate(-b.cx, -cy);
   }
 
-  let fill: string | CanvasGradient = 'rgba(255, 253, 246, 0.97)';
-  let border = '#F5B942';
-  let textColor = '#18202F';
+  let fill: string | CanvasGradient;
+  let border = '#D99B26';
+  let textColor = '#3B2308';
+  let iconName: VectorIconName | null = 'coin';
+  let iconColor = '#B45309';
 
   if (b.kind === 'pop') {
-    border = '#22C55E';
-    textColor = '#15803D';
+    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
+    g.addColorStop(0, '#F6FFF8');
+    g.addColorStop(1, '#DCFCE7');
+    fill = g;
+    border = '#16A34A';
+    textColor = '#14532D';
+    iconName = 'pop';
+    iconColor = '#15803D';
   } else if (b.kind === 'science') {
-    border = '#3B82F6';
-    textColor = '#1D4ED8';
+    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
+    g.addColorStop(0, '#F5FAFF');
+    g.addColorStop(1, '#DBEAFE');
+    fill = g;
+    border = '#2563EB';
+    textColor = '#1E3A8A';
+    iconName = 'sci';
+    iconColor = '#1D4ED8';
   } else if (b.kind === 'crisis') {
-    fill = '#DC2626';
+    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
+    g.addColorStop(0, '#EF4444');
+    g.addColorStop(1, '#B91C1C');
+    fill = g;
     border = '#FEF08A';
     textColor = '#FFFFFF';
+    iconName = 'warning';
+    iconColor = '#FEF08A';
   } else if (b.kind === 'opportunity') {
     const g = ctx.createLinearGradient(bx, by, bx + b.w, by + b.h);
-    g.addColorStop(0, '#D97706');
-    g.addColorStop(1, '#F59E0B');
+    g.addColorStop(0, '#F59E0B');
+    g.addColorStop(1, '#B45309');
     fill = g;
     border = '#FEF9C3';
-    textColor = '#1C1306';
+    textColor = '#FFFBEB';
+    iconName = 'sparkle';
+    iconColor = '#FEF9C3';
+  } else {
+    const g = ctx.createLinearGradient(bx, by, bx, by + b.h);
+    g.addColorStop(0, '#FFFDF5');
+    g.addColorStop(1, '#F6E6BC');
+    fill = g;
+    border = '#C98A22';
+    textColor = '#451A03';
+    iconName = 'coin';
+    iconColor = '#B45309';
   }
 
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
-  ctx.shadowBlur = 12;
+  ctx.shadowColor = 'rgba(15, 10, 4, 0.42)';
+  ctx.shadowBlur = 10;
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 4;
+  ctx.shadowOffsetY = 3;
 
   const r = b.h * 0.5;
   ctx.fillStyle = fill;
@@ -508,21 +637,44 @@ function drawHarvestBubblePill(ctx: CanvasRenderingContext2D, b: PlacedBubble): 
   ctx.roundRect(bx, by, b.w, b.h, r);
   ctx.fill();
 
+  // Tiny downward pointer crest anchoring medallion to the city below
+  ctx.beginPath();
+  ctx.moveTo(b.cx - 4.5, by + b.h - 1.5);
+  ctx.lineTo(b.cx, by + b.h + 4);
+  ctx.lineTo(b.cx + 4.5, by + b.h - 1.5);
+  ctx.closePath();
+  ctx.fill();
+
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 2;
+  // Outer bronze ink hairline + rich inner colored rim
+  ctx.strokeStyle = 'rgba(28, 18, 8, 0.55)';
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.roundRect(bx + 1, by + 1, b.w - 2, b.h - 2, Math.max(0, r - 1));
+  ctx.roundRect(bx + 0.5, by + 0.5, b.w - 1, b.h - 1, Math.max(0, r - 0.5));
   ctx.stroke();
 
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(bx + 1.2, by + 1.2, b.w - 2.4, b.h - 2.4, Math.max(0, r - 1.2));
+  ctx.stroke();
+
+  ctx.font = fontSpec(900, 10.4);
+  const txtW = ctx.measureText(b.label).width;
+  const iconSz = iconName ? 11 : 0;
+  const gap = iconName ? 3.5 : 0;
+  const contentW = iconSz + gap + txtW;
+  const startX = b.cx - contentW * 0.5;
+  if (iconName) {
+    drawVectorIcon(ctx, iconName, startX + iconSz * 0.5, cy, iconSz, iconColor, 2.0);
+  }
   ctx.fillStyle = textColor;
-  ctx.font = fontSpec(800, 10.8);
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(b.label, b.cx, b.cy + b.bobOffset + 0.5);
+  ctx.fillText(b.label, startX + iconSz + gap, cy + 0.5);
 
   ctx.restore();
 }
@@ -639,27 +791,79 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
 
       const hasWonder = WONDERS.some((w) => w.settlement === anchor.id && s.builtWonderIds.includes(w.id));
       const upLv = s.settlementUpgrades?.[anchor.id] ?? 1;
-      const pinText = `${hasWonder ? '★ ' : ''}${app.t(SETTLEMENT_META[anchor.id].name)} Lv.${upLv}`;
+      const focusId = s.cityFocus?.[anchor.id] ?? 'balanced';
+      const focusTag =
+        focusId === 'balanced'
+          ? ''
+          : app.lang === 'zh'
+          ? { growth: '粮', gold: '金', science: '科', culture: '文', military: '军' }[focusId]
+          : { growth: 'GR', gold: 'GD', science: 'SC', culture: 'CL', military: 'ML' }[focusId];
+      const focusColor =
+        focusId === 'growth'
+          ? '#4ADE80'
+          : focusId === 'gold'
+          ? '#FBBF24'
+          : focusId === 'science'
+          ? '#60A5FA'
+          : focusId === 'culture'
+          ? '#C084FC'
+          : '#FB7185';
+      const nameStr = `${hasWonder ? '★ ' : ''}${app.t(SETTLEMENT_META[anchor.id].name)}`;
+      const lvStr = `Lv.${upLv}`;
 
       ctx.save();
-      ctx.font = fontSpec(800, 9.8);
-      const pinW = Math.ceil(ctx.measureText(pinText).width) + 16;
-      const pinH = 20;
+      ctx.font = fontSpec(800, 9.6);
+      const nameW = ctx.measureText(nameStr).width;
+      ctx.font = fontSpec(900, 8.4);
+      const lvW = ctx.measureText(lvStr).width + 9;
+      const fTagW = focusTag ? ctx.measureText(focusTag).width + 8 : 0;
+      const pinW = Math.ceil(nameW + lvW + (fTagW ? fTagW + 4 : 0) + 18);
+      const pinH = 22;
       const pinX = Math.max(8, Math.min(tf.mapW - pinW - 8, pinPos.x - pinW * 0.5));
       const pinY = pinCenterY - pinH * 0.5;
 
-      drawGlassPill(ctx, pinX, pinY, pinW, pinH, {
-        bg: 'rgba(16, 24, 38, 0.85)',
-        borderColor: 'rgba(251, 191, 36, 0.58)',
-        borderWidth: 1,
+      drawImperialPanel(ctx, pinX, pinY, pinW, pinH, {
         radius: 6,
-        shadowColor: 'rgba(0, 0, 0, 0.36)',
+        bgTop: 'rgba(34, 24, 15, 0.92)',
+        bgBottom: 'rgba(17, 12, 8, 0.95)',
+        borderColor: anchor.id === 'capital' ? 'rgba(245, 198, 92, 0.90)' : 'rgba(205, 161, 78, 0.72)',
+        borderWidth: anchor.id === 'capital' ? 1.3 : 1.05,
         shadowBlur: 10,
       });
-      ctx.fillStyle = '#FFF8E7';
-      ctx.textAlign = 'center';
+
+      let curX = pinX + 8;
+      ctx.font = fontSpec(800, 9.6);
+      ctx.fillStyle = '#FFF7E2';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(pinText, pinX + pinW * 0.5, pinY + pinH * 0.5 + 0.5);
+      ctx.fillText(nameStr, curX, pinY + pinH * 0.5 + 0.5);
+      curX += nameW + 5;
+
+      // Burnished gold level crest badge
+      ctx.fillStyle = 'rgba(217, 155, 38, 0.24)';
+      ctx.beginPath();
+      ctx.roundRect(curX, pinY + 4, lvW, pinH - 8, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 204, 102, 0.62)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.font = fontSpec(900, 8.2);
+      ctx.fillStyle = '#FDE68A';
+      ctx.textAlign = 'center';
+      ctx.fillText(lvStr, curX + lvW * 0.5, pinY + pinH * 0.5 + 0.4);
+      curX += lvW + 4;
+
+      if (focusTag) {
+        ctx.fillStyle = 'rgba(15, 11, 8, 0.72)';
+        ctx.beginPath();
+        ctx.roundRect(curX, pinY + 4, fTagW, pinH - 8, 4);
+        ctx.fill();
+        ctx.strokeStyle = focusColor;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.fillStyle = focusColor;
+        ctx.fillText(focusTag, curX + fTagW * 0.5, pinY + pinH * 0.5 + 0.4);
+      }
       ctx.restore();
 
       if (isRealmInteractive) {
@@ -707,7 +911,7 @@ export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppCo
           ? `+${fmtCompact(b.amount)} SCI`
           : `+${fmtCompact(b.amount)} POP`;
 
-      const bw = Math.max(66, Math.ceil(ctx.measureText(label).width) + 20);
+      const bw = Math.max(76, Math.ceil(ctx.measureText(label).width) + 32);
       const bh = 25;
 
       // Fan multiple bubbles on the same settlement cleanly so they NEVER overlap!
@@ -1282,17 +1486,18 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     hudCounters.army = lerpCounter(hudCounters.army, liveArmy);
   }
 
-  // Subtle top readability gradient behind HUD
+  // Subtle warm obsidian readability gradient behind HUD
   ctx.save();
-  const scrimH = layout.row2.y + layout.row2.h + 24;
+  const scrimH = layout.row2.y + layout.row2.h + 34;
   const scrim = ctx.createLinearGradient(0, 0, 0, scrimH);
-  scrim.addColorStop(0, 'rgba(10, 20, 28, 0.78)');
-  scrim.addColorStop(1, 'rgba(10, 20, 28, 0)');
+  scrim.addColorStop(0, 'rgba(16, 12, 8, 0.76)');
+  scrim.addColorStop(0.65, 'rgba(16, 12, 8, 0.32)');
+  scrim.addColorStop(1, 'rgba(16, 12, 8, 0)');
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, w, scrimH);
   ctx.restore();
 
-  // ── ROW 1: Left Era/Season Glass Pill + Right Compact `⚙ SET` Pill (left of TT capsule!) ──
+  // ── ROW 1: Left Era/Season Imperial Cartouche + Right Compact `⚙ SET` Cartouche ──
   const era = layout.eraChip;
   const curSeason = getDominantSeason(getEffectiveSeasonPhase(app));
   const seasonShort = app.tr(`season.${curSeason}`);
@@ -1300,7 +1505,6 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
   const cityYearText = `· ${app.tr('hud.city_year', { cities: cityCount, year: s.year })} ·`;
 
   ctx.save();
-  // Compute snug pill width bounded by `era.w` so it looks crisp like `web_02_realm.png`
   ctx.font = fontSpec(700, 10.5);
   const ageNameW = ctx.measureText(ageName).width;
   ctx.font = fontSpec(600, 9.8);
@@ -1308,14 +1512,14 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
   const seasonTxtW = ctx.measureText(seasonShort).width;
   const pauseW = paused ? 20 : 0;
   const speedW = !paused && s.timeScale > 1 ? 22 : 0;
-  const idealEraW = 10 + 7 + 5 + ageNameW + 4 + metaW + 4 + 12 + 3 + seasonTxtW + pauseW + speedW + 10;
+  const idealEraW = 10 + 7 + 5 + ageNameW + 4 + metaW + 4 + 12 + 3 + seasonTxtW + pauseW + speedW + 12;
   const actualEraW = Math.min(era.w, Math.max(126, Math.ceil(idealEraW)));
 
-  drawGlassPill(ctx, era.x, era.y, actualEraW, era.h, {
-    bg: 'rgba(15, 23, 38, 0.85)',
-    borderColor: 'rgba(251, 191, 36, 0.50)',
-    borderWidth: 1,
+  drawImperialPanel(ctx, era.x, era.y, actualEraW, era.h, {
     radius: era.h * 0.5,
+    borderColor: 'rgba(229, 184, 92, 0.76)',
+    borderWidth: 1.15,
+    shadowBlur: 8,
   });
 
   // Clip content cleanly inside Era pill
@@ -1399,18 +1603,18 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
   const setPillY = layout.settingsBtn.y;
   const setPillH = layout.settingsBtn.h;
 
-  drawGlassPill(ctx, setPillX, setPillY, setPillW, setPillH, {
-    bg: 'rgba(15, 23, 38, 0.84)',
-    borderColor: 'rgba(255, 255, 255, 0.22)',
-    borderWidth: 1,
+  drawImperialPanel(ctx, setPillX, setPillY, setPillW, setPillH, {
     radius: setPillH * 0.5,
+    borderColor: 'rgba(214, 174, 96, 0.55)',
+    borderWidth: 1.05,
+    shadowBlur: 7,
   });
 
   const gearSz = 11;
   const innerContentW = gearSz + 4 + setTextW;
   const startX = setPillX + (setPillW - innerContentW) * 0.5;
-  drawVectorIcon(ctx, 'gear', startX + gearSz * 0.5, setPillY + setPillH * 0.5, gearSz, '#F1F5F9', 2);
-  ctx.fillStyle = '#F1F5F9';
+  drawVectorIcon(ctx, 'gear', startX + gearSz * 0.5, setPillY + setPillH * 0.5, gearSz, '#F5DFA4', 2);
+  ctx.fillStyle = '#FFF7E2';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(setLabel, startX + gearSz + 4, setPillY + setPillH * 0.5 + 0.5);
@@ -1421,47 +1625,59 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     app.openModal({ kind: 'settings', confirmResetArmed: false, feedbackMsg: '' });
   });
 
-  // ── ROW 2: 4 Equal Dark Frosted Resource Cards (POP / GOLD +X / SCI +X / ARMY) ──
-  const resDefs: { label: string; value: string; color: string }[] = [
-    { label: app.tr('hud.pop'), value: fmtCompact(hudCounters.pop), color: '#34D399' },
+  // ── ROW 2: 4 Crafted Obsidian-and-Antique-Gold Resource Ledger Cards ──
+  const resDefs: { label: string; value: string; color: string; icon: VectorIconName; accent: string }[] = [
+    { label: app.tr('hud.pop'), value: fmtCompact(hudCounters.pop), color: '#4ADE80', icon: 'pop', accent: 'rgba(74, 222, 128, 0.72)' },
     {
       label: `${app.tr('hud.gold')} +${fmtCompact(rates.goldPerSec)}`,
       value: fmtCompact(hudCounters.gold),
-      color: '#FBBF24',
+      color: '#FCD34D',
+      icon: 'coin',
+      accent: 'rgba(251, 191, 36, 0.85)',
     },
     {
       label: `${app.tr('hud.sci')} +${fmtCompact(rates.sciPerSec)}`,
       value: fmtCompact(hudCounters.sci),
-      color: '#60A5FA',
+      color: '#7DD3FC',
+      icon: 'sci',
+      accent: 'rgba(96, 165, 250, 0.78)',
     },
-    { label: app.tr('hud.army'), value: fmtCompact(hudCounters.army), color: '#FB7185' },
+    { label: app.tr('hud.army'), value: fmtCompact(hudCounters.army), color: '#FDA4AF', icon: 'army', accent: 'rgba(251, 113, 133, 0.78)' },
   ];
 
   for (let i = 0; i < 4; i++) {
     const r = layout.resCards[i];
     const def = resDefs[i];
-    drawGlassPill(ctx, r.x, r.y, r.w, r.h, {
-      bg: 'rgba(15, 23, 42, 0.82)',
-      borderColor: 'rgba(255, 255, 255, 0.14)',
-      borderWidth: 1,
+    drawImperialPanel(ctx, r.x, r.y, r.w, r.h, {
       radius: 9,
-      shadowColor: 'rgba(0, 0, 0, 0.22)',
-      shadowBlur: 6,
+      borderColor: 'rgba(209, 163, 74, 0.56)',
+      borderWidth: 1.05,
+      topAccentColor: def.accent,
+      shadowBlur: 7,
     });
     ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = fontSpec(700, 8.6);
-    ctx.fillStyle = '#B7C6DC';
-    ctx.fillText(truncateText(ctx, def.label, r.w - 6), r.x + r.w * 0.5, r.y + 11.5);
+    ctx.font = fontSpec(700, 8.3);
+    const iconSz = 9.5;
+    const maxLblW = Math.max(24, r.w - iconSz - 12);
+    const lblStr = truncateText(ctx, def.label, maxLblW);
+    const lblW = ctx.measureText(lblStr).width;
+    const rowTopW = iconSz + 3 + lblW;
+    const topStartX = r.x + (r.w - rowTopW) * 0.5;
+    drawVectorIcon(ctx, def.icon, topStartX + iconSz * 0.5, r.y + 12, iconSz, def.color, 1.9);
 
-    ctx.font = fontSpec(800, 12.8);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#D8CCB8';
+    ctx.fillText(lblStr, topStartX + iconSz + 3, r.y + 12.2);
+
+    ctx.textAlign = 'center';
+    ctx.font = fontSpec(900, 12.6);
     ctx.fillStyle = def.color;
-    ctx.fillText(def.value, r.x + r.w * 0.5, r.y + 26.5);
+    ctx.fillText(def.value, r.x + r.w * 0.5, r.y + 27);
     ctx.restore();
   }
 
-  // ── ROW 3 (REALM-ONLY): Compact Civ V Empire Ribbon (Culture · Happiness/Golden Age · Victories) ──
+  // ── ROW 3 (REALM-ONLY): Imperial Civ V Ribbon (Culture · Happiness/Golden Age · Victories) ──
   if (app.activeTab === 'realm' && !app.packModal.open) {
     const civY = layout.row2.y + layout.row2.h + 5;
     const civH = 22;
@@ -1472,7 +1688,7 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     const gaPct = Math.min(99, Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100));
 
     const totalW = w - 16;
-    const winW = 64;
+    const winW = 62;
     const remW = totalW - winW - gap * 2;
     const culW = Math.round(remW * 0.52);
     const hapW = remW - culW;
@@ -1483,22 +1699,29 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
 
     // Pill 1: Culture & Policy Ready Indicator
     const pulse = (Math.sin(timeSec * 5) + 1) * 0.5;
-    drawGlassPill(ctx, culX, civY, culW, civH, {
-      bg: polReady ? 'rgba(59, 17, 102, 0.90)' : 'rgba(15, 23, 42, 0.80)',
-      borderColor: polReady ? `rgba(253, 224, 71, ${(0.65 + pulse * 0.35).toFixed(2)})` : 'rgba(192, 132, 252, 0.45)',
-      borderWidth: polReady ? 1.3 : 1,
+    drawImperialPanel(ctx, culX, civY, culW, civH, {
       radius: 11,
+      bgTop: polReady ? 'rgba(84, 30, 128, 0.94)' : 'rgba(30, 22, 18, 0.88)',
+      bgBottom: polReady ? 'rgba(46, 15, 76, 0.96)' : 'rgba(16, 11, 9, 0.92)',
+      borderColor: polReady ? `rgba(253, 224, 71, ${(0.68 + pulse * 0.32).toFixed(2)})` : 'rgba(192, 132, 252, 0.52)',
+      borderWidth: polReady ? 1.35 : 1,
+      shadowBlur: 6,
     });
     const culTxt =
       app.lang === 'zh'
-        ? `✦ 文化 ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' · 可采纳' : ''}`
-        : `✦ CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`;
+        ? `文化 ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' · 可采纳' : ''}`
+        : `CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`;
     ctx.save();
-    ctx.font = fontSpec(800, 9.1);
-    ctx.fillStyle = polReady ? '#FEF08A' : '#E9D5FF';
-    ctx.textAlign = 'center';
+    ctx.font = fontSpec(800, 9.0);
+    const culIconSz = 9.5;
+    const culDrawn = truncateText(ctx, culTxt, culW - 22);
+    const culTotalW = culIconSz + 3.5 + ctx.measureText(culDrawn).width;
+    const culSx = culX + (culW - culTotalW) * 0.5;
+    drawVectorIcon(ctx, 'sparkle', culSx + culIconSz * 0.5, civY + civH * 0.5, culIconSz, polReady ? '#FEF08A' : '#D8B4FE', 1.8);
+    ctx.fillStyle = polReady ? '#FEF08A' : '#F3E8FF';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(truncateText(ctx, culTxt, culW - 10), culX + culW * 0.5, civY + civH * 0.5 + 0.5);
+    ctx.fillText(culDrawn, culSx + culIconSz + 3.5, civY + civH * 0.5 + 0.5);
     ctx.restore();
 
     app.hits.addHit('hud-civ-culture', culX, civY - 2, culW, civH + 4, () => {
@@ -1511,29 +1734,36 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     const hapCol = isGa
       ? '#FEF08A'
       : happy.mood === 'jubilant'
-      ? '#4ADE80'
+      ? '#86EFAC'
       : happy.mood === 'content'
-      ? '#93C5FD'
+      ? '#BAE6FD'
       : '#FCA5A5';
-    drawGlassPill(ctx, hapX, civY, hapW, civH, {
-      bg: isGa ? 'rgba(146, 64, 14, 0.90)' : 'rgba(15, 23, 42, 0.80)',
-      borderColor: isGa ? '#FDE047' : happy.mood === 'unhappy' ? 'rgba(248, 113, 113, 0.7)' : 'rgba(74, 222, 128, 0.42)',
-      borderWidth: 1,
+    drawImperialPanel(ctx, hapX, civY, hapW, civH, {
       radius: 11,
+      bgTop: isGa ? 'rgba(148, 72, 14, 0.94)' : 'rgba(30, 23, 16, 0.88)',
+      bgBottom: isGa ? 'rgba(84, 38, 8, 0.96)' : 'rgba(16, 12, 8, 0.92)',
+      borderColor: isGa ? '#FDE047' : happy.mood === 'unhappy' ? 'rgba(248, 113, 113, 0.72)' : 'rgba(209, 163, 74, 0.52)',
+      borderWidth: isGa ? 1.3 : 1,
+      shadowBlur: 6,
     });
     const hapTxt = isGa
       ? app.lang === 'zh'
-        ? `★ 黄金时代 ${Math.ceil(s.goldenAgeSec)}s`
-        : `★ GOLDEN ${Math.ceil(s.goldenAgeSec)}s`
+        ? `黄金时代 ${Math.ceil(s.goldenAgeSec)}s`
+        : `GOLDEN ${Math.ceil(s.goldenAgeSec)}s`
       : app.lang === 'zh'
-      ? `☺ 满意 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 盛世 ${gaPct}%`
-      : `☺ ${happy.total >= 0 ? `+${happy.total}` : happy.total} · GA ${gaPct}%`;
+      ? `满意 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 盛世 ${gaPct}%`
+      : `HAP ${happy.total >= 0 ? `+${happy.total}` : happy.total} · GA ${gaPct}%`;
     ctx.save();
-    ctx.font = fontSpec(800, 9.1);
+    ctx.font = fontSpec(800, 9.0);
+    const hapIconSz = 9.5;
+    const hapDrawn = truncateText(ctx, hapTxt, hapW - 22);
+    const hapTotalW = hapIconSz + 3.5 + ctx.measureText(hapDrawn).width;
+    const hapSx = hapX + (hapW - hapTotalW) * 0.5;
+    drawVectorIcon(ctx, 'star', hapSx + hapIconSz * 0.5, civY + civH * 0.5, hapIconSz, isGa ? '#FDE047' : hapCol, 1.8);
     ctx.fillStyle = hapCol;
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(truncateText(ctx, hapTxt, hapW - 10), hapX + hapW * 0.5, civY + civH * 0.5 + 0.5);
+    ctx.fillText(hapDrawn, hapSx + hapIconSz + 3.5, civY + civH * 0.5 + 0.5);
     ctx.restore();
 
     app.hits.addHit('hud-civ-happiness', hapX, civY - 2, hapW, civH + 4, () => {
@@ -1541,20 +1771,27 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
       app.openModal({ kind: 'settlement', settlementId: 'capital' });
     });
 
-    // Pill 3: Victory Tracks Trophy Button
+    // Pill 3: Victory Tracks Crown Button
     const wonCount = s.victoryClaimedIds?.length ?? 0;
-    drawGlassPill(ctx, winX, civY, winW, civH, {
-      bg: wonCount > 0 ? 'rgba(120, 53, 15, 0.88)' : 'rgba(15, 23, 42, 0.80)',
-      borderColor: 'rgba(251, 191, 36, 0.55)',
-      borderWidth: 1,
+    drawImperialPanel(ctx, winX, civY, winW, civH, {
       radius: 11,
+      bgTop: wonCount > 0 ? 'rgba(130, 62, 16, 0.92)' : 'rgba(30, 23, 16, 0.88)',
+      bgBottom: wonCount > 0 ? 'rgba(72, 32, 8, 0.95)' : 'rgba(16, 12, 8, 0.92)',
+      borderColor: 'rgba(245, 198, 92, 0.72)',
+      borderWidth: 1.1,
+      shadowBlur: 6,
     });
+    const winTxt = `${wonCount}/4`;
     ctx.save();
     ctx.font = fontSpec(900, 9.3);
-    ctx.fillStyle = '#FDE047';
-    ctx.textAlign = 'center';
+    const winIconSz = 10.5;
+    const winTotalW = winIconSz + 4 + ctx.measureText(winTxt).width;
+    const winSx = winX + (winW - winTotalW) * 0.5;
+    drawVectorIcon(ctx, 'crown', winSx + winIconSz * 0.5, civY + civH * 0.5, winIconSz, '#FDE047', 1.9);
+    ctx.fillStyle = '#FEF08A';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`🏆 ${wonCount}/4`, winX + winW * 0.5, civY + civH * 0.5 + 0.5);
+    ctx.fillText(winTxt, winSx + winIconSz + 4, civY + civH * 0.5 + 0.5);
     ctx.restore();
 
     app.hits.addHit('hud-civ-victory', winX, civY - 2, winW, civH + 4, () => {
@@ -1573,21 +1810,23 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
       const done = prog.done;
 
       if (done) {
-        drawLinearPill(ctx, qb.x, qb.y, qb.w, qb.h, ['rgba(14, 52, 34, 0.95)', 'rgba(22, 86, 48, 0.94)'], {
-          radius: 13,
+        drawImperialPanel(ctx, qb.x, qb.y, qb.w, qb.h, {
+          radius: 11,
+          bgTop: 'rgba(18, 66, 40, 0.96)',
+          bgBottom: 'rgba(11, 42, 26, 0.96)',
           borderColor: '#4ADE80',
-          borderWidth: 1.2,
-          shadowColor: 'rgba(74, 222, 128, 0.42)',
-          shadowBlur: 16,
-          shadowOffsetY: 2,
+          borderWidth: 1.35,
+          ornate: true,
+          shadowBlur: 14,
         });
       } else {
-        drawGlassPill(ctx, qb.x, qb.y, qb.w, qb.h, {
-          bg: 'rgba(15, 23, 42, 0.88)',
-          borderColor: 'rgba(251, 191, 36, 0.48)',
-          borderWidth: 1,
-          radius: 13,
-          shadowColor: 'rgba(0, 0, 0, 0.34)',
+        drawImperialPanel(ctx, qb.x, qb.y, qb.w, qb.h, {
+          radius: 11,
+          bgTop: 'rgba(32, 24, 16, 0.92)',
+          bgBottom: 'rgba(16, 12, 8, 0.95)',
+          borderColor: 'rgba(218, 172, 82, 0.72)',
+          borderWidth: 1.15,
+          ornate: true,
           shadowBlur: 12,
         });
       }
@@ -1620,13 +1859,12 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
         ctx.fillText(btnLabel, btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5);
         ctx.restore();
       } else {
-        drawGlassPill(ctx, btnX, btnY, btnW, btnH, {
-          bg: 'rgba(22, 32, 52, 0.92)',
-          borderColor: 'rgba(255, 255, 255, 0.22)',
-          borderWidth: 1,
-          radius: 9,
+        drawLinearPill(ctx, btnX, btnY, btnW, btnH, ['#C68928', '#8F5812'], {
+          radius: 8,
+          borderColor: '#FDE68A',
+          borderWidth: 1.1,
         });
-        ctx.fillStyle = '#F8FAFC';
+        ctx.fillStyle = '#FFFBEB';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(btnLabel, btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5);
@@ -1636,19 +1874,19 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
       const progTxt = `${Math.min(prog.current, prog.target)}/${prog.target}`;
       ctx.font = fontSpec(800, 9.8);
       const progW = ctx.measureText(progTxt).width;
-      const maxTitleW = Math.max(80, btnX - qb.x - 22 - progW);
+      const maxTitleW = Math.max(80, btnX - qb.x - 28 - progW);
 
-      ctx.font = fontSpec(900, 10.4);
-      ctx.fillStyle = done ? '#86EFAC' : '#FDE68A';
+      ctx.font = fontSpec(900, 10.2);
+      ctx.fillStyle = done ? '#86EFAC' : '#FCE39C';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       const titleStr = truncateText(ctx, `${done ? '✓' : '▸'} ${app.t(q.title)}`, maxTitleW);
       const titleW = ctx.measureText(titleStr).width;
-      ctx.fillText(titleStr, qb.x + 10, qb.y + qb.h * 0.5 + 0.5);
+      ctx.fillText(titleStr, qb.x + 14, qb.y + qb.h * 0.5 + 0.5);
 
-      ctx.font = fontSpec(800, 9.8);
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillText(progTxt, qb.x + 10 + titleW + 6, qb.y + qb.h * 0.5 + 0.5);
+      ctx.font = fontSpec(800, 9.6);
+      ctx.fillStyle = '#C9BBA3';
+      ctx.fillText(progTxt, qb.x + 14 + titleW + 6, qb.y + qb.h * 0.5 + 0.5);
       ctx.restore();
 
       // Tapping either the button or the quest bar activates/claims
@@ -1702,19 +1940,19 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     // Left Era pill
     if (isGolden) {
       drawLinearPill(ctx, 8, pillY, eraPillW, pillH, ['#F59E0B', '#D97706'], {
-        radius: 11,
+        radius: 10,
         borderColor: '#FEF08A',
-        borderWidth: 1.2,
+        borderWidth: 1.25,
       });
     } else {
-      drawGlassPill(ctx, 8, pillY, eraPillW, pillH, {
-        bg: 'rgba(15, 23, 38, 0.86)',
-        borderColor: 'rgba(255, 255, 255, 0.18)',
-        borderWidth: 1,
-        radius: 11,
+      drawImperialPanel(ctx, 8, pillY, eraPillW, pillH, {
+        radius: 10,
+        borderColor: 'rgba(209, 163, 74, 0.62)',
+        borderWidth: 1.05,
+        shadowBlur: 7,
       });
     }
-    ctx.fillStyle = isGolden ? '#1C1306' : '#F8FAFC';
+    ctx.fillStyle = isGolden ? '#1C1306' : '#FFF7E2';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(eraScoreTxt, 8 + eraPillW * 0.5, pillY + pillH * 0.5 + 0.5);
@@ -1722,11 +1960,13 @@ export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppCont
     // Right Policies pill (glows gold-violet when a new Civ V Social Policy is ready to adopt!)
     const canAdoptPol = s.culture >= app.engine.getNextCivPolicyCost();
     const polX = w - 8 - polPillW;
-    drawGlassPill(ctx, polX, pillY, polPillW, pillH, {
-      bg: canAdoptPol ? 'rgba(88, 28, 135, 0.92)' : 'rgba(15, 23, 38, 0.86)',
-      borderColor: canAdoptPol ? '#FDE047' : 'rgba(251, 191, 36, 0.65)',
-      borderWidth: canAdoptPol ? 1.5 : 1,
-      radius: 11,
+    drawImperialPanel(ctx, polX, pillY, polPillW, pillH, {
+      radius: 10,
+      bgTop: canAdoptPol ? 'rgba(92, 32, 138, 0.94)' : 'rgba(32, 24, 16, 0.92)',
+      bgBottom: canAdoptPol ? 'rgba(54, 18, 88, 0.96)' : 'rgba(16, 12, 8, 0.94)',
+      borderColor: canAdoptPol ? '#FDE047' : 'rgba(232, 185, 86, 0.78)',
+      borderWidth: canAdoptPol ? 1.45 : 1.1,
+      shadowBlur: 7,
     });
     ctx.fillStyle = '#FEF08A';
     ctx.fillText(canAdoptPol ? `${policyTxt} !` : policyTxt, polX + polPillW * 0.5, pillY + pillH * 0.5 + 0.5);
@@ -1810,19 +2050,25 @@ export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppCon
   const nav = layout.navBar;
   const s = app.state;
 
-  // 1. Pure white bar with soft upward drop shadow & crisp warm hairline border
+  // 1. Warm illuminated parchment bar with engraved antique-gold top trim
   ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.12)';
-  ctx.shadowBlur = 14;
+  ctx.shadowColor = 'rgba(20, 14, 6, 0.24)';
+  ctx.shadowBlur = 16;
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = -3;
-  ctx.fillStyle = '#FFFFFF';
+  ctx.shadowOffsetY = -4;
+  const navGrad = ctx.createLinearGradient(nav.x, nav.y, nav.x, nav.y + nav.h);
+  navGrad.addColorStop(0, '#FBF5E8');
+  navGrad.addColorStop(1, '#EFE3CC');
+  ctx.fillStyle = navGrad;
   ctx.fillRect(nav.x, nav.y, nav.w, nav.h);
   ctx.restore();
 
+  // Double engraved antique gold & warm ivory top divider rule
   ctx.save();
-  ctx.fillStyle = '#E5DED0';
-  ctx.fillRect(nav.x, nav.y, nav.w, 1);
+  ctx.fillStyle = '#C79B46';
+  ctx.fillRect(nav.x, nav.y, nav.w, 1.5);
+  ctx.fillStyle = 'rgba(255, 253, 245, 0.85)';
+  ctx.fillRect(nav.x, nav.y + 1.5, nav.w, 1);
   ctx.restore();
 
   // 2. Four side tabs: Realm, Council, Tech, War
@@ -1863,16 +2109,26 @@ export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppCon
     const isActive = !app.packModal.open && app.activeTab === tab.id;
 
     if (isActive) {
-      // Subtle warm cream rounded highlight pill (`#F3ECE1`) — NEVER a harsh black slab!
+      // Warm gilded parchment crest pill with antique-gold accent underline
       ctx.save();
-      ctx.fillStyle = '#F3ECE1';
+      const actG = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+      actG.addColorStop(0, '#F6E8CC');
+      actG.addColorStop(1, '#E8D2A7');
+      ctx.fillStyle = actG;
       ctx.beginPath();
       ctx.roundRect(r.x + 2, r.y, r.w - 4, r.h, 11);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(180, 125, 38, 0.52)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#B45309';
+      ctx.beginPath();
+      ctx.roundRect(r.x + r.w * 0.5 - 12, r.y + r.h - 4, 24, 2.4, 1.2);
       ctx.fill();
       ctx.restore();
     }
 
-    const fg = isActive ? '#78350F' : '#64748B';
+    const fg = isActive ? '#6E3208' : '#5E5343';
     const cx = r.x + r.w * 0.5;
     drawVectorIcon(ctx, tab.icon, cx, r.y + 18, 19, fg, 2);
 

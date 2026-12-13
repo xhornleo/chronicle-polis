@@ -73,6 +73,11 @@ export type PixelAssetKey =
   | 'vfx_arrow_storm'
   | 'vfx_hit_clash'
   | 'vfx_golden_aura'
+  | 'vfx_realm_sunbeams'
+  | 'vfx_realm_water'
+  | 'vfx_realm_border_spark'
+  | 'pixel_realm_world_sprites'
+  | 'pixel_realm_clouds_props'
   | 'pixel_battle_arena';
 
 export type Hd2dAssetKey = NativeAssetKey | PixelAssetKey;
@@ -129,6 +134,11 @@ export const PIXEL_ASSET_PATHS: Record<PixelAssetKey, string> = {
   vfx_arrow_storm: 'art/vfx/vfx_arrow_storm.png',
   vfx_hit_clash: 'art/vfx/vfx_hit_clash.png',
   vfx_golden_aura: 'art/vfx/vfx_golden_aura.png',
+  vfx_realm_sunbeams: 'art/vfx/vfx_realm_sunbeams.png',
+  vfx_realm_water: 'art/vfx/vfx_realm_water.png',
+  vfx_realm_border_spark: 'art/vfx/vfx_realm_border_spark.png',
+  pixel_realm_world_sprites: 'art/pixel/realm_world_sprites.png',
+  pixel_realm_clouds_props: 'art/pixel/realm_clouds_props.png',
   pixel_battle_arena: 'art/pixel/battle_arena_pixel.jpg',
 };
 
@@ -259,7 +269,10 @@ function wrapImageAsPixiTexture(key: string, img: HTMLImageElement): PIXI.Textur
     return existing;
   }
 
-  const pixelArt = isPixelKey(key) && key !== 'pixel_battle_arena';
+  const pixelArt =
+    isPixelKey(key) &&
+    key !== 'pixel_battle_arena' &&
+    key !== 'pixel_realm_clouds_props';
   const resource = new SafeImageResource(img);
   const baseTexture = new PIXI.BaseTexture(resource, {
     scaleMode: pixelArt ? PIXI.SCALE_MODES.NEAREST : PIXI.SCALE_MODES.LINEAR,

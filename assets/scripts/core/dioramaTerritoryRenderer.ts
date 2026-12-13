@@ -46,14 +46,14 @@ export interface DioramaAnchor {
 }
 
 export const DIORAMA_ANCHORS: DioramaAnchor[] = [
-  { id: 'sanctuary_grove', nx: 0.28, ny: 0.22 },
+  { id: 'sanctuary_grove', nx: 0.23, ny: 0.29 },
   { id: 'fortress_north', nx: 0.80, ny: 0.25 },
-  { id: 'granary_town', nx: 0.16, ny: 0.46 },
-  { id: 'capital', nx: 0.49, ny: 0.51 },
-  { id: 'artisan_foundry', nx: 0.82, ny: 0.54 },
-  { id: 'silk_market', nx: 0.36, ny: 0.72 },
-  { id: 'academy_hill', nx: 0.19, ny: 0.86 },
-  { id: 'port_east', nx: 0.77, ny: 0.84 },
+  { id: 'granary_town', nx: 0.21, ny: 0.56 },
+  { id: 'capital', nx: 0.45, ny: 0.48 },
+  { id: 'artisan_foundry', nx: 0.83, ny: 0.58 },
+  { id: 'silk_market', nx: 0.37, ny: 0.68 },
+  { id: 'academy_hill', nx: 0.19, ny: 0.87 },
+  { id: 'port_east', nx: 0.80, ny: 0.78 },
 ];
 
 /** Base zoom scale gives a generous explorable continental canvas; zoom out lets you inspect all 5 cities! */
@@ -149,12 +149,12 @@ export function renderDioramaTerritory(
   const offX = (w - baseW) / 2 + panX * 1.4;
   const offY = (h - baseH) / 2 + panY * 1.4;
 
-  // 1. Base 3D miniature continental diorama with continuous interpolated seasonal grading!
-  const sepia = sw.autumn * 0.28;
-  const saturate = sw.spring * 1.08 + sw.summer * 1.16 + sw.autumn * 1.22 + sw.winter * 0.44;
-  const hue = sw.autumn * -14 + sw.winter * 15;
-  const bright = sw.spring * 1.03 + sw.summer * 1.04 + sw.autumn * 0.98 + sw.winter * 1.06;
-  const contrast = sw.spring * 1.0 + sw.summer * 1.02 + sw.autumn * 1.0 + sw.winter * 1.03;
+  // 1. Base Painterly HD-2D Continental Landscape with refined seasonal color grading
+  const sepia = sw.autumn * 0.16;
+  const saturate = sw.spring * 1.04 + sw.summer * 1.09 + sw.autumn * 1.12 + sw.winter * 0.58;
+  const hue = sw.autumn * -9 + sw.winter * 12;
+  const bright = sw.spring * 1.01 + sw.summer * 1.03 + sw.autumn * 0.99 + sw.winter * 1.05;
+  const contrast = sw.spring * 1.02 + sw.summer * 1.04 + sw.autumn * 1.02 + sw.winter * 1.04;
 
   ctx.save();
   ctx.filter = `sepia(${sepia.toFixed(3)}) saturate(${saturate.toFixed(3)}) hue-rotate(${hue.toFixed(1)}deg) brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)})`;
@@ -173,86 +173,240 @@ export function renderDioramaTerritory(
   // Smoothly crossfaded seasonal atmospheric ground wash (Winter frost / Autumn amber)
   if (sw.winter > 0.02) {
     const frostG = ctx.createLinearGradient(0, 0, 0, h);
-    frostG.addColorStop(0, `rgba(224, 242, 254, ${(0.34 * sw.winter).toFixed(3)})`);
-    frostG.addColorStop(0.55, `rgba(186, 230, 253, ${(0.16 * sw.winter).toFixed(3)})`);
-    frostG.addColorStop(1, `rgba(148, 197, 240, ${(0.22 * sw.winter).toFixed(3)})`);
+    frostG.addColorStop(0, `rgba(224, 242, 254, ${(0.28 * sw.winter).toFixed(3)})`);
+    frostG.addColorStop(0.55, `rgba(186, 230, 253, ${(0.12 * sw.winter).toFixed(3)})`);
+    frostG.addColorStop(1, `rgba(148, 197, 240, ${(0.18 * sw.winter).toFixed(3)})`);
     ctx.fillStyle = frostG;
     ctx.fillRect(0, 0, w, h);
   }
   if (sw.autumn > 0.02) {
     const autG = ctx.createLinearGradient(0, 0, w, h);
-    autG.addColorStop(0, `rgba(245, 158, 11, ${(0.14 * sw.autumn).toFixed(3)})`);
-    autG.addColorStop(1, `rgba(194, 65, 12, ${(0.16 * sw.autumn).toFixed(3)})`);
+    autG.addColorStop(0, `rgba(245, 158, 11, ${(0.10 * sw.autumn).toFixed(3)})`);
+    autG.addColorStop(1, `rgba(194, 65, 12, ${(0.12 * sw.autumn).toFixed(3)})`);
     ctx.fillStyle = autG;
     ctx.fillRect(0, 0, w, h);
   }
 
   const pos = (nx: number, ny: number) => ({ x: offX + nx * baseW, y: offY + ny * baseH });
+  const worldSprites = vfxSprites?.pixel_realm_world_sprites ?? null;
+  const cloudsProps = vfxSprites?.pixel_realm_clouds_props ?? null;
 
-  // 2. Animated Turquoise River Glints & Coastal Bay Waves
+  // 2. Animated Waterfall Plunge Mist, Blender 3D Water Caustics & Coastal Bay Foam
   ctx.save();
-  const riverPts: [number, number][] = [
-    [0.44, 0.27], [0.51, 0.34], [0.62, 0.39], [0.76, 0.45],
-    [0.80, 0.56], [0.81, 0.68], [0.77, 0.77], [0.84, 0.87], [0.90, 0.93],
+  const waterfallPool = pos(0.53, 0.255);
+  const mistPulse = 0.26 + 0.14 * Math.sin(timeSec * 2.6);
+  const mistG = ctx.createRadialGradient(
+    waterfallPool.x,
+    waterfallPool.y,
+    6,
+    waterfallPool.x,
+    waterfallPool.y,
+    58 * zoom
+  );
+  mistG.addColorStop(0, `rgba(240, 253, 255, ${(mistPulse * 1.2).toFixed(2)})`);
+  mistG.addColorStop(0.6, `rgba(207, 250, 254, ${(mistPulse * 0.5).toFixed(2)})`);
+  mistG.addColorStop(1, 'rgba(207, 250, 254, 0)');
+  ctx.fillStyle = mistG;
+  ctx.beginPath();
+  ctx.ellipse(waterfallPool.x, waterfallPool.y, 62 * zoom, 28 * zoom, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const riverCausticNodes: [number, number, number][] = [
+    [0.535, 0.275, 62],
+    [0.57, 0.35, 48],
+    [0.725, 0.465, 52],
+    [0.64, 0.575, 48],
+    [0.56, 0.655, 48],
+    [0.625, 0.78, 56],
+    [0.645, 0.875, 76],
+    [0.74, 0.935, 72],
   ];
-  for (let i = 0; i < riverPts.length; i++) {
-    const p = pos(riverPts[i][0], riverPts[i][1]);
-    const shimmer = (Math.sin(timeSec * 3.1 + i * 1.3) + 1) * 0.5;
-    ctx.strokeStyle =
-      sw.winter > 0.5
-        ? `rgba(240, 249, 255, ${(0.35 + shimmer * 0.45).toFixed(2)})`
-        : `rgba(224, 252, 255, ${(0.28 + shimmer * 0.52).toFixed(2)})`;
-    ctx.lineWidth = 3 * zoom;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    const dx = Math.sin(timeSec * 1.5 + i) * 5;
-    ctx.moveTo(p.x - 10 + dx, p.y - 3);
-    ctx.lineTo(p.x + 12 + dx, p.y + 4);
-    ctx.stroke();
+  for (let i = 0; i < riverCausticNodes.length; i++) {
+    const [rnx, rny, sz] = riverCausticNodes[i];
+    const p = pos(rnx, rny);
+    const drawn = drawBlenderVfxStrip(
+      ctx,
+      vfxSprites,
+      'vfx_realm_water',
+      (timeSec * 0.46 + i * 0.17) % 1,
+      p.x,
+      p.y,
+      sz * zoom,
+      { alpha: sw.winter > 0.5 ? 0.34 : 0.46, additive: true }
+    );
+    if (!drawn) {
+      const shimmer = (Math.sin(timeSec * 3.1 + i * 1.3) + 1) * 0.5;
+      ctx.strokeStyle = `rgba(224, 252, 255, ${(0.24 + shimmer * 0.38).toFixed(2)})`;
+      ctx.lineWidth = 2.4 * zoom;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x - 8, p.y - 2);
+      ctx.lineTo(p.x + 10, p.y + 3);
+      ctx.stroke();
+    }
   }
-  const foamA = 0.25 + 0.3 * Math.sin(timeSec * 2.2);
-  const bayP = pos(0.84, 0.90);
+  const foamA = 0.2 + 0.24 * Math.sin(timeSec * 2.1);
+  const bayP = pos(0.70, 0.90);
   ctx.strokeStyle = `rgba(255, 255, 255, ${foamA.toFixed(2)})`;
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(bayP.x, bayP.y, 44 * zoom + Math.sin(timeSec * 2.2) * 5, Math.PI * 0.65, Math.PI * 1.25);
+  ctx.arc(bayP.x, bayP.y, 40 * zoom + Math.sin(timeSec * 2.1) * 4, Math.PI * 0.72, Math.PI * 1.24);
   ctx.stroke();
   ctx.restore();
 
-  // 3. Soft Golden Frontier Aura around Settled Territory
+  // 2b. Subtle World Scenery Landmarks (Ancient Ruin Archway + Coastal Stone Lighthouse & Pier)
+  if (isDrawableImage(cloudsProps)) {
+    const drawPropCell = (col: number, row: number, nx: number, ny: number, sizePx: number, shadowMul = 1) => {
+      const p = pos(nx, ny);
+      const sPx = Math.round(sizePx * (0.78 + zoom * 0.22));
+      ctx.save();
+      const sg = ctx.createRadialGradient(p.x, p.y + sPx * 0.16, 4, p.x, p.y + sPx * 0.16, sPx * 0.42);
+      sg.addColorStop(0, `rgba(16, 22, 14, ${(0.38 * shadowMul).toFixed(2)})`);
+      sg.addColorStop(1, 'rgba(16, 22, 14, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + sPx * 0.18, sPx * 0.42, sPx * 0.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(cloudsProps, col * 96, row * 96, 96, 96, Math.round(p.x - sPx * 0.5), Math.round(p.y - sPx * 0.72), sPx, sPx);
+      ctx.restore();
+    };
+    // Ancient marble archway & obelisk on quiet western roadside knoll
+    drawPropCell(2, 1, 0.10, 0.72, 64, 0.9);
+    // Coastal stone lighthouse & wooden pier on southeastern rocky headland
+    drawPropCell(3, 1, 0.90, 0.85, 76, 1.0);
+    // Warm rotating lighthouse beacon sweeping over the sapphire harbor
+    const lhP = pos(0.90, 0.85);
+    ctx.save();
+    ctx.translate(lhP.x + 4 * zoom, lhP.y - 36 * zoom);
+    ctx.rotate(Math.sin(timeSec * 0.9) * 0.48 + 2.65);
+    const beamG = ctx.createLinearGradient(0, 0, 96 * zoom, 0);
+    beamG.addColorStop(0, 'rgba(254, 240, 138, 0.42)');
+    beamG.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = beamG;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(96 * zoom, -15 * zoom);
+    ctx.lineTo(96 * zoom, 15 * zoom);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 3. Imperial Civilization V Territory Frontier Aura + Blender 3D Frontier Sparks
   const capP = getDioramaSettlementPos('capital', panX, panY, zoom);
-  const territoryPx = (140 + state.territoryRadius * 34) * (0.8 + zoom * 0.2);
+  const territoryRx = (138 + state.territoryRadius * 32) * (0.8 + zoom * 0.2);
+  const territoryRy = territoryRx * 0.72;
   ctx.save();
-  ctx.strokeStyle = sw.winter > 0.5 ? 'rgba(186, 230, 253, 0.52)' : 'rgba(254, 240, 138, 0.46)';
-  ctx.lineWidth = 2.6;
-  ctx.setLineDash([12, 10]);
-  ctx.lineDashOffset = -timeSec * 14;
+  // Subtle warm inner border band (soft rim glow, never muddies the painted meadow!)
+  const rimGlow = ctx.createRadialGradient(
+    capP.x,
+    capP.y + 6,
+    territoryRx * 0.78,
+    capP.x,
+    capP.y + 6,
+    territoryRx * 1.04
+  );
+  if (sw.winter > 0.5) {
+    rimGlow.addColorStop(0, 'rgba(186, 230, 253, 0)');
+    rimGlow.addColorStop(0.84, 'rgba(186, 230, 253, 0.14)');
+    rimGlow.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  } else {
+    rimGlow.addColorStop(0, 'rgba(251, 191, 36, 0)');
+    rimGlow.addColorStop(0.84, 'rgba(251, 191, 36, 0.14)');
+    rimGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  }
+  ctx.fillStyle = rimGlow;
   ctx.beginPath();
-  ctx.ellipse(capP.x, capP.y + 10, territoryPx, territoryPx * 0.74, 0, 0, Math.PI * 2);
+  ctx.ellipse(capP.x, capP.y + 6, territoryRx * 1.04, territoryRy * 1.04, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer carved bronze shadow ring
+  ctx.strokeStyle = 'rgba(42, 26, 8, 0.42)';
+  ctx.lineWidth = 4.2;
+  ctx.setLineDash([18, 8]);
+  ctx.lineDashOffset = -timeSec * 10;
+  ctx.beginPath();
+  ctx.ellipse(capP.x, capP.y + 7, territoryRx, territoryRy, 0, 0, Math.PI * 2);
   ctx.stroke();
+
+  // Inner luminous burnished gold imperial frontier line
+  ctx.strokeStyle = sw.winter > 0.5 ? 'rgba(224, 242, 254, 0.78)' : 'rgba(254, 240, 138, 0.76)';
+  ctx.lineWidth = 1.9;
+  ctx.setLineDash([18, 8]);
+  ctx.lineDashOffset = -timeSec * 10;
+  ctx.beginPath();
+  ctx.ellipse(capP.x, capP.y + 6, territoryRx, territoryRy, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Orbiting Blender 3D golden frontier diamond sparks along territory border
+  for (let i = 0; i < 6; i++) {
+    const ang = timeSec * 0.22 + (i * Math.PI * 2) / 6;
+    const sx = capP.x + Math.cos(ang) * territoryRx;
+    const sy = capP.y + 6 + Math.sin(ang) * territoryRy;
+    drawBlenderVfxStrip(
+      ctx,
+      vfxSprites,
+      'vfx_realm_border_spark',
+      (timeSec * 0.65 + i * 0.19) % 1,
+      sx,
+      sy,
+      26 * zoom,
+      { alpha: 0.72, additive: true }
+    );
+  }
   ctx.restore();
 
-  // 4. Traveling Trade Caravans & Citizens along Cobblestone Roads across all 8 cities!
-  const roadRoutes: { active: boolean; pts: [number, number][] }[] = [
-    { active: true, pts: [[0.44, 0.54], [0.55, 0.56], [0.64, 0.63], [0.49, 0.67]] },
-    { active: lv.granary_town > 0, pts: [[0.18, 0.47], [0.33, 0.52], [0.47, 0.53]] },
-    { active: lv.fortress_north > 0, pts: [[0.54, 0.49], [0.70, 0.37], [0.80, 0.27]] },
-    { active: lv.sanctuary_grove > 0, pts: [[0.30, 0.24], [0.40, 0.38], [0.48, 0.48]] },
-    { active: lv.silk_market > 0, pts: [[0.36, 0.72], [0.43, 0.62], [0.49, 0.53]] },
-    { active: lv.artisan_foundry > 0, pts: [[0.53, 0.52], [0.68, 0.53], [0.80, 0.54]] },
-    { active: lv.academy_hill > 0, pts: [[0.21, 0.85], [0.36, 0.73], [0.48, 0.56]] },
-    { active: lv.port_east > 0, pts: [[0.56, 0.61], [0.71, 0.71], [0.76, 0.82]] },
+  // 4. Living HD-2D Overworld Entities (Animated Caravans, Mounted Scouts & Sailing Caravels!)
+  const roadRoutes: { active: boolean; kind: 'caravan' | 'scout'; pts: [number, number][] }[] = [
+    // Capital <-> Crossroads merchant caravan (always alive on Turn 1!)
+    { active: true, kind: 'caravan', pts: [[0.45, 0.50], [0.43, 0.59], [0.37, 0.67], [0.27, 0.71]] },
+    // Capital <-> Stone Arch Bridge imperial scout patrol (rides RIGHT over the stone bridge!)
+    { active: true, kind: 'scout', pts: [[0.49, 0.47], [0.61, 0.44], [0.71, 0.41], [0.81, 0.36]] },
+    { active: lv.granary_town > 0, kind: 'caravan', pts: [[0.23, 0.57], [0.34, 0.64], [0.43, 0.58], [0.45, 0.50]] },
+    { active: lv.fortress_north > 0, kind: 'scout', pts: [[0.50, 0.46], [0.63, 0.43], [0.71, 0.41], [0.83, 0.35], [0.80, 0.27]] },
+    { active: lv.sanctuary_grove > 0, kind: 'scout', pts: [[0.25, 0.31], [0.34, 0.38], [0.43, 0.46]] },
+    { active: lv.silk_market > 0, kind: 'caravan', pts: [[0.37, 0.68], [0.43, 0.60], [0.45, 0.50]] },
+    { active: lv.artisan_foundry > 0, kind: 'caravan', pts: [[0.49, 0.47], [0.62, 0.44], [0.72, 0.42], [0.81, 0.55]] },
+    { active: lv.academy_hill > 0, kind: 'scout', pts: [[0.21, 0.85], [0.31, 0.77], [0.37, 0.68], [0.44, 0.54]] },
+    { active: lv.port_east > 0, kind: 'caravan', pts: [[0.38, 0.68], [0.51, 0.73], [0.76, 0.78]] },
   ];
   roadRoutes.forEach((rt, rIdx) => {
     if (!rt.active) return;
-    const count = rIdx === 0 ? 4 : 3;
+    const count = rIdx <= 1 ? 2 : 2;
     for (let i = 0; i < count; i++) {
-      const prog = (timeSec * (0.11 + (i % 2) * 0.035) + i * 0.33 + rIdx * 0.19) % 2;
-      const t = prog <= 1 ? prog : 2 - prog;
-      const pt = samplePolyline(rt.pts, t);
+      const speed = rt.kind === 'scout' ? 0.13 + (i % 2) * 0.03 : 0.085 + (i % 2) * 0.025;
+      const prog = (timeSec * speed + i * 0.48 + rIdx * 0.21) % 2;
+      const goingForward = prog <= 1;
+      const u = goingForward ? prog : 2 - prog;
+      const uNext = Math.max(0, Math.min(1, u + (goingForward ? 0.015 : -0.015)));
+      const pt = samplePolyline(rt.pts, u);
+      const ptNext = samplePolyline(rt.pts, uNext);
       const sp = pos(pt[0], pt[1]);
-      drawMiniatureCaravan(ctx, sp.x, sp.y, i % 2 === 0, rIdx === 0);
+      const facingRight = ptNext[0] >= pt[0];
+      const frame = Math.floor(timeSec * (rt.kind === 'scout' ? 5.2 : 3.2) + i + rIdx) % 2;
+      drawWorldEntitySprite(ctx, worldSprites, rt.kind, frame, sp.x, sp.y, zoom, facingRight, timeSec + i);
     }
+  });
+
+  // Harbor Sailing Caravels gliding gently across the sapphire bay
+  const seaRoutes: { active: boolean; pts: [number, number][] }[] = [
+    { active: true, pts: [[0.52, 0.90], [0.64, 0.88], [0.76, 0.93]] },
+    { active: lv.port_east > 0 || age >= 2, pts: [[0.67, 0.96], [0.62, 0.85], [0.75, 0.83]] },
+  ];
+  seaRoutes.forEach((sr, sIdx) => {
+    if (!sr.active) return;
+    const prog = (timeSec * (0.055 + sIdx * 0.015) + sIdx * 0.45) % 2;
+    const goingForward = prog <= 1;
+    const u = goingForward ? prog : 2 - prog;
+    const uNext = Math.max(0, Math.min(1, u + (goingForward ? 0.02 : -0.02)));
+    const pt = samplePolyline(sr.pts, u);
+    const ptNext = samplePolyline(sr.pts, uNext);
+    const sp = pos(pt[0], pt[1]);
+    const facingRight = ptNext[0] >= pt[0];
+    const frame = Math.floor(timeSec * 2.4 + sIdx) % 2;
+    drawWorldEntitySprite(ctx, worldSprites, 'ship', frame, sp.x, sp.y, zoom, facingRight, timeSec + sIdx * 2);
   });
 
   // 5. Render All 8 Crisp HD-2D Pixel Settlements with 7-Tier Architectural Evolution (depth-sorted top -> bottom!)
@@ -425,15 +579,26 @@ export function renderDioramaTerritory(
     const tierScale = isCapital ? 0.94 + (tier - 1) * 0.042 : 0.86 + (tier - 1) * 0.0483;
     const size = basePx * tierScale * (0.76 + zoom * 0.24);
 
-    // Soft pixel-grounded ambient-occlusion shadow anchoring city to terrain
+    // Rich warm contact ambient-occlusion shadow + subtle hearth glow grounding city to terrain!
     ctx.save();
-    const shG = ctx.createRadialGradient(cx + 4, cy + size * 0.16, size * 0.1, cx + 4, cy + size * 0.16, size * 0.52);
-    shG.addColorStop(0, 'rgba(18, 26, 16, 0.46)');
-    shG.addColorStop(0.68, 'rgba(18, 26, 16, 0.18)');
-    shG.addColorStop(1, 'rgba(18, 26, 16, 0)');
+    const shG = ctx.createRadialGradient(cx + 3, cy + size * 0.17, size * 0.08, cx + 3, cy + size * 0.17, size * 0.54);
+    shG.addColorStop(0, 'rgba(14, 20, 12, 0.58)');
+    shG.addColorStop(0.55, 'rgba(18, 26, 15, 0.28)');
+    shG.addColorStop(1, 'rgba(18, 26, 15, 0)');
     ctx.fillStyle = shG;
     ctx.beginPath();
-    ctx.ellipse(cx + 4, cy + size * 0.18, size * 0.52, size * 0.27, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 3, cy + size * 0.19, size * 0.54, size * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle warm sunlit lantern/hearth ambiance radiating onto surrounding meadow
+    const hearthPulse = 0.14 + Math.sin(timeSec * 3.4 + cx * 0.05) * 0.04;
+    const hG = ctx.createRadialGradient(cx, cy + size * 0.02, size * 0.06, cx, cy + size * 0.02, size * 0.62);
+    hG.addColorStop(0, `rgba(254, 215, 110, ${(hearthPulse * (isCapital ? 1.35 : 0.95)).toFixed(3)})`);
+    hG.addColorStop(0.65, `rgba(245, 158, 11, ${(hearthPulse * 0.35).toFixed(3)})`);
+    hG.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = hG;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + size * 0.04, size * 0.62, size * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
 
     let drawW = size * 1.08;
@@ -475,12 +640,12 @@ export function renderDioramaTerritory(
     ctx.restore();
   };
 
-  // 5a. Highland Oracle Sanctuary (top-left pine highland)
+  // 5a. Highland Oracle Sanctuary (top-left cherry-blossom highland)
   const sncP = getDioramaSettlementPos('sanctuary_grove', panX, panY, zoom);
   if (lv.sanctuary_grove > 0 || techs.has('clay_script')) {
     drawCityModel(citySprites?.sanctuary, sncP.x, sncP.y, lv.sanctuary_grove > 0 ? 156 : 126, ups.sanctuary_grove ?? 1);
   } else {
-    drawLockedCloudPad(ctx, sncP.x, sncP.y, timeSec, 5);
+    drawLockedCloudPad(ctx, cloudsProps, sncP.x, sncP.y, timeSec, 5, zoom);
   }
 
   // 5b. Ironpass Northern Bastion
@@ -488,7 +653,7 @@ export function renderDioramaTerritory(
   if (lv.fortress_north > 0 || techs.has('marble_ramparts')) {
     drawCityModel(citySprites?.fortress, fortP.x, fortP.y, lv.fortress_north > 0 ? 160 : 128, ups.fortress_north ?? 1);
   } else {
-    drawLockedCloudPad(ctx, fortP.x, fortP.y, timeSec, 1);
+    drawLockedCloudPad(ctx, cloudsProps, fortP.x, fortP.y, timeSec, 1, zoom);
   }
 
   // 5c. Westvale Granary Town
@@ -496,7 +661,7 @@ export function renderDioramaTerritory(
   if (lv.granary_town > 0 || techs.has('irrigation')) {
     drawCityModel(citySprites?.granary, granP.x, granP.y, lv.granary_town > 0 ? 162 : 128, ups.granary_town ?? 1);
   } else {
-    drawLockedCloudPad(ctx, granP.x, granP.y, timeSec, 2);
+    drawLockedCloudPad(ctx, cloudsProps, granP.x, granP.y, timeSec, 2, zoom);
   }
 
   // 5d. Riverheart Capital (morphs smoothly across ALL 7 Distinct HD-2D Pixel Tiers across 10 Ages: Lv.1 -> Lv.7!)
@@ -517,12 +682,12 @@ export function renderDioramaTerritory(
   const capSprite = capTierSprites[capVisualTier - 1];
   drawCityModel(capSprite, capP.x, capP.y, 198 + (capVisualTier - 1) * 6, capVisualTier, state.heroicSpirits.length > 0, true);
 
-  // 5e. Master Artisan Clockwork Foundry (mid-right river terrace)
+  // 5e. Master Artisan Clockwork Foundry (mid-right sandstone terrace)
   const fndP = getDioramaSettlementPos('artisan_foundry', panX, panY, zoom);
   if (lv.artisan_foundry > 0 || techs.has('guild_charters')) {
     drawCityModel(citySprites?.foundry, fndP.x, fndP.y, 158, ups.artisan_foundry ?? 1);
   } else {
-    drawLockedCloudPad(ctx, fndP.x, fndP.y, timeSec, 6);
+    drawLockedCloudPad(ctx, cloudsProps, fndP.x, fndP.y, timeSec, 6, zoom);
   }
 
   // 5f. Silk Road Grand Caravan Bazaar (mid-left crossroads)
@@ -530,7 +695,7 @@ export function renderDioramaTerritory(
   if (lv.silk_market > 0 || techs.has('silk_highways')) {
     drawCityModel(citySprites?.market, mktP.x, mktP.y, 156, ups.silk_market ?? 1);
   } else {
-    drawLockedCloudPad(ctx, mktP.x, mktP.y, timeSec, 7);
+    drawLockedCloudPad(ctx, cloudsProps, mktP.x, mktP.y, timeSec, 7, zoom);
   }
 
   // 5g. Sunbay Grand Port
@@ -552,7 +717,7 @@ export function renderDioramaTerritory(
     ctx.fill();
     ctx.restore();
   } else {
-    drawLockedCloudPad(ctx, portP.x, portP.y, timeSec, 3);
+    drawLockedCloudPad(ctx, cloudsProps, portP.x, portP.y, timeSec, 3, zoom);
   }
 
   // 5h. Lyceum Ridge Observatory City
@@ -560,7 +725,7 @@ export function renderDioramaTerritory(
   if (lv.academy_hill > 0 || techs.has('lighthouse') || techs.has('observatory')) {
     drawCityModel(citySprites?.academy, acadP.x, acadP.y, 164, ups.academy_hill ?? 1);
   } else {
-    drawLockedCloudPad(ctx, acadP.x, acadP.y, timeSec, 4);
+    drawLockedCloudPad(ctx, cloudsProps, acadP.x, acadP.y, timeSec, 4, zoom);
   }
 
   // 6. Built World Wonders — Crisp HD-2D Pixel Monument Sprites (`wonder_library.png` & `wonder_gardens.png`) + Halo Badges!
@@ -607,7 +772,43 @@ export function renderDioramaTerritory(
   }
   ctx.restore();
 
-  // 7. Continuous Crossfaded 4-Season Weather & Ambient Atmosphere!
+  // 7. Soaring Golden-Winged Sea Eagles, Blender 3D Sunbeams & 4-Season Weather!
+  for (let eIdx = 0; eIdx < 3; eIdx++) {
+    const ex = ((timeSec * (22 + eIdx * 5) + eIdx * 280) % (w + 180)) - 90;
+    const ey = 175 + eIdx * 235 + Math.sin(timeSec * 1.15 + eIdx * 2.1) * 26;
+    const flapFrame = Math.floor(timeSec * 3.1 + eIdx * 0.9) % 2;
+    drawWorldEntitySprite(ctx, worldSprites, 'eagle', flapFrame, ex, ey, zoom, true, timeSec + eIdx);
+  }
+
+  // Blender 5.3 Volumetric Golden-Hour Sunbeams drifting gently from the alpine sun
+  const sunbeamAlpha = Math.max(0.08, (1 - sw.winter * 0.72) * (state.goldenAgeSec > 0 ? 0.58 : 0.36 + sw.summer * 0.14));
+  const beam1 = pos(0.24, 0.24);
+  const beam2 = pos(0.44, 0.34);
+  drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_realm_sunbeams', (timeSec * 0.18) % 1, beam1.x, beam1.y, 330 * zoom, {
+    alpha: sunbeamAlpha,
+    additive: true,
+    rotation: 0.18,
+  });
+  drawBlenderVfxStrip(ctx, vfxSprites, 'vfx_realm_sunbeams', (timeSec * 0.18 + 0.45) % 1, beam2.x, beam2.y, 280 * zoom, {
+    alpha: sunbeamAlpha * 0.65,
+    additive: true,
+    rotation: 0.14,
+  });
+
+  // High-altitude atmospheric painterly clouds drifting gently along the snowpeaks
+  if (isDrawableImage(cloudsProps)) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    for (let i = 0; i < 2; i++) {
+      const cx = ((timeSec * (8.5 + i * 3.2) + i * 440) % (w + 260)) - 130;
+      const cy = 96 + i * 68 + Math.sin(timeSec * 0.32 + i) * 10;
+      const cw = 132 + i * 24;
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(cloudsProps, (i === 0 ? 1 : 3) * 96, 0, 96, 96, cx - cw * 0.5, cy - cw * 0.42, cw, cw * 0.84);
+    }
+    ctx.restore();
+  }
+
   renderSeasonAtmosphere(ctx, w, h, sw, timeSec, state.goldenAgeSec > 0);
 
   // 8. GRAND CONSTRUCTION SKY-PILLAR SPOTLIGHT (crisp 2.0s celebration beam!)
@@ -805,29 +1006,25 @@ function renderSeasonAtmosphere(
     ctx.restore();
   }
 
-  // Summer: Diagonal warm sunlit shafts + soaring white birds (crossfaded by sw.summer!)
+  // Summer: Diagonal warm sunlit shafts + drifting golden sun-motes (crossfaded by sw.summer!)
   if (sw.summer > 0.02) {
     ctx.save();
     ctx.globalAlpha = sw.summer;
     const rayG = ctx.createLinearGradient(0, 0, w * 0.7, h * 0.6);
-    rayG.addColorStop(0, 'rgba(254, 249, 195, 0.16)');
-    rayG.addColorStop(0.5, 'rgba(254, 240, 138, 0.06)');
+    rayG.addColorStop(0, 'rgba(254, 249, 195, 0.14)');
+    rayG.addColorStop(0.5, 'rgba(254, 240, 138, 0.05)');
     rayG.addColorStop(1, 'rgba(254, 240, 138, 0)');
     ctx.fillStyle = rayG;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(255, 252, 240, 0.88)';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 5; i++) {
-      const bx = ((timeSec * (28 + i * 5) + i * 210) % (w + 120)) - 60;
-      const by = 180 + i * 150 + Math.sin(timeSec * 1.4 + i * 2) * 18;
-      const flap = Math.sin(timeSec * 7 + i * 1.7) * 4;
+    for (let i = 0; i < 18; i++) {
+      const mx = ((timeSec * (10 + (i % 4) * 3) + i * 87) % (w + 40)) - 20;
+      const my = ((timeSec * (7 + (i % 3) * 2) + i * 113) % (h + 40)) - 20;
+      const pulse = 0.25 + 0.55 * ((Math.sin(timeSec * 2.8 + i * 1.4) + 1) * 0.5);
+      ctx.fillStyle = `rgba(254, 243, 199, ${(pulse * 0.75).toFixed(2)})`;
       ctx.beginPath();
-      ctx.moveTo(bx - 8, by + flap);
-      ctx.quadraticCurveTo(bx - 3, by - 3, bx, by);
-      ctx.quadraticCurveTo(bx + 3, by - 3, bx + 8, by + flap);
-      ctx.stroke();
+      ctx.arc(mx + Math.sin(timeSec * 1.6 + i) * 10, my, 1.5 + (i % 2) * 1.1, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -893,44 +1090,166 @@ function samplePolyline(pts: [number, number][], t: number): [number, number] {
   ];
 }
 
-function drawLockedCloudPad(ctx: CanvasRenderingContext2D, x: number, y: number, timeSec: number, seed: number): void {
-  const drift = Math.sin(timeSec * 0.7 + seed) * 6;
+function drawLockedCloudPad(
+  ctx: CanvasRenderingContext2D,
+  cloudsProps: HTMLImageElement | HTMLCanvasElement | null,
+  x: number,
+  y: number,
+  timeSec: number,
+  seed: number,
+  zoom = 1
+): void {
+  const drift = Math.sin(timeSec * 0.65 + seed * 1.3) * 7;
+  const bob = Math.cos(timeSec * 0.85 + seed * 0.9) * 3;
+  const sc = 0.82 + zoom * 0.22;
+
   ctx.save();
-  for (const [ox, oy, rx, ry] of [
-    [-26, 4, 42, 22],
-    [22, 6, 44, 23],
-    [0, -8, 48, 25],
-  ] as [number, number, number, number][]) {
-    const g = ctx.createRadialGradient(x + ox + drift, y + oy, 4, x + ox + drift, y + oy, rx);
-    g.addColorStop(0, 'rgba(250, 252, 255, 0.88)');
-    g.addColorStop(0.7, 'rgba(226, 236, 244, 0.56)');
-    g.addColorStop(1, 'rgba(226, 236, 244, 0)');
+  // Soft sunlit cloud shadow on the unexplored clearing beneath
+  const shG = ctx.createRadialGradient(x + drift * 0.5, y + 18 * sc, 6, x + drift * 0.5, y + 18 * sc, 56 * sc);
+  shG.addColorStop(0, 'rgba(18, 28, 36, 0.26)');
+  shG.addColorStop(1, 'rgba(18, 28, 36, 0)');
+  ctx.fillStyle = shG;
+  ctx.beginPath();
+  ctx.ellipse(x + drift * 0.5, y + 18 * sc, 56 * sc, 24 * sc, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (isDrawableImage(cloudsProps)) {
+    ctx.imageSmoothingEnabled = true;
+    const c1 = seed % 4;
+    const c2 = (seed + 2) % 4;
+    const w1 = Math.round(124 * sc);
+    const w2 = Math.round(98 * sc);
+
+    // Back flanking volumetric cloud
+    ctx.globalAlpha = 0.84;
+    ctx.drawImage(
+      cloudsProps,
+      c2 * 96,
+      0,
+      96,
+      96,
+      Math.round(x - w2 * 0.28 + drift * 1.15),
+      Math.round(y - w2 * 0.54 + bob * 0.8),
+      w2,
+      w2
+    );
+
+    // Main sunlit foreground volumetric cumulus cloud
+    ctx.globalAlpha = 0.96;
+    ctx.drawImage(
+      cloudsProps,
+      c1 * 96,
+      0,
+      96,
+      96,
+      Math.round(x - w1 * 0.56 + drift * 0.85),
+      Math.round(y - w1 * 0.46 - bob * 0.6),
+      w1,
+      w1
+    );
+
+    // Subtle enchanted golden discovery glint peeking through cloud bank
+    const glint = 0.45 + 0.45 * Math.sin(timeSec * 2.4 + seed);
+    ctx.globalAlpha = glint * 0.72;
+    ctx.fillStyle = '#fef08a';
+    const gx = x + drift * 0.8;
+    const gy = y + 4 * sc;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - 5);
+    ctx.lineTo(gx + 2, gy - 1.5);
+    ctx.lineTo(gx + 5.5, gy);
+    ctx.lineTo(gx + 2, gy + 1.5);
+    ctx.lineTo(gx, gy + 5);
+    ctx.lineTo(gx - 2, gy + 1.5);
+    ctx.lineTo(gx - 5.5, gy);
+    ctx.lineTo(gx - 2, gy - 1.5);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Graceful fallback before clouds sprite finishes loading
+    const g = ctx.createRadialGradient(x + drift, y, 6, x + drift, y, 48 * sc);
+    g.addColorStop(0, 'rgba(255, 250, 238, 0.86)');
+    g.addColorStop(0.7, 'rgba(226, 232, 240, 0.46)');
+    g.addColorStop(1, 'rgba(226, 232, 240, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.ellipse(x + ox + drift, y + oy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + drift, y, 50 * sc, 26 * sc, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 }
 
-function drawMiniatureCaravan(ctx: CanvasRenderingContext2D, x: number, y: number, isWagon: boolean, isCivic: boolean): void {
-  ctx.fillStyle = 'rgba(20, 28, 18, 0.34)';
-  ctx.beginPath();
-  ctx.ellipse(x, y + 3, isWagon ? 7 : 4, 3, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (isWagon) {
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(x - 6, y - 3, 12, 5);
-    ctx.fillStyle = isCivic ? '#fef3c7' : '#fde047';
+function drawWorldEntitySprite(
+  ctx: CanvasRenderingContext2D,
+  sheet: HTMLImageElement | HTMLCanvasElement | null,
+  kind: 'caravan' | 'scout' | 'ship' | 'eagle',
+  frame: number,
+  x: number,
+  y: number,
+  zoom: number,
+  facingRight: boolean,
+  phaseSec: number
+): void {
+  const sc = 0.78 + zoom * 0.24;
+  ctx.save();
+
+  if (isDrawableImage(sheet)) {
+    const col = (kind === 'caravan' || kind === 'ship' ? 0 : 2) + (frame & 1);
+    const row = kind === 'caravan' || kind === 'scout' ? 0 : 1;
+    const drawSz = Math.round((kind === 'ship' ? 42 : kind === 'eagle' ? 32 : kind === 'caravan' ? 34 : 31) * sc);
+    const bobY =
+      kind === 'ship'
+        ? Math.sin(phaseSec * 2.8) * 2.2
+        : kind === 'eagle'
+        ? Math.sin(phaseSec * 3.8) * 3.2
+        : (frame & 1) * -1.2;
+
+    // Ground/water contact shadow
+    if (kind === 'eagle') {
+      ctx.fillStyle = 'rgba(18, 28, 22, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(x + 14 * sc, y + 32 * sc, 11 * sc, 4.5 * sc, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'ship') {
+      // Soft sparkling wake behind ship hull
+      ctx.strokeStyle = 'rgba(224, 247, 255, 0.56)';
+      ctx.lineWidth = 1.6;
+      const wakeDir = facingRight ? -1 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x + wakeDir * 10 * sc, y + 4 * sc + bobY);
+      ctx.lineTo(x + wakeDir * 24 * sc, y + 7 * sc + bobY);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(16, 22, 14, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 2 * sc, (kind === 'caravan' ? 14 : 11) * sc, 4.5 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.translate(Math.round(x), Math.round(y + bobY));
+    if (!facingRight) ctx.scale(-1, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      sheet,
+      col * 64,
+      row * 64,
+      64,
+      64,
+      -Math.round(drawSz * 0.5),
+      kind === 'eagle' ? -Math.round(drawSz * 0.5) : -Math.round(drawSz * 0.86),
+      drawSz,
+      drawSz
+    );
+  } else if (kind !== 'eagle' && kind !== 'ship') {
+    // Minimal fallback while spritesheet loads
+    ctx.fillStyle = 'rgba(20, 28, 18, 0.34)';
     ctx.beginPath();
-    ctx.arc(x, y - 3, 5, Math.PI, 0);
+    ctx.ellipse(x, y + 3, 6, 3, 0, 0, Math.PI * 2);
     ctx.fill();
-  } else {
-    ctx.fillStyle = isCivic ? '#2563eb' : '#dc2626';
-    ctx.fillRect(x - 2, y - 4, 4, 5);
-    ctx.fillStyle = '#f6d2ad';
+    ctx.fillStyle = '#fde68a';
     ctx.beginPath();
-    ctx.arc(x, y - 6, 2.2, 0, Math.PI * 2);
+    ctx.arc(x, y - 2, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 }
