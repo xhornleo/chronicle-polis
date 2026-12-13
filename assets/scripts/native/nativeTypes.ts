@@ -3,6 +3,7 @@ import { SaveEnvelope, UserSettings } from '../core/storageAdapter';
 import { AdPlacement } from '../core/webAdProvider';
 import {
   BiText,
+  CivOriginId,
   CouncilSeatId,
   FormationId,
   GameState,
@@ -39,12 +40,13 @@ export interface AdRewardMeta { title?: string; subtitle?: string; rewardBadges?
 
 export type NativeModalState =
   | { kind: 'settings'; confirmResetArmed?: boolean; feedbackMsg?: string }
-  | { kind: 'policy'; subTab?: 'trees' | 'cards' }
+  | { kind: 'policy'; subTab?: 'trees' | 'cards' | 'ideology' }
   | { kind: 'victory' }
   | { kind: 'settlement'; settlementId: SettlementId }
   | { kind: 'crisis' }
   | { kind: 'seatPicker'; seatId: CouncilSeatId }
   | { kind: 'spiritPicker' }
+  | { kind: 'originPicker'; mode: 'new' | 'dynasty'; selectedOrigin?: CivOriginId }
   | { kind: 'offline'; reward: { elapsedSec: number; gold: number; science: number; pop: number } }
   | { kind: 'techUnlock'; tech: TechNodeDef }
   | { kind: 'daily_checkin'; day: number; streak: number; alreadyClaimed?: boolean; notice?: string }
@@ -131,7 +133,7 @@ export interface NativeAppContext {
   saveNow(showFeedback?: boolean): void;
   persistSettings(): void;
   setLang(lang: Lang): void;
-  startGame(forceNew?: boolean): void;
+  startGame(forceNew?: boolean, origin?: CivOriginId): void;
   triggerRewardedAd(placement: AdPlacement, onReward: () => void, meta?: AdRewardMeta): void;
   isWorldTimeFlowing(): boolean;
   t(bi: BiText | string): string;

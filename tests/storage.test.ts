@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AGES } from '../assets/scripts/core/gameData';
+import { GREAT_EMPIRES } from '../assets/scripts/core/gameData';
 import { createInitialState } from '../assets/scripts/core/gameEngine';
 import {
   clearSavedGame,
@@ -163,5 +164,46 @@ test('review regressions: preserveSavedAt keeps offline clock & sanitizeGameStat
     createInitialState()
   );
   assert.equal(keptSp.activeBattleSpiritUid, validSp.uid, 'valid SS battle spirit UID preserved');
+
+  // Ideology, Civilization Origin & Dynasty count sanitization
+  const badMeta = sanitizeGameState(
+    { ideologyId: 'anarchy' as unknown as 'order', civOrigin: 'atlantis' as unknown as 'river_cradle', dynastyCount: -4 },
+    createInitialState()
+  );
+  assert.equal(badMeta.ideologyId, null, 'invalid ideology nulled');
+  assert.equal(badMeta.civOrigin, 'river_cradle', 'invalid origin defaults safely');
+  assert.equal(badMeta.dynastyCount, 0, 'negative dynasty count clamped to 0');
+  const goodMeta = sanitizeGameState(
+    { ideologyId: 'autocracy', civOrigin: 'steppe_horde', dynastyCount: 2 },
+    createInitialState()
+  );
+  assert.equal(goodMeta.ideologyId, 'autocracy');
+  assert.equal(goodMeta.civOrigin, 'steppe_horde');
+  assert.equal(goodMeta.dynastyCount, 2);
+
+  // Rival board sanitization: corrupt bossTrait & NaN threat scrubbed safely
+  const initForRival = createInitialState();
+  const sampleEmp = GREAT_EMPIRES[0];
+  const corruptRival = {
+    ...(initForRival.rivalBoard[2] ?? {}),
+    id: 'rival_emp_corrupt',
+    name: { en: 'Empire', zh: '霸主', es: 'Imperio' },
+    tier: 'boss' as const,
+    power: 5000,
+    formation: 'phalanx' as const,
+    rewardGold: 1000,
+    rewardPacks: 2,
+    rewardTributePerSec: 15,
+    conquered: false,
+    isGreatEmpire: true,
+    empireId: sampleEmp.id,
+    bossTrait: 'corrupt_trait' as unknown as 'iron_tortoise',
+    diplomacy: { attitude: 'hostile' as const, tradeActive: false, researchPact: false, tributeCooldownSec: -9, threat: Number.NaN },
+  };
+  const sanitizedRivalState = sanitizeGameState({ rivalBoard: [corruptRival] }, createInitialState());
+  assert.equal(sanitizedRivalState.rivalBoard.length, 1);
+  assert.equal(sanitizedRivalState.rivalBoard[0].bossTrait, sampleEmp.bossTrait, 'corrupt bossTrait restored from empire def');
+  assert.equal(sanitizedRivalState.rivalBoard[0].diplomacy?.threat, 0, 'NaN threat sanitized to 0');
+  assert.equal(sanitizedRivalState.rivalBoard[0].diplomacy?.tributeCooldownSec, 0, 'negative cooldown clamped to 0');
   clearSavedGame();
 });

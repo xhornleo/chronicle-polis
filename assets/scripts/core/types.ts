@@ -121,11 +121,57 @@ export type CityFocusId = 'balanced' | 'growth' | 'gold' | 'science' | 'culture'
 export type CityProjectId = 'festival' | 'symposium' | 'muster';
 export type DiplomaticAttitude = 'friendly' | 'guarded' | 'hostile' | 'vassal';
 
+export type SpiritDoctrineId = 'vanguard' | 'bulwark' | 'tactician' | 'siege' | 'sovereign' | 'corsair';
+export type BossTraitId = 'iron_tortoise' | 'rapid_barrage' | 'berserk_charge' | 'greek_fire_regen';
+export type IdeologyId = 'freedom' | 'order' | 'autocracy';
+export type CivOriginId = 'river_cradle' | 'steppe_horde' | 'star_academy' | 'maritime_league';
+
+export interface SpiritDoctrineDef {
+  id: SpiritDoctrineId;
+  statKey: StatKey;
+  vfxType: SkillVfxType;
+  accent: string;
+  badge: BiText;
+  skillName: BiText;
+  mechanicTag: BiText;
+  mechanicDesc: BiText;
+}
+
+export interface BossTraitDef {
+  id: BossTraitId;
+  accent: string;
+  name: BiText;
+  desc: BiText;
+  counterHint: BiText;
+  counterDoctrines: readonly SpiritDoctrineId[];
+}
+
+export interface IdeologyDef {
+  id: IdeologyId;
+  unlockAge: number;
+  accent: string;
+  name: BiText;
+  subtitle: BiText;
+  pros: BiText;
+  cons: BiText;
+}
+
+export interface CivOriginDef {
+  id: CivOriginId;
+  accent: string;
+  name: BiText;
+  subtitle: BiText;
+  pros: BiText;
+  cons: BiText;
+}
+
 export interface RivalDiplomacyState {
   attitude: DiplomaticAttitude;
   tradeActive: boolean;
   researchPact: boolean;
   tributeCooldownSec: number;
+  /** Frontier border threat (0..100); hostile & unchecked Great Empires raid at 100 */
+  threat?: number;
 }
 
 export type VictoryId = 'domination' | 'science' | 'culture' | 'grandeur';
@@ -148,9 +194,11 @@ export interface HappinessBreakdown {
     policies: number;
     council: number;
     festival: number;
+    ideology: number;
     popPressure: number;
   };
   growthMul: number;
+  econMul: number;
   combatMul: number;
   goldenPtsPerSec: number;
 }
@@ -374,6 +422,8 @@ export interface GreatEmpireDef {
   powerRatio: number;
   strongholdTheme: GreatEmpireStrongholdTheme;
   bonusPacks: number;
+  /** Signature Boss battle mechanic requiring Spirit/Formation counterplay */
+  bossTrait: BossTraitId;
 }
 
 export interface RivalPolisDef {
@@ -398,6 +448,8 @@ export interface RivalPolisDef {
   enemySkillName?: BiText;
   enemySkillDesc?: BiText;
   enemySkillVfx?: SkillVfxType;
+  /** Signature Boss battle mechanic copied from GreatEmpireDef */
+  bossTrait?: BossTraitId;
   /** Civ V Diplomacy state: Trade Caravans, Research Pacts, Tribute, Attitude */
   diplomacy?: RivalDiplomacyState;
 }
@@ -522,6 +574,19 @@ export interface LiveBattleState {
   comboPartnerCard?: PersonCard | null;
   comboBondName?: BiText | null;
   comboBonusPct?: number;
+  /** Spirit Doctrine & Boss Trait real-time tactical combat mechanics */
+  allyDoctrine?: SpiritDoctrineId | null;
+  bossTrait?: BossTraitId | null;
+  allyShieldHp: number;
+  allyShieldTimer: number;
+  allyAuraTimer: number;
+  enemySunderTimer: number;
+  enemyBurnTimer: number;
+  enemyBurnDps: number;
+  enemySlowTimer: number;
+  plunderStacks: number;
+  bossFrenzyActive: boolean;
+  bossBarrierHp: number;
   finished: boolean;
   won: boolean;
   lines: BiText[];
@@ -599,6 +664,12 @@ export interface GameState {
   activePolicies: Record<PolicySlotType, string>;
   /** Civ V Branching Social Policy Trees (Tradition / Liberty / Honor / Rationalism) */
   unlockedCivPolicyIds: string[];
+  /** Civ V Mutually Exclusive Late-Game Ideology (Freedom / Order / Autocracy) */
+  ideologyId?: IdeologyId | null;
+  /** Playable Civilization Origin selected at New Era / New Dynasty */
+  civOrigin?: CivOriginId;
+  /** Completed Dynasty Ascension loops (0 = first run; grants +15% Legacy & tougher rivals) */
+  dynastyCount?: number;
   /** Civ VI Era Score & Civ V Happiness Golden Age Engine */
   eraScore: number;
   eraScoreTarget: number;

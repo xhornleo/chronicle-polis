@@ -350,10 +350,18 @@ export function renderTitleScreen(ctx: CanvasRenderingContext2D, app: NativeAppC
       ctx.textBaseline = 'middle';
       ctx.fillText(app.tr('title.new_game'), sc.x + sc.w * 0.5, sc.y + sc.h * 0.5 + 0.5);
       ctx.restore();
-      app.hits.addHit('title-new-game', sc.x, sc.y, sc.w, sc.h, () => enterGameFromTitle(app, true));
+      app.hits.addHit('title-new-game', sc.x, sc.y, sc.w, sc.h, () => {
+        app.audio.unlock();
+        app.audio.playClick();
+        app.openModal({ kind: 'originPicker', mode: 'new', selectedOrigin: 'river_cradle' });
+      });
     }
   } else {
     drawTitlePrimaryCta(ctx, layout.primaryCta, app.tr('title.start'), timeSec);
-    app.hits.addHit('title-start', layout.primaryCta.x, layout.primaryCta.y, layout.primaryCta.w, layout.primaryCta.h, () => enterGameFromTitle(app, true));
+    app.hits.addHit('title-start', layout.primaryCta.x, layout.primaryCta.y, layout.primaryCta.w, layout.primaryCta.h, () => {
+      app.audio.unlock();
+      app.audio.playClick();
+      app.openModal({ kind: 'originPicker', mode: 'new', selectedOrigin: 'river_cradle' });
+    });
   }
 }

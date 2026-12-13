@@ -3,10 +3,11 @@ import {
   formatNum,
   HEROIC_SPIRITS,
   HISTORICAL_BONDS,
+  IDEOLOGY_BY_ID,
   POLICY_CARDS,
   STAT_META,
 } from '../../core/gameData';
-import { shardsNeededForLevel } from '../../core/gameEngine';
+import { getLifePhase, shardsNeededForLevel } from '../../core/gameEngine';
 import { PersonCard, PolicySlotType } from '../../core/types';
 import { drawTcgCard } from '../components/tcgCardCanvas';
 import { NativeAppContext, NativeCouncilSubTab } from '../nativeTypes';
@@ -367,9 +368,10 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         .filter((p): p is NonNullable<typeof p> => Boolean(p))
         .map((p) => app.t(p.name))
         .join(' · ');
+      const ideoPrefix = s.ideologyId ? `【${app.t(IDEOLOGY_BY_ID[s.ideologyId].name)}】· ` : '';
       const textW = swapX - padX - 19;
       txt(ctx, app.tr('council.policy_label'), padX + 11, curY + 8, 900, 9.5, '#b45309', 'left', 'top', textW);
-      txt(ctx, polNames, padX + 11, curY + 23, 800, 11, UI_COLORS.ink, 'left', 'top', textW);
+      txt(ctx, `${ideoPrefix}${polNames}`, padX + 11, curY + 23, 800, 11, UI_COLORS.ink, 'left', 'top', textW);
       addHitClip(app, 'council-open-policies', padX, curY, innerW, 46, scrollRect.y, sheetBottom, () => {
         app.audio.playClick();
         app.openModal({ kind: 'policy' });
@@ -422,10 +424,11 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
       const card = app.engine.getCouncilCard(seat.id);
       const score = app.engine.getSeatScore(seat.id);
       const isRes = Boolean(card && resSet.has(seat.id));
+      const isPrime = Boolean(card && getLifePhase(card) === 'peak');
       drawShadowCard(ctx, sx, sy, seatW, seatH, {
-        bg: isRes ? '#fffdf5' : '#ffffff',
-        borderColor: isRes ? '#f59e0b' : UI_COLORS.cardBorder,
-        borderWidth: isRes ? 1.5 : 1,
+        bg: isRes || isPrime ? '#fffdf5' : '#ffffff',
+        borderColor: isRes ? '#f59e0b' : isPrime ? '#d97706' : UI_COLORS.cardBorder,
+        borderWidth: isRes || isPrime ? 1.5 : 1,
         radius: 11,
         shadowColor: isRes ? 'rgba(245, 158, 11, 0.16)' : 'rgba(32, 26, 16, 0.04)',
         shadowBlur: isRes ? 8 : 5,
@@ -459,9 +462,9 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
       const tw = sx + seatW - 8 - tx;
       txt(ctx, isRes ? `✦ ${app.t(seat.name)}` : app.t(seat.name), tx, sy + 8, 800, 9.5, isRes ? '#d97706' : '#b4690e', 'left', 'top', tw);
       txt(ctx, card ? app.t(card.name) : app.tr('council.tap_seat'), tx, sy + 22, 800, 11, UI_COLORS.ink, 'left', 'top', tw);
-      drawDualToneText(ctx, tx, sy + 43, `${app.t(STAT_META[seat.stat].short)} `, `${score}${card ? ` · ${card.currentAge}/${card.lifespan}y` : ''}`, {
+      drawDualToneText(ctx, tx, sy + 43, `${app.t(STAT_META[seat.stat].short)} `, `${isPrime ? '★' : ''}${score}${card ? ` · ${card.currentAge}/${card.lifespan}y` : ''}`, {
         primaryColor: '#64748b',
-        secondaryColor: isRes ? '#b45309' : '#334155',
+        secondaryColor: isRes || isPrime ? '#b45309' : '#334155',
         primaryFont: fontSpec(600, 9.3),
         secondaryFont: fontSpec(800, 9.3),
         align: 'left',
@@ -493,7 +496,8 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
 
         const mx = (pA.x + pB.x) * 0.5;
         const my = (pA.y + pB.y) * 0.5;
-        const label = `✦ ${app.t(rp.bond.name)} +15%`;
+        const resPct = s.civOrigin === 'river_cradle' ? 19 : 15;
+        const label = `✦ ${app.t(rp.bond.name)} +${resPct}%`;
         ctx.globalAlpha = 0.96;
         ctx.font = fontSpec(900, 8.2);
         const lw = Math.min(innerW - 24, ctx.measureText(label).width + 14);

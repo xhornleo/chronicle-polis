@@ -1,4 +1,5 @@
 import { create2DCanvas, get2DContext, isDrawableImage } from './canvas2d';
+import { SPIRIT_DOCTRINES } from './gameData';
 import { t, tr } from './i18n';
 import {
   drawAnimatedSquadUnit, drawArticulatedHeroPuppet, drawBlenderVfxStrip,
@@ -712,7 +713,11 @@ function drawUltimateCutinBanner(
   ctx.textAlign = isAlly ? 'left' : 'right'; ctx.textBaseline = 'middle';
   if (isAlly) {
     const heroName = t(battle.activeSpiritCard!.name, lang);
-    const skillName = battle.activeSpiritCard!.activeSkill ? t(battle.activeSpiritCard!.activeSkill.name, lang) : tr('war.ult_fired', undefined, lang);
+    const skillName = battle.allyDoctrine
+      ? t(SPIRIT_DOCTRINES[battle.allyDoctrine].skillName, lang)
+      : battle.activeSpiritCard!.activeSkill
+        ? t(battle.activeSpiritCard!.activeSkill.name, lang)
+        : tr('war.ult_fired', undefined, lang);
     const badge = battle.lastSkillWasPerfect ? tr('war.perfect_counter_tag', undefined, lang) : (hasCombo && battle.comboBondName) ? `✦ ${t(battle.comboBondName, lang)} (+${Math.round((battle.comboBonusPct ?? 0.3) * 100)}%)` : tr('war.ult_fired', undefined, lang);
     ctx.fillStyle = '#fef08a'; ctx.font = '900 13.5px Inter, -apple-system, sans-serif'; ctx.fillText(`✦ ${heroName} · ${badge}`, textStartX, cutY + 21);
     ctx.fillStyle = '#ffffff'; ctx.font = '800 12px Inter, -apple-system, sans-serif';

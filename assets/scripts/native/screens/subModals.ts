@@ -1,16 +1,20 @@
 import { isDrawableImage } from '../../core/canvas2d';
 import {
-  AGES, CITY_FOCUS_META, CITY_PROJECTS, CIV_POLICY_BRANCHES, CIV_POLICY_NODES,
-  COUNCIL_SEATS, formatNum, POLICY_CARDS, SETTLEMENT_META, STAT_META, VICTORY_DEFS, WONDERS,
+  AGES, BOSS_TRAITS, CITY_FOCUS_META, CITY_PROJECTS, CIV_ORIGINS, CIV_ORIGIN_BY_ID, CIV_POLICY_BRANCHES,
+  CIV_POLICY_NODES, COUNCIL_SEATS, formatNum, IDEOLOGIES, POLICY_CARDS, SETTLEMENT_META,
+  STAT_META, VICTORY_DEFS, WONDERS,
 } from '../../core/gameData';
-import { createInitialState, ensureSpiritActiveSkill, generateRivalBoard } from '../../core/gameEngine';
+import {
+  createInitialState, generateRivalBoard,
+  getSpiritCombatProfile, getSpiritIndividualBlessingPct,
+} from '../../core/gameEngine';
 import { t as i18nT } from '../../core/i18n';
 import { isRewardedAdUiEnabled } from '../../core/webAdProvider';
 import {
   clearSavedGame, commitDailyCheckIn, DAILY_CHECKIN_REWARDS, exportSaveCode,
   getPlatformDisplayName, importSaveCode, loadGameEnvelope, UserSettings,
 } from '../../core/storageAdapter';
-import { CityFocusId, CouncilSeatId, Lang, PolicySlotType, SettlementId } from '../../core/types';
+import { CityFocusId, CivOriginId, CouncilSeatId, Lang, PolicySlotType, SettlementId } from '../../core/types';
 import { hasPixelArchetypeImage, renderPixelFullBodyCanvas } from '../../hd2d/pixelPortraitEngine';
 import { drawPixelOrnamentFrame } from '../../hd2d/pixelUiSkin';
 import { drawTcgCard } from '../components/tcgCardCanvas';
@@ -271,7 +275,7 @@ function renderSettingsModal(ctx: CanvasRenderingContext2D, app: NativeAppContex
         const imported = importSaveCode(raw, createInitialState());
         if (imported) {
           app.audio.playEraUp(); app.engine.state = imported; app.state = imported; app.state.lang = app.lang; app.engine.recomputeDerived();
-          if (app.state.rivalBoard.length === 0) app.state.rivalBoard = generateRivalBoard(app.state.ageIndex, app.engine.getArmyPower());
+          if (app.state.rivalBoard.length === 0) app.state.rivalBoard = generateRivalBoard(app.state.ageIndex, app.engine.getArmyPower(), app.state.dynastyCount ?? 0);
           app.savedEnvelope = loadGameEnvelope(createInitialState()); app.closeModal(); app.showToast(app.tr('settings.code_imported'), 'rgba(74,222,128,0.85)');
         } else { modal.feedbackMsg = app.tr('settings.code_invalid'); app.markDirty(); }
       });
@@ -455,11 +459,16 @@ function renderSeatPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCont
 function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
   drawBackdrop(ctx, app, 'spiritpicker-backdrop', true);
   const active = app.engine.getActiveBattleSpirit();
+  const activeBoss = app.state.rivalBoard.find((r) => !r.conquered && r.isGreatEmpire && r.bossTrait);
+  const activeBossTrait = activeBoss?.bossTrait ? BOSS_TRAITS[activeBoss.bossTrait] : null;
   const spirits = app.state.heroicSpirits
     .filter((sp) => sp.rarity === 'SS')
     .sort((a, b) => {
       if (a.uid === active?.uid) return -1;
       if (b.uid === active?.uid) return 1;
+      const aMatch = activeBossTrait?.counterDoctrines.includes(getSpiritCombatProfile(a).doctrine) ? 1 : 0;
+      const bMatch = activeBossTrait?.counterDoctrines.includes(getSpiritCombatProfile(b).doctrine) ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
       return (b.level * 25 + b.stats.might + b.stats.leadership) - (a.level * 25 + a.stats.might + a.stats.leadership);
     });
 
@@ -472,18 +481,30 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
   const subLines = wrapTextLines(ctx, app.tr('war.spirit_picker_sub'), estBodyW - 8, 3);
   const subH = subLines.length * 14 + 8;
   const rows = spirits.map((sp) => {
-    const sk = sp.activeSkill ?? ensureSpiritActiveSkill(sp);
+    const profile = getSpiritCombatProfile(sp);
     const combo = app.engine.getBattleComboSynergy(sp);
-    ctx.font = fontSpec(600, 8.8);
-    const descLines = wrapTextLines(ctx, app.t(sk.desc), textW, 2);
+    const countersBoss = Boolean(activeBossTrait?.counterDoctrines.includes(profile.doctrine));
+    const scaleTxt = app.tr('war.spirit_stat_scale', {
+      stat: app.t(STAT_META[profile.statKey].short),
+      val: profile.statValue,
+      dmg: profile.dmgPct,
+    });
+    const skillHeader = `⚡ ${app.t(profile.def.skillName)} · ${scaleTxt}`;
+    ctx.font = fontSpec(800, 9.2);
+    const skillHeadLines = wrapTextLines(ctx, skillHeader, textW, 2);
+    ctx.font = fontSpec(600, 8.7);
+    const descLines = wrapTextLines(ctx, app.t(profile.def.mechanicDesc), textW, 2);
     const shortTrait = app.t(sp.trait.name).replace(/^SS\s*英灵护佑\s*·\s*/i, '');
     const effLabel = app.tr(`trait.eff_${sp.trait.effectType}`);
-    const livePct = Math.round(sp.trait.value * sp.level * 100);
+    const livePct = getSpiritIndividualBlessingPct(sp);
     const passiveLine = `✦ ${shortTrait} · ${effLabel} +${livePct}%`;
-    ctx.font = fontSpec(700, 8.5);
+    ctx.font = fontSpec(700, 8.4);
     const traitLines = wrapTextLines(ctx, passiveLine, textW, 2);
-    const h = Math.max(84, Math.ceil(9 + 17 + 14 + descLines.length * 12.5 + 3 + traitLines.length * 12 + (combo ? 15 : 0) + 9));
-    return { sp, sk, combo, descLines, traitLines, h };
+    const h = Math.max(
+      96,
+      Math.ceil(9 + 17 + 18 + skillHeadLines.length * 13 + descLines.length * 12 + 3 + traitLines.length * 12 + (combo ? 14 : 0) + 9)
+    );
+    return { sp, profile, combo, countersBoss, skillHeadLines, descLines, traitLines, h };
   });
   const contentH = 8 + subH + (rows.length ? rows.reduce((acc, r) => acc + r.h + 8, 0) : 96) + 8;
   const frame = drawBottomSheetFrame(ctx, app, app.tr('war.spirit_picker_title'), contentH, { icon: 'sword', borderColor: '#f59e0b' });
@@ -503,21 +524,20 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
       return;
     }
 
-    for (const { sp, sk, combo, descLines, traitLines, h: cardH } of rows) {
+    for (const { sp, profile, combo, countersBoss, skillHeadLines, descLines, traitLines, h: cardH } of rows) {
       const isDeployed = sp.uid === active?.uid;
       if (cy + cardH >= minY - 20 && cy <= maxY + 20) {
         drawShadowCard(ctx, bx, cy, bw, cardH, {
-          bg: isDeployed ? '#fffbeb' : '#ffffff',
-          borderColor: isDeployed ? '#f59e0b' : '#dfd7c7',
-          borderWidth: isDeployed ? 1.8 : 1.1,
+          bg: isDeployed ? '#fffbeb' : countersBoss ? '#f4fdf7' : '#ffffff',
+          borderColor: isDeployed ? '#f59e0b' : countersBoss ? '#22c55e' : '#dfd7c7',
+          borderWidth: isDeployed || countersBoss ? 1.8 : 1.1,
           radius: 13,
-          accentLeftColor: isDeployed ? '#f59e0b' : '#9333ea',
+          accentLeftColor: profile.def.accent,
           shadowColor: isDeployed ? 'rgba(245,158,11,0.18)' : 'rgba(32,26,16,0.05)',
           shadowBlur: isDeployed ? 10 : 6,
           shadowOffsetY: 2,
         });
 
-        // Whole card opens Hero Dossier (6-Stat Radar & full skill breakdown)
         addClippedHit(app, `sp-dossier-${sp.uid}`, bx, cy, bw, cardH, minY, maxY, () => {
           app.audio.playClick();
           app.openDossier(sp.uid);
@@ -530,7 +550,7 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(hs, 0, 0, hs.width, hs.height, avX, avY, avSz, avSz);
         ctx.restore();
-        strokeRoundRect(ctx, avX, avY, avSz, avSz, 8, isDeployed ? '#f59e0b' : '#d6c6a8', 1.5);
+        strokeRoundRect(ctx, avX, avY, avSz, avSz, 8, isDeployed ? '#f59e0b' : profile.def.accent, 1.5);
 
         const btnH = 28, detH = 22, stackGap = 5;
         const stackY = cy + Math.round((cardH - (btnH + stackGap + detH)) * 0.5);
@@ -559,7 +579,6 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
           });
         }
 
-        // Explicit Details › button pill right below deploy button
         const detY = stackY + btnH + stackGap;
         fillRoundRect(ctx, btnX, detY, btnW, detH, 7, isDeployed ? '#fef3c7' : '#f8f3e7');
         strokeRoundRect(ctx, btnX, detY, btnW, detH, 7, isDeployed ? '#d97706' : '#d6c3a1', 1.0);
@@ -569,15 +588,38 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
         let ty = cy + 9;
         drawText(ctx, `${app.t(sp.name)} · Lv.${sp.level}`, tx, ty, 11.4, 900, UI_COLORS.ink, 'left', 'top', tw);
         ty += 17;
-        drawText(ctx, `⚡ ${app.t(sk.name)}`, tx, ty, 9.6, 800, '#b45309', 'left', 'top', tw);
-        ty += 14;
+
+        // Doctrine badge + optional Boss Counter match pill
+        const docLbl = app.t(profile.def.badge);
+        const cLbl = countersBoss ? app.tr('war.boss_counter_match') : '';
+        ctx.font = fontSpec(900, 7.8);
+        const cNeedW = countersBoss ? Math.min(92, Math.ceil(ctx.measureText(cLbl).width) + 10) : 0;
+        ctx.font = fontSpec(800, 8.2);
+        const docMaxW = countersBoss ? Math.max(72, tw - cNeedW - 4) : tw;
+        const docW = Math.min(docMaxW, Math.ceil(ctx.measureText(docLbl).width) + 10);
+        fillRoundRect(ctx, tx, ty, docW, 15, 4, `${profile.def.accent}1f`);
+        strokeRoundRect(ctx, tx, ty, docW, 15, 4, `${profile.def.accent}88`, 0.9);
+        drawText(ctx, docLbl, tx + docW * 0.5, ty + 7.8, 8.2, 800, profile.def.accent, 'center', 'middle', docW - 6);
+        if (countersBoss && tw - docW - 4 >= 44) {
+          const cX = tx + docW + 4;
+          const cW = Math.min(tw - docW - 4, cNeedW);
+          fillRoundRect(ctx, cX, ty, cW, 15, 4, '#dcfce7');
+          strokeRoundRect(ctx, cX, ty, cW, 15, 4, '#22c55e', 0.9);
+          drawText(ctx, cLbl, cX + cW * 0.5, ty + 7.8, 7.8, 900, '#15803d', 'center', 'middle', cW - 4);
+        }
+        ty += 18;
+
+        for (const hl of skillHeadLines) {
+          drawText(ctx, hl, tx, ty, 9.2, 800, '#b45309', 'left', 'top');
+          ty += 13;
+        }
         for (const dl of descLines) {
-          drawText(ctx, dl, tx, ty, 8.8, 600, '#78350f', 'left', 'top');
-          ty += 12.5;
+          drawText(ctx, dl, tx, ty, 8.7, 600, '#78350f', 'left', 'top');
+          ty += 12;
         }
         ty += 3;
         for (const tl of traitLines) {
-          drawText(ctx, tl, tx, ty, 8.5, 700, '#475569', 'left', 'top');
+          drawText(ctx, tl, tx, ty, 8.4, 700, '#475569', 'left', 'top');
           ty += 12;
         }
         if (combo) {
@@ -586,7 +628,7 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
             app.tr('war.spirit_combo_tag', { pct: Math.round(combo.bonusPct * 100), partner: app.t(combo.partner.name) }),
             tx,
             ty + 2,
-            8.8,
+            8.6,
             800,
             '#9333ea',
             'left',
@@ -600,10 +642,10 @@ function renderSpiritPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppCo
   });
 }
 
-// 4. CIV V SOCIAL POLICY TREES + 3-SLOT GOV POLICIES MODAL
+// 4. CIV V SOCIAL POLICY TREES + EXCLUSIVE IDEOLOGIES + 3-SLOT GOV POLICIES MODAL
 function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext, modal: Extract<NonNullable<NativeAppContext['activeModal']>, { kind: 'policy' }>): void {
   drawBackdrop(ctx, app, 'policy-backdrop', true);
-  const s = app.state, subTab: 'trees' | 'cards' = modal.subTab ?? 'trees';
+  const s = app.state, subTab: 'trees' | 'cards' | 'ideology' = modal.subTab ?? 'trees';
   const rates = app.engine.getRates(), nextCost = app.engine.getNextCivPolicyCost();
   const adoptedManual = s.unlockedCivPolicyIds.filter((id) => !CIV_POLICY_NODES.find((n) => n.id === id)?.isFinisher).length;
   const slotMeta: { id: PolicySlotType; titleKey: string; color: string }[] = [
@@ -613,6 +655,7 @@ function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext,
   ];
   let contentH = 54;
   if (subTab === 'trees') contentH += 68 + CIV_POLICY_BRANCHES.length * 315 + 16;
+  else if (subTab === 'ideology') contentH += 76 + IDEOLOGIES.length * 116 + 16;
   else for (const sl of slotMeta) contentH += 28 + POLICY_CARDS.filter((p) => p.slot === sl.id).length * 60;
 
   const title = app.lang === 'zh' ? '✦ 文明社会政策与政体' : app.lang === 'es' ? '✦ POLÍTICAS SOCIALES Y GOBIERNO' : '✦ SOCIAL POLICIES & GOVERNMENT';
@@ -622,10 +665,85 @@ function renderPolicyModal(ctx: CanvasRenderingContext2D, app: NativeAppContext,
     const bx = frame.bodyX, bw = frame.bodyW;
     let cy = startY;
     drawSegmentedControl(ctx, app, 'pol-subtab', bx, cy, bw, 32, [
-      { key: 'trees', label: app.lang === 'zh' ? `社会政策树 (${adoptedManual}/16)` : app.lang === 'es' ? `Árboles (${adoptedManual}/16)` : `Policy Trees (${adoptedManual}/16)`, active: subTab === 'trees', onTap: () => { app.audio.playClick(); modal.subTab = 'trees'; app.markDirty(); } },
-      { key: 'cards', label: app.lang === 'zh' ? '政体三槽插卡' : app.lang === 'es' ? 'Cartas de Gobierno' : 'Gov. Cards (3)', active: subTab === 'cards', onTap: () => { app.audio.playClick(); modal.subTab = 'cards'; app.markDirty(); } },
+      { key: 'trees', label: app.lang === 'zh' ? `政策树 (${adoptedManual}/16)` : app.lang === 'es' ? `Árboles (${adoptedManual}/16)` : `Trees (${adoptedManual}/16)`, active: subTab === 'trees', onTap: () => { app.audio.playClick(); modal.subTab = 'trees'; app.markDirty(); } },
+      { key: 'ideology', label: app.tr('ideology.tab'), active: subTab === 'ideology', onTap: () => { app.audio.playClick(); modal.subTab = 'ideology'; app.markDirty(); } },
+      { key: 'cards', label: app.lang === 'zh' ? '政体三槽' : app.lang === 'es' ? 'Cartas (3)' : 'Gov. Cards', active: subTab === 'cards', onTap: () => { app.audio.playClick(); modal.subTab = 'cards'; app.markDirty(); } },
     ], minY, maxY);
     cy += 42;
+
+    if (subTab === 'ideology') {
+      const unlocked = s.ageIndex >= 2;
+      drawLinearPill(ctx, bx, cy, bw, 64, ['#1e1b4b', '#172554'], { radius: 12, borderColor: unlocked ? '#fde047' : '#64748b', borderWidth: 1.4 });
+      drawWrappedText(ctx, unlocked ? app.tr('ideology.sub') : app.tr('ideology.locked'), bx + 12, cy + 9, bw - 24, 13, { font: fontSpec(700, 9.3), color: unlocked ? '#fef3c7' : '#cbd5e1', maxLines: 2 });
+      const culLbl =
+        app.lang === 'zh'
+          ? `当前文化：${formatNum(s.culture)} (+${rates.culturePerSec}/s)`
+          : app.lang === 'es'
+            ? `Cultura: ${formatNum(s.culture)} (+${rates.culturePerSec}/s)`
+            : `Culture: ${formatNum(s.culture)} (+${rates.culturePerSec}/s)`;
+      drawText(ctx, culLbl, bx + 12, cy + 43, 9.2, 800, '#c4b5fd', 'left', 'top', bw - 24);
+      cy += 74;
+
+      for (const ide of IDEOLOGIES) {
+        const chk = app.engine.canAdoptIdeology(ide.id);
+        const cardH = 106;
+        if (cy + cardH >= minY - 20 && cy <= maxY + 20) {
+          ctx.save();
+          if (chk.locked) ctx.globalAlpha = 0.56;
+          drawShadowCard(ctx, bx, cy, bw, cardH, {
+            bg: chk.active ? '#fffbeb' : '#ffffff',
+            borderColor: chk.active ? '#f59e0b' : '#dfd7c7',
+            borderWidth: chk.active ? 1.8 : 1.1,
+            radius: 13,
+            accentLeftColor: ide.accent,
+            shadowColor: chk.active ? 'rgba(245,158,11,0.18)' : 'rgba(32,26,16,0.05)',
+            shadowBlur: chk.active ? 10 : 6,
+            shadowOffsetY: 2,
+          });
+          const bW = 84, bX = bx + bw - bW - 10, bY = cy + 12;
+          const tw = bX - bx - 20;
+          drawText(ctx, app.t(ide.name), bx + 13, cy + 10, 12.2, 900, ide.accent, 'left', 'top', tw);
+          drawText(ctx, app.t(ide.subtitle), bx + 13, cy + 27, 9.0, 700, '#64748b', 'left', 'top', tw);
+          drawWrappedText(ctx, `+ ${app.t(ide.pros)}`, bx + 13, cy + 46, bw - 26, 13.5, { font: fontSpec(700, 9.2), color: '#15803d', maxLines: 2 });
+          drawText(ctx, `− ${app.t(ide.cons)}`, bx + 13, cy + 82, 8.9, 700, '#b91c1c', 'left', 'top', bw - 26);
+
+          if (chk.active) {
+            fillRoundRect(ctx, bX, bY, bW, 28, 8, '#dcfce7');
+            strokeRoundRect(ctx, bX, bY, bW, 28, 8, '#22c55e', 1.2);
+            drawText(ctx, app.tr('ideology.active'), bX + bW * 0.5, bY + 14.5, 8.8, 900, '#15803d', 'center', 'middle', bW - 6);
+          } else if (chk.locked) {
+            fillRoundRect(ctx, bX, bY, bW, 28, 8, '#f1f5f9');
+            drawText(ctx, app.tr('policy.unlock_age', { age: ide.unlockAge + 1 }), bX + bW * 0.5, bY + 14.5, 8.6, 800, '#94a3b8', 'center', 'middle', bW - 6);
+          } else {
+            const btnLbl = chk.cost === 0 ? app.tr('ideology.adopt') : app.tr('ideology.switch', { cost: formatNum(chk.cost) });
+            drawGlossyButton(ctx, bX, bY, bW, 28, {
+              label: btnLbl,
+              colors: chk.ok ? ['#9333ea', '#6b21a8'] : ['#cbd5e1', '#94a3b8'],
+              textColor: '#ffffff',
+              borderColor: chk.ok ? '#fde047' : '#e2e8f0',
+              radius: 8,
+              fontSize: 8.8,
+              fontWeight: 900,
+              vertical: true,
+              disabled: !chk.ok,
+            });
+            if (chk.ok) {
+              addClippedHit(app, `ideology-${ide.id}`, bX - 2, bY - 2, bW + 4, 32, minY, maxY, () => {
+                if (app.engine.adoptIdeology(ide.id)) {
+                  app.audio.playEraUp();
+                  app.spawnParticles(bX + bW * 0.5, bY + 14, 22, ['#fde047', ide.accent, '#ffffff'], 150);
+                  app.saveNow(false);
+                  app.markDirty();
+                }
+              });
+            }
+          }
+          ctx.restore();
+        }
+        cy += cardH + 10;
+      }
+      return;
+    }
 
     if (subTab === 'trees') {
       const canAdoptAny = s.culture >= nextCost;
@@ -716,7 +834,10 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
   drawBackdrop(ctx, app, 'victory-backdrop', true, dismiss);
   const list = app.engine.getVictoryProgress(), activeDef = s.victoryBannerId ? VICTORY_DEFS.find((v) => v.id === s.victoryBannerId) ?? null : null;
   const legacyPct = Math.round(app.engine.getLegacyPrestigeBonus() * 100), happy = app.engine.getHappinessBreakdown();
-  const contentH = 12 + (activeDef ? 118 : 0) + 72 + list.length * 92 + 52;
+  const canAscend = app.engine.canAscendDynasty();
+  const originDef = CIV_ORIGIN_BY_ID[s.civOrigin ?? 'river_cradle'];
+  const dynastyNum = (s.dynastyCount ?? 0) + 1;
+  const contentH = 12 + (activeDef ? 118 : 0) + 74 + list.length * 92 + 86 + 52;
   const title = activeDef ? app.t(activeDef.name) : app.lang === 'zh' ? '文明史诗胜利总览' : app.lang === 'es' ? 'RUTAS DE VICTORIA' : 'CIVILIZATION VICTORIES';
   const frame = drawBottomSheetFrame(ctx, app, title, contentH, { icon: 'crown', onClose: () => { app.audio.playClick(); dismiss(); } });
 
@@ -732,11 +853,19 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
       cy += 118;
     }
 
-    drawLinearPill(ctx, bx, cy, bw, 62, ['#0f172a', '#1e293b'], { radius: 12, borderColor: '#fbbf24', borderWidth: 1.3 });
-    drawText(ctx, app.lang === 'zh' ? `文明遗产光环：+${legacyPct}% 全产出与军力 (${s.victoryClaimedIds.length}/4)` : app.lang === 'es' ? `Prestigio de Legado: +${legacyPct}% Prod. y Ejército (${s.victoryClaimedIds.length}/4)` : `Legacy Prestige: +${legacyPct}% All Output & Army (${s.victoryClaimedIds.length}/4)`, bx + 12, cy + 11, 11, 900, '#fde047', 'left', 'top', bw - 24);
+    drawLinearPill(ctx, bx, cy, bw, 64, ['#0f172a', '#1e293b'], { radius: 12, borderColor: '#fbbf24', borderWidth: 1.3 });
+    drawText(ctx, app.lang === 'zh' ? `第 ${dynastyNum} 周目 · ${app.t(originDef.name)} · 遗产 +${legacyPct}%` : app.lang === 'es' ? `Dinastía ${dynastyNum} · ${app.t(originDef.name)} · Legado +${legacyPct}%` : `Dynasty ${dynastyNum} · ${app.t(originDef.name)} · Legacy +${legacyPct}%`, bx + 12, cy + 11, 10.6, 900, '#fde047', 'left', 'top', bw - 24);
     const gaPct = Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100), hSign = happy.total >= 0 ? `+${happy.total}` : `${happy.total}`;
-    drawText(ctx, app.lang === 'zh' ? `帝国满意度 ${hSign} · 黄金时代进度 ${gaPct}%` : app.lang === 'es' ? `Felicidad ${hSign} · Edad de Oro ${gaPct}%` : `Happiness ${hSign} · Golden Age ${gaPct}%`, bx + 12, cy + 33, 9.5, 700, happy.total >= 5 ? '#4ade80' : happy.total >= 0 ? '#93c5fd' : '#fca5a5', 'left', 'top', bw - 24);
-    cy += 72;
+    const rates = app.engine.getRates();
+    const upkeepStr = app.tr('hud.upkeep_label', { val: formatNum(rates.goldUpkeepPerSec) });
+    const statusLine =
+      app.lang === 'zh'
+        ? `满意度 ${hSign} · 黄金时代 ${gaPct}% · ${upkeepStr}`
+        : app.lang === 'es'
+          ? `Felicidad ${hSign} · Edad de Oro ${gaPct}% · ${upkeepStr}`
+          : `Happiness ${hSign} · Golden Age ${gaPct}% · ${upkeepStr}`;
+    drawText(ctx, statusLine, bx + 12, cy + 34, 9.2, 700, happy.total >= 6 ? '#4ade80' : happy.total >= 0 ? '#93c5fd' : '#fca5a5', 'left', 'top', bw - 24);
+    cy += 74;
 
     for (const v of list) {
       drawShadowCard(ctx, bx, cy, bw, 84, { bg: v.claimed ? '#fffbeb' : '#ffffff', borderColor: v.claimed ? '#f59e0b' : v.ready ? '#22c55e' : '#dfd7c7', borderWidth: v.claimed || v.ready ? 1.6 : 1.1, radius: 12, accentLeftColor: v.def.accent, shadowBlur: 6 });
@@ -750,9 +879,121 @@ function renderVictoryModal(ctx: CanvasRenderingContext2D, app: NativeAppContext
       cy += 92;
     }
 
-    cy += 6;
+    // New Dynasty Ascension (New Game+ Prestige Loop)
+    drawShadowCard(ctx, bx, cy, bw, 76, { bg: canAscend ? '#faf5ff' : '#f8fafc', borderColor: canAscend ? '#9333ea' : '#cbd5e1', borderWidth: canAscend ? 1.5 : 1.0, radius: 12, accentLeftColor: '#9333ea', shadowBlur: 6 });
+    const dBtnW = 86, dBtnX = bx + bw - dBtnW - 10, dBtnY = cy + 22;
+    drawText(ctx, app.tr('dynasty.card_title'), bx + 13, cy + 10, 10.8, 900, '#6b21a8', 'left', 'top', bw - (canAscend ? dBtnW + 28 : 24));
+    drawWrappedText(ctx, app.tr(canAscend ? 'dynasty.card_sub' : 'dynasty.locked'), bx + 13, cy + 29, bw - (canAscend ? dBtnW + 28 : 24), 13.5, { font: fontSpec(600, 8.9), color: '#475569', maxLines: 3 });
+    if (canAscend) {
+      drawGlossyButton(ctx, dBtnX, dBtnY, dBtnW, 32, { label: app.tr('dynasty.btn'), colors: ['#9333ea', '#6b21a8'], textColor: '#ffffff', borderColor: '#fde047', radius: 9, fontSize: 9.8, fontWeight: 900, vertical: true });
+      addClippedHit(app, 'vic-dynasty-ascend', dBtnX - 2, dBtnY - 2, dBtnW + 4, 36, minY, maxY, () => {
+        app.audio.playClick();
+        if (s.victoryBannerId) app.engine.dismissVictoryBanner();
+        app.openModal({ kind: 'originPicker', mode: 'dynasty', selectedOrigin: s.civOrigin ?? 'river_cradle' });
+      });
+    }
+    cy += 84;
+
+    cy += 4;
     drawGlossyButton(ctx, bx, cy, bw, 40, { label: app.lang === 'zh' ? '✦ 再来一回合 · 继续书写文明' : app.lang === 'es' ? '✦ SOLO UN TURNO MÁS...' : '✦ JUST ONE MORE TURN...', colors: ['#df9323', '#b86c0e'], textColor: '#ffffff', borderColor: '#fef08a', radius: 11, fontSize: 12, fontWeight: 900, vertical: true });
     addClippedHit(app, 'vic-one-more-turn', bx, cy, bw, 40, minY, maxY, () => { app.audio.playClick(); dismiss(); app.markDirty(); });
+  });
+}
+
+// 5b. CIVILIZATION ORIGIN PICKER MODAL (New Era & Dynasty Ascension)
+function renderOriginPickerModal(ctx: CanvasRenderingContext2D, app: NativeAppContext, modal: Extract<NonNullable<NativeAppContext['activeModal']>, { kind: 'originPicker' }>): void {
+  drawBackdrop(ctx, app, 'origin-backdrop', true);
+  const selected: CivOriginId = modal.selectedOrigin ?? 'river_cradle';
+  const isDynasty = modal.mode === 'dynasty';
+  const nextDynasty = (app.state.dynastyCount ?? 0) + 1;
+  const estBodyW = app.viewport.width - 28;
+  ctx.font = fontSpec(600, 10);
+  const subTxt = isDynasty
+    ? app.tr('origin.dynasty_sub', { num: nextDynasty + 1, pct: nextDynasty * 15 })
+    : app.tr('origin.modal_sub');
+  const subLines = wrapTextLines(ctx, subTxt, estBodyW - 8, 3);
+  const subH = subLines.length * 14 + 10;
+  const contentH = 8 + subH + CIV_ORIGINS.length * 102 + 56;
+  const frame = drawBottomSheetFrame(ctx, app, app.tr('origin.modal_title'), contentH, { icon: 'crown', borderColor: isDynasty ? '#9333ea' : '#f59e0b' });
+
+  withSheetScroll(ctx, app, 'modal:originPicker', frame, contentH, (startY, minY, maxY) => {
+    const bx = frame.bodyX, bw = frame.bodyW;
+    let cy = startY;
+    for (const ln of subLines) {
+      drawText(ctx, ln, bx + 4, cy, 10, 600, isDynasty ? '#6b21a8' : '#64748b');
+      cy += 14;
+    }
+    cy += 8;
+
+    for (const o of CIV_ORIGINS) {
+      const isSel = o.id === selected;
+      const cardH = 94;
+      if (cy + cardH >= minY - 20 && cy <= maxY + 20) {
+        drawShadowCard(ctx, bx, cy, bw, cardH, {
+          bg: isSel ? '#fffbeb' : '#ffffff',
+          borderColor: isSel ? '#f59e0b' : '#dfd7c7',
+          borderWidth: isSel ? 2.0 : 1.1,
+          radius: 13,
+          accentLeftColor: o.accent,
+          shadowColor: isSel ? 'rgba(245,158,11,0.22)' : 'rgba(32,26,16,0.05)',
+          shadowBlur: isSel ? 10 : 5,
+          shadowOffsetY: 2,
+        });
+        drawText(ctx, app.t(o.name), bx + 13, cy + 9, 11.8, 900, o.accent, 'left', 'top', bw - 48);
+        drawText(ctx, app.t(o.subtitle), bx + 13, cy + 25, 8.9, 700, '#64748b', 'left', 'top', bw - 48);
+        if (isSel) {
+          fillRoundRect(ctx, bx + bw - 30, cy + 10, 20, 20, 10, '#f59e0b');
+          drawText(ctx, '✓', bx + bw - 20, cy + 20.5, 11, 900, '#ffffff', 'center', 'middle');
+        }
+        drawWrappedText(ctx, `+ ${app.t(o.pros)}`, bx + 13, cy + 43, bw - 26, 13, { font: fontSpec(700, 8.9), color: '#15803d', maxLines: 2 });
+        drawText(ctx, `− ${app.t(o.cons)}`, bx + 13, cy + 74, 8.6, 700, o.id === 'river_cradle' ? '#64748b' : '#b91c1c', 'left', 'top', bw - 26);
+
+        addClippedHit(app, `origin-pick-${o.id}`, bx, cy, bw, cardH, minY, maxY, () => {
+          app.audio.playClick();
+          modal.selectedOrigin = o.id;
+          app.markDirty();
+        });
+      }
+      cy += cardH + 8;
+    }
+
+    cy += 4;
+    drawGlossyButton(ctx, bx, cy, bw, 44, {
+      label: app.tr(isDynasty ? 'origin.dynasty_start_btn' : 'origin.start_btn'),
+      colors: isDynasty ? ['#9333ea', '#6b21a8'] : ['#f59e0b', '#d97706', '#b45309'],
+      textColor: '#ffffff',
+      borderColor: '#fef08a',
+      glowColor: isDynasty ? 'rgba(147,51,234,0.4)' : 'rgba(217,119,6,0.4)',
+      glowBlur: 10,
+      radius: 11,
+      fontSize: 12.6,
+      fontWeight: 900,
+      vertical: true,
+    });
+    addClippedHit(app, 'origin-confirm', bx, cy, bw, 44, minY, maxY, () => {
+      const chosen: CivOriginId = (app.activeModal?.kind === 'originPicker' ? app.activeModal.selectedOrigin : undefined) ?? selected;
+      app.audio.unlock();
+      app.audio.playEraUp();
+      if (isDynasty) {
+        if (app.engine.ascendNewDynasty(chosen)) {
+          app.state = app.engine.state;
+          app.closeModal();
+          app.openTab('realm');
+          app.spawnParticles(app.viewport.width * 0.5, app.viewport.height * 0.45, 36, ['#fde047', '#c084fc', '#ffffff'], 190);
+          app.saveNow(false);
+          app.markDirty();
+        }
+      } else {
+        clearSavedGame();
+        app.savedEnvelope = null;
+        app.settings.cardInspectTutDone = false;
+        app.persistSettings();
+        app.tutorial.cardInspectUid = null;
+        app.closeModal();
+        app.startGame(true, chosen);
+        app.markDirty();
+      }
+    });
   });
 }
 
@@ -1032,8 +1273,9 @@ function renderSpiritAscensionModal(ctx: CanvasRenderingContext2D, app: NativeAp
   drawBackdrop(ctx, app, 'spirit-ascension-backdrop', true, dismiss);
 
   const cardTextW = Math.max(120, app.viewport.width - 84);
-  const skillName = spirit.activeSkill ? app.t(spirit.activeSkill.name) : app.t(spirit.trait.name);
-  const skillDesc = spirit.activeSkill ? `${app.t(spirit.activeSkill.desc)} · ${app.tr('spirit_guide.counter_tip')}` : app.t(spirit.trait.desc);
+  const spProf = getSpiritCombatProfile(spirit);
+  const skillName = `${app.t(spProf.def.badge)} · ${app.t(spProf.def.skillName)}`;
+  const skillDesc = `${app.t(spProf.def.mechanicDesc)} · ${app.tr('spirit_guide.counter_tip')}`;
   ctx.font = fontSpec(600, 10.4);
   const c1Lines = wrapTextLines(ctx, app.tr('spirit_guide.card1_body'), cardTextW, 3);
   const c2Lines = wrapTextLines(ctx, app.tr('spirit_guide.card2_body'), cardTextW, 3);
@@ -1120,6 +1362,7 @@ export function renderActiveSubModal(ctx: CanvasRenderingContext2D, app: NativeA
     case 'settlement': renderSettlementModal(ctx, app, modal.settlementId); break;
     case 'seatPicker': renderSeatPickerModal(ctx, app, modal.seatId); break;
     case 'spiritPicker': renderSpiritPickerModal(ctx, app); break;
+    case 'originPicker': renderOriginPickerModal(ctx, app, modal); break;
     case 'policy': renderPolicyModal(ctx, app, modal); break;
     case 'victory': renderVictoryModal(ctx, app); break;
     case 'crisis': renderCrisisModal(ctx, app); break;

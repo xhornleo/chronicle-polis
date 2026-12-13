@@ -1,6 +1,8 @@
-import { AGES, TECH_NODES } from './gameData';
+import { AGES, BOSS_TRAITS, GREAT_EMPIRES, TECH_NODES } from './gameData';
 import { DEFAULT_LANG, normalizeLang, tr } from './i18n';
-import { GameState, Lang } from './types';
+import { BossTraitId, GameState, Lang, RivalPolisDef } from './types';
+
+const EMPIRE_TRAIT_BY_ID = new Map(GREAT_EMPIRES.map((e) => [e.id, e.bossTrait]));
 
 /**
  * Web Persistent Storage Adapter (`localStorage` with in-memory fallback for tests/SSR).
@@ -149,7 +151,27 @@ export function sanitizeGameState(raw: Partial<GameState>, fresh: GameState, fro
     everOwnedTemplateIds: strList(raw.everOwnedTemplateIds, fresh.everOwnedTemplateIds),
     claimedQuestIds: strList(raw.claimedQuestIds, fresh.claimedQuestIds),
     builtWonderIds: strList(raw.builtWonderIds, fresh.builtWonderIds),
-    rivalBoard: Array.isArray(raw.rivalBoard) ? raw.rivalBoard : fresh.rivalBoard,
+    rivalBoard: Array.isArray(raw.rivalBoard)
+      ? raw.rivalBoard
+          .filter((r): r is RivalPolisDef => Boolean(r && typeof r === 'object' && typeof r.id === 'string'))
+          .map((r) => {
+            const rawTrait = r.bossTrait;
+            const validTrait: BossTraitId | undefined =
+              typeof rawTrait === 'string' && rawTrait in BOSS_TRAITS
+                ? (rawTrait as BossTraitId)
+                : r.isGreatEmpire && r.empireId
+                  ? EMPIRE_TRAIT_BY_ID.get(r.empireId)
+                  : undefined;
+            const dip = r.diplomacy
+              ? {
+                  ...r.diplomacy,
+                  tributeCooldownSec: safeNum(r.diplomacy.tributeCooldownSec, 0, 0),
+                  threat: Math.min(100, safeNum(r.diplomacy.threat, 0, 0)),
+                }
+              : undefined;
+            return { ...r, bossTrait: validTrait, diplomacy: dip };
+          })
+      : fresh.rivalBoard,
     ticker: Array.isArray(raw.ticker) ? raw.ticker : fresh.ticker,
     lastPull: Array.isArray(raw.lastPull) ? raw.lastPull : null,
     lastPullFlipped: Array.isArray(raw.lastPullFlipped) ? raw.lastPullFlipped : [],
@@ -159,6 +181,18 @@ export function sanitizeGameState(raw: Partial<GameState>, fresh: GameState, fro
     settlementUpgrades,
     council,
     activePolicies: { ...fresh.activePolicies, ...(raw.activePolicies ?? {}) },
+    ideologyId:
+      raw.ideologyId === 'freedom' || raw.ideologyId === 'order' || raw.ideologyId === 'autocracy'
+        ? raw.ideologyId
+        : null,
+    civOrigin:
+      raw.civOrigin === 'river_cradle' ||
+      raw.civOrigin === 'steppe_horde' ||
+      raw.civOrigin === 'star_academy' ||
+      raw.civOrigin === 'maritime_league'
+        ? raw.civOrigin
+        : 'river_cradle',
+    dynastyCount: safeInt(raw.dynastyCount, 0, 0, 99),
     archivedShards: raw.archivedShards && typeof raw.archivedShards === 'object' ? { ...raw.archivedShards } : {},
     liveBattle: null,
     fxBanner: null,
@@ -403,12 +437,12 @@ export function computeOfflineEarnings(
   const diffSec = Math.floor((now - savedAt) / 1000);
   if (!Number.isFinite(diffSec) || diffSec < 60) return null;
   const capped = Math.min(8 * 3600, diffSec);
-  const eff = capped * 0.55;
+  const eff = capped * 0.24;
   return {
     elapsedSec: capped,
     gold: Math.max(15, Math.round(safeNum(rates.goldPerSec, 0) * eff)),
     science: Math.max(10, Math.round(safeNum(rates.sciPerSec, 0) * eff)),
-    pop: Math.max(20, Math.round(safeNum(rates.popPerSec, 0) * eff * 0.5)),
+    pop: Math.max(20, Math.round(safeNum(rates.popPerSec, 0) * eff * 0.42)),
   };
 }
 

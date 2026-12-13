@@ -3,8 +3,12 @@ import { HISTORICAL_FIGURES } from './historicalRoster';
 import {
   AgeDef,
   BiText,
+  BossTraitDef,
+  BossTraitId,
   CityFocusId,
   CityProjectId,
+  CivOriginDef,
+  CivOriginId,
   CivPolicyBranchId,
   CivPolicyNodeDef,
   CouncilSeatId,
@@ -13,12 +17,16 @@ import {
   GreatEmpireDef,
   HeroicTemplate,
   HistoricalBondDef,
+  IdeologyDef,
+  IdeologyId,
   Lang,
   MilestoneQuestDef,
   OccupationKey,
   PolicyCardDef,
   RegionKey,
   SettlementId,
+  SpiritDoctrineDef,
+  SpiritDoctrineId,
   StatKey,
   TechNodeDef,
   TraitDef,
@@ -49,6 +57,206 @@ export function formatNum(n: number): string {
   }
   return `${sign}${Math.round(abs)}`;
 }
+
+export const SPIRIT_DOCTRINES: Record<SpiritDoctrineId, SpiritDoctrineDef> = {
+  vanguard: {
+    id: 'vanguard',
+    statKey: 'might',
+    vfxType: 'dragon_slash',
+    accent: '#dc2626',
+    badge: { en: '⚔ Vanguard · Sunder', zh: '⚔ 破阵 · 破甲', es: '⚔ Vanguardia · Fractura' },
+    skillName: { en: 'Vanguard Dragon Cleave', zh: '破阵绝技 · 裂甲龙斩', es: 'Tajo Rompearmaduras' },
+    mechanicTag: { en: 'Armor Sunder +28% (4.5s)', zh: '破甲增伤 +28% (4.5s)', es: 'Fractura +28% (4.5s)' },
+    mechanicDesc: {
+      en: 'Ignores Boss Iron Armor & rends enemy defense (+28% dmg taken for 4.5s)',
+      zh: '无视霸主铁甲减伤，击碎敌阵防御并使其易伤 +28% 持续 4.5 秒',
+      es: 'Ignora armadura férrea y aumenta daño recibido +28% por 4.5s',
+    },
+  },
+  bulwark: {
+    id: 'bulwark',
+    statKey: 'vitality',
+    vfxType: 'aegis_sanctuary',
+    accent: '#0284c7',
+    badge: { en: '🛡 Bulwark · Aegis', zh: '🛡 铁壁 · 圣盾反伤', es: '🛡 Baluarte · Égida' },
+    skillName: { en: 'Aegis Bastion Dome', zh: '铁壁绝技 · 黄金圣盾', es: 'Domo de la Égida' },
+    mechanicTag: { en: '16% Shield + 40% Reflect', zh: '16% 护盾 + 40% 反伤', es: 'Escudo 16% + Reflejo 40%' },
+    mechanicDesc: {
+      en: 'Heals troops, raises 16% Max HP Aegis Shield & reflects 40% Boss burst',
+      zh: '大幅回复兵力，展开 16% 兵力护盾并反弹 40% 敌将爆发伤害',
+      es: 'Sana tropas, crea escudo del 16% y refleja 40% del daño rival',
+    },
+  },
+  tactician: {
+    id: 'tactician',
+    statKey: 'intellect',
+    vfxType: 'arcane_nova',
+    accent: '#7c3aed',
+    badge: { en: '✦ Tactician · Drain', zh: '✦ 天算 · 窃怒控场', es: '✦ Táctico · Drenaje' },
+    skillName: { en: 'Starlight Stratagem Nova', zh: '天算绝技 · 星穹窃怒', es: 'Nova Estratégica' },
+    mechanicTag: { en: '-35% Boss Ult · +24% Rage', zh: '削敌怒 35% · 回怒 +24%', es: '-35% Ult Rival · +24% Furia' },
+    mechanicDesc: {
+      en: 'Drains 35% Boss Ult gauge, slows enemy charge -35% & refunds +24% Rage',
+      zh: '削减敌将 35% 大招充能并迟缓 4.5 秒，立即返还我军 +24% 怒气',
+      es: 'Drena 35% del medidor rival, ralentiza carga y devuelve +24% Furia',
+    },
+  },
+  siege: {
+    id: 'siege',
+    statKey: 'craft',
+    vfxType: 'meteor_barrage',
+    accent: '#ea580c',
+    badge: { en: '🔥 Siege · Burn', zh: '🔥 攻城 · 灼烧禁疗', es: '🔥 Asedio · Fuego' },
+    skillName: { en: 'Celestial Siege Barrage', zh: '攻城绝技 · 天工陨火', es: 'Bombardeo Celeste' },
+    mechanicTag: { en: '12% True Burn · -65% Heal', zh: '12% 真实灼烧 · 减疗 65%', es: '12% Quemadura · -65% Cura' },
+    mechanicDesc: {
+      en: 'Ignites enemy for 12% Max HP true burn over 5s & cuts Boss regen -65%',
+      zh: '引燃敌阵 5 秒造成 12% 无视护甲灼烧，并压制敌将回血与护盾 65%',
+      es: 'Quema 12% vida real en 5s y reduce la regeneración rival en -65%',
+    },
+  },
+  sovereign: {
+    id: 'sovereign',
+    statKey: 'leadership',
+    vfxType: 'arrow_tempest',
+    accent: '#d97706',
+    badge: { en: '👑 Sovereign · Mandate', zh: '👑 御众 · 全军狂攻', es: '👑 Soberano · Mandato' },
+    skillName: { en: 'Imperial War Mandate', zh: '御众绝技 · 真龙敕令', es: 'Mandato Imperial' },
+    mechanicTag: { en: 'Army +40% DPS · -20% Dmg', zh: '全军 +40% 攻 · 减伤 20%', es: '+40% DPS · -20% Daño' },
+    mechanicDesc: {
+      en: 'Rallies all ranks: +40% army DPS & -20% damage taken for 5.0s',
+      zh: '敕令三军决死冲锋：5 秒内全军输出 +40% 且承伤降低 20%',
+      es: 'Impulsa a todo el ejército: +40% DPS y -20% daño sufrido por 5s',
+    },
+  },
+  corsair: {
+    id: 'corsair',
+    statKey: 'commerce',
+    vfxType: 'arrow_tempest',
+    accent: '#059669',
+    badge: { en: '⛵ Corsair · Plunder', zh: '⛵ 商略 · 夺金续航', es: '⛵ Corsario · Botín' },
+    skillName: { en: 'Golden Armada Volley', zh: '商略绝技 · 惊涛夺财', es: 'Salva de la Armada' },
+    mechanicTag: { en: 'Loot +35% Gold · +18% Rage', zh: '战利金币 +35% · 回怒 +18%', es: 'Botín +35% Oro · +18% Furia' },
+    mechanicDesc: {
+      en: 'Strikes & heals while plundering +35% Battle Gold (stacks 2×) & +18% Rage',
+      zh: '攻防兼备并额外劫掠 +35% 战利金币，最多叠加 2 层并回怒 +18%',
+      es: 'Golpea, sana y saquea +35% de oro de batalla (hasta 2×) y +18% Furia',
+    },
+  },
+};
+
+export const BOSS_TRAITS: Record<BossTraitId, BossTraitDef> = {
+  iron_tortoise: {
+    id: 'iron_tortoise',
+    accent: '#475569',
+    name: { en: 'Iron Tortoise', zh: '铁壁龟甲', es: 'Tortuga Férrea' },
+    desc: { en: 'Mitigates -35% non-piercing damage', zh: '减免 35% 常规与非破甲伤害', es: 'Mitiga -35% del daño normal' },
+    counterHint: { en: 'Counter: Vanguard Sunder / Siege Burn', zh: '克制：破阵破甲 / 攻城灼烧 / 弓炮', es: 'Contra: Vanguardia / Asedio' },
+    counterDoctrines: ['vanguard', 'siege'],
+  },
+  rapid_barrage: {
+    id: 'rapid_barrage',
+    accent: '#9333ea',
+    name: { en: 'Rapid Barrage', zh: '狂轰连射', es: 'Salva Rápida' },
+    desc: { en: 'Boss Ult charges +40% faster', zh: '敌将大招充能速度加快 40%', es: 'Definitiva rival carga +40% rápido' },
+    counterHint: { en: 'Counter: Tactician Drain / Counter 1.6×', zh: '克制：天算窃怒 / 手动破招 1.6×', es: 'Contra: Táctico / Contragolpe' },
+    counterDoctrines: ['tactician'],
+  },
+  berserk_charge: {
+    id: 'berserk_charge',
+    accent: '#dc2626',
+    name: { en: 'Berserk Frenzy', zh: '狂战暴袭', es: 'Frenesí Berserker' },
+    desc: { en: '+32% burst dmg; Frenzy under 50% HP', zh: '敌军爆发伤害 +32%，半血以下狂暴', es: '+32% daño; frenesí bajo 50% vida' },
+    counterHint: { en: 'Counter: Bulwark Shield / Phalanx', zh: '克制：铁壁圣盾反伤 / 重盾方阵', es: 'Contra: Baluarte / Falange' },
+    counterDoctrines: ['bulwark'],
+  },
+  greek_fire_regen: {
+    id: 'greek_fire_regen',
+    accent: '#ea580c',
+    name: { en: 'Undying Flame', zh: '圣火再生', es: 'Llama Inmortal' },
+    desc: { en: 'Regens 2.6% HP/s & shields after Ult', zh: '每秒回复 2.6% 兵力，大招后获护盾', es: 'Regenera 2.6% vida/s y crea escudo' },
+    counterHint: { en: 'Counter: Siege Anti-Heal / Sovereign DPS', zh: '克制：攻城灼烧禁疗 / 御众强攻', es: 'Contra: Asedio / Soberano' },
+    counterDoctrines: ['siege', 'sovereign'],
+  },
+};
+
+export const IDEOLOGIES: IdeologyDef[] = [
+  {
+    id: 'freedom',
+    unlockAge: 2,
+    accent: '#2563eb',
+    name: { en: 'Freedom', zh: '自由主义', es: 'Libertad' },
+    subtitle: { en: 'Great Minds · Trade · High Culture', zh: '群星荟萃 · 自由商贸 · 学术昌明', es: 'Grandes Mentes · Comercio · Cultura' },
+    pros: { en: 'Science & Culture +22%, Trade +30%, Sanctum +15%', zh: '科技与文化 +22%，商贸 +30%，圣坛爆率 +15%', es: 'Ciencia y Cultura +22%, Comercio +30%, Santuario +15%' },
+    cons: { en: 'Trade-off: Army Upkeep +18%', zh: '代价：常备军维护费 +18%', es: 'Coste: Mantenimiento militar +18%' },
+  },
+  {
+    id: 'order',
+    unlockAge: 2,
+    accent: '#16a34a',
+    name: { en: 'Order', zh: '秩序体制', es: 'Orden' },
+    subtitle: { en: 'Mega-Cities · Wonders · Stability', zh: '重镇兴建 · 奇观提速 · 万民安乐', es: 'Megaciudades · Maravillas · Estabilidad' },
+    pros: { en: 'City & Wonder Cost -20%, Pop +25%, Happiness +5', zh: '城建与奇观减费 20%，人口 +25%，满意度 +5', es: 'Ciudades/Maravillas -20%, Pob. +25%, Felicidad +5' },
+    cons: { en: 'Trade-off: Battle Loot Gold -15%', zh: '代价：征战战利金币 -15%', es: 'Coste: Botín de guerra -15%' },
+  },
+  {
+    id: 'autocracy',
+    unlockAge: 2,
+    accent: '#dc2626',
+    name: { en: 'Autocracy', zh: '铁血独裁', es: 'Autocracia' },
+    subtitle: { en: 'Total War · Spirit Fury · Plunder', zh: '以战立国 · 英灵暴怒 · 铁血掠夺', es: 'Guerra Total · Furia Espiritual · Botín' },
+    pros: { en: 'Army ×1.28, Spirit Ult +18%, Battle Loot +35%', zh: '全军战力 ×1.28，英灵技 +18%，战利金币 +35%', es: 'Ejército ×1.28, Ult Espíritu +18%, Botín +35%' },
+    cons: { en: 'Trade-off: Happiness -2, Science -10%', zh: '代价：帝国满意度 -2，科研产出 -10%', es: 'Coste: Felicidad -2, Ciencia -10%' },
+  },
+];
+
+export const CIV_ORIGINS: CivOriginDef[] = [
+  {
+    id: 'river_cradle',
+    accent: '#d97706',
+    name: { en: 'Riverheart Republic', zh: '河谷城邦联盟', es: 'República Fluvial' },
+    subtitle: { en: 'Balanced Civic & Wonder Dynasty', zh: '均衡城邦 · 奇观与议会共鸣', es: 'Equilibrada · Maravillas y Consejo' },
+    pros: { en: 'Wonder Cost -15%, Council Resonance +25%, +30 Start Culture', zh: '奇观造价 -15%，朝堂共鸣 +25%，开局文化 +30', es: 'Maravillas -15%, Resonancia +25%, +30 Cultura inicial' },
+    cons: { en: 'Balanced — no penalty', zh: '均衡起源 · 无负面代价', es: 'Equilibrada · Sin penalización' },
+  },
+  {
+    id: 'steppe_horde',
+    accent: '#dc2626',
+    name: { en: 'Steppe Iron Horde', zh: '草原天骄汗国', es: 'Horda Férrea Esteparia' },
+    subtitle: { en: 'Conquest & Cavalry Plunder', zh: '以战养战 · 铁骑征服流', es: 'Conquista y Saqueo de Caballería' },
+    pros: { en: 'Army +18%, Battle Loot +35%, Max War Orders +1, Cavalry Rage +20%', zh: '军力 +18%，战利金币 +35%，军令上限 +1，铁骑回怒 +20%', es: 'Ejército +18%, Botín +35%, Órdenes +1, Furia +20%' },
+    cons: { en: 'Trade-off: Passive Gold -12%', zh: '代价：和平挂机金币 -12%', es: 'Coste: Oro pasivo -12%' },
+  },
+  {
+    id: 'star_academy',
+    accent: '#2563eb',
+    name: { en: 'Astral Academy', zh: '观星智慧学院', es: 'Academia Astral' },
+    subtitle: { en: 'Science Surge & Tactician Mastery', zh: '科技碾压 · 尤里卡与天算流', es: 'Ciencia Veloz y Maestría Táctica' },
+    pros: { en: 'Science +22%, Eureka Discount -50%, Tactician Ult +15%', zh: '科技 +22%，尤里卡减费扩至 50%，天算英灵技 +15%', es: 'Ciencia +22%, Eureka -50%, Ult Táctico +15%' },
+    cons: { en: 'Trade-off: Base Army Power -10%', zh: '代价：基础军力 -10%', es: 'Coste: Poder militar base -10%' },
+  },
+  {
+    id: 'maritime_league',
+    accent: '#059669',
+    name: { en: 'Sunbay Merchant League', zh: '四海丝路商盟', es: 'Liga Mercantil Bahía' },
+    subtitle: { en: 'Trade Routes, Diplomacy & Gold', zh: '商道外交 · 资本买城流', es: 'Rutas Comerciales, Diplomacia y Oro' },
+    pros: { en: 'Gold +22%, +1 Trade Slot, Trade Yields +25%, Corsair Plunder +20%', zh: '金币 +22%，商队上限 +1，商路收益 +25%，商略夺金 +20%', es: 'Oro +22%, +1 Ruta, Comercio +25%, Botín Corsario +20%' },
+    cons: { en: 'Trade-off: Pop Growth -10%', zh: '代价：自然人口增速 -10%', es: 'Coste: Crecimiento de Pob. -10%' },
+  },
+];
+
+export const IDEOLOGY_BY_ID: Record<IdeologyId, IdeologyDef> = {
+  freedom: IDEOLOGIES[0],
+  order: IDEOLOGIES[1],
+  autocracy: IDEOLOGIES[2],
+};
+
+export const CIV_ORIGIN_BY_ID: Record<CivOriginId, CivOriginDef> = {
+  river_cradle: CIV_ORIGINS[0],
+  steppe_horde: CIV_ORIGINS[1],
+  star_academy: CIV_ORIGINS[2],
+  maritime_league: CIV_ORIGINS[3],
+};
 
 export const STAT_META: Record<StatKey, { label: BiText; short: BiText; color: string }> = {
   leadership: { label: { en: 'Leadership', zh: '统御', es: 'Liderazgo' }, short: { en: 'LDR', zh: '统', es: 'LID' }, color: '#d97706' },
@@ -1477,6 +1685,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.26,
     strongholdTheme: 'red',
     bonusPacks: 4,
+    bossTrait: 'iron_tortoise',
   },
   {
     id: 'empire_persia',
@@ -1492,6 +1701,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.24,
     strongholdTheme: 'bronze',
     bonusPacks: 3,
+    bossTrait: 'rapid_barrage',
   },
   {
     id: 'empire_mongol',
@@ -1507,6 +1717,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.32,
     strongholdTheme: 'bronze',
     bonusPacks: 5,
+    bossTrait: 'berserk_charge',
   },
   {
     id: 'empire_han',
@@ -1522,6 +1733,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.28,
     strongholdTheme: 'red',
     bonusPacks: 4,
+    bossTrait: 'berserk_charge',
   },
   {
     id: 'empire_ottoman',
@@ -1537,6 +1749,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.34,
     strongholdTheme: 'obsidian',
     bonusPacks: 5,
+    bossTrait: 'rapid_barrage',
   },
   {
     id: 'empire_macedon',
@@ -1552,6 +1765,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.3,
     strongholdTheme: 'red',
     bonusPacks: 4,
+    bossTrait: 'berserk_charge',
   },
   {
     id: 'empire_carthage',
@@ -1567,6 +1781,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.28,
     strongholdTheme: 'bronze',
     bonusPacks: 4,
+    bossTrait: 'iron_tortoise',
   },
   {
     id: 'empire_sengoku',
@@ -1582,6 +1797,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.27,
     strongholdTheme: 'obsidian',
     bonusPacks: 4,
+    bossTrait: 'rapid_barrage',
   },
   {
     id: 'empire_byzantium',
@@ -1597,6 +1813,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.3,
     strongholdTheme: 'obsidian',
     bonusPacks: 4,
+    bossTrait: 'greek_fire_regen',
   },
   {
     id: 'empire_viking',
@@ -1612,6 +1829,7 @@ export const GREAT_EMPIRES: GreatEmpireDef[] = [
     powerRatio: 1.25,
     strongholdTheme: 'bronze',
     bonusPacks: 3,
+    bossTrait: 'greek_fire_regen',
   },
 ];
 

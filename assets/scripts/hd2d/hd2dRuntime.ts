@@ -15,7 +15,7 @@ import {
   saveGameState,
   saveSettings,
 } from '../core/storageAdapter';
-import { BiText, Lang, PersonCard, Rarity, SettlementId } from '../core/types';
+import { BiText, CivOriginId, Lang, PersonCard, Rarity, SettlementId } from '../core/types';
 import { AdPlacement, showWebRewardedAd } from '../core/webAdProvider';
 import { getAllAssets, getNativeAssetStore } from '../native/nativeAssets';
 import { nativeAudio } from '../native/nativeAudio';
@@ -569,7 +569,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       app.lang = norm; app.settings.lang = norm; app.state.lang = norm;
       setGlobalLang(norm); app.engine.setLang(norm); app.persistSettings(); markAllDirty();
     },
-    startGame(forceNew = false) {
+    startGame(forceNew = false, origin: CivOriginId = 'river_cradle') {
       prefetchRealmAssets();
       let showOffline: { elapsedSec: number; gold: number; science: number; pop: number } | null = null;
       if (!forceNew && app.savedEnvelope) {
@@ -578,12 +578,12 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
         app.engine.recomputeDerived();
         showOffline = computeOfflineEarnings(app.savedEnvelope.savedAt, app.engine.getRates());
       } else {
-        app.engine.state = createInitialState();
+        app.engine.state = createInitialState(origin);
         app.state = app.engine.state;
         consumePendingTitleRewards(app);
         app.engine.recomputeDerived();
       }
-      if (!app.state.rivalBoard.length) app.state.rivalBoard = generateRivalBoard(app.state.ageIndex, app.engine.getArmyPower());
+      if (!app.state.rivalBoard.length) app.state.rivalBoard = generateRivalBoard(app.state.ageIndex, app.engine.getArmyPower(), app.state.dynastyCount ?? 0);
       app.state.lang = app.lang; app.state.timeScale = app.settings.timeScale;
       app.activeTab = 'realm'; app.packModal.open = false; app.dossierCardId = null; app.activeModal = null; app.screenMode = 'game';
       if (forceNew || !app.settings.tutorialDone) app.tutorial.step = 0;
@@ -690,7 +690,7 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
 
     prefetchRealmAssets();
     if (app.screenMode !== 'game') { app.screenMode = 'game'; app.audio.switchBgm('realm'); }
-    if (!app.state.rivalBoard.length) app.state.rivalBoard = generateRivalBoard(app.state.ageIndex, app.engine.getArmyPower());
+    if (!app.state.rivalBoard.length) app.state.rivalBoard = generateRivalBoard(app.state.ageIndex, app.engine.getArmyPower(), app.state.dynastyCount ?? 0);
 
     switch (screen) {
       case 'realm': app.activeTab = 'realm'; app.state.liveBattle = null; break;
@@ -817,7 +817,8 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
       s.claimedQuestIds.length, s.unlockedTechIds.length, s.eurekaTechIds.length, s.builtWonderIds.length,
       s.livingRoster.length, s.heroicSpirits.length, s.activeBattleSpiritUid ?? '', s.everOwnedTemplateIds.length, s.totalTrainCount, s.conqueredCount,
       Object.values(s.activePolicies ?? {}).join(','), Object.values(s.council ?? {}).join(','), cityHash,
-      s.rivalBoard.map((r) => `${r.conquered ? 1 : 0}${r.diplomacy?.tradeActive ? 1 : 0}${r.diplomacy?.researchPact ? 1 : 0}${r.diplomacy?.attitude?.[0] ?? 'g'}${Math.ceil(r.diplomacy?.tributeCooldownSec ?? 0)}`).join(','),
+      s.rivalBoard.map((r) => `${r.conquered ? 1 : 0}${r.diplomacy?.tradeActive ? 1 : 0}${r.diplomacy?.researchPact ? 1 : 0}${r.diplomacy?.attitude?.[0] ?? 'g'}${Math.ceil(r.diplomacy?.tributeCooldownSec ?? 0)}:${Math.floor((r.diplomacy?.threat ?? 0) / 10)}`).join(','),
+      s.ideologyId ?? '', s.civOrigin ?? '', s.dynastyCount ?? 0,
       app.tutorial.step, app.activeModal?.kind ?? '', app.dossierCardId ?? '', app.settings.lastCheckInDate ?? '', app.assets.loadedCount,
       battleKey, scrollPrefix ? scrolls.getSignature(scrollPrefix) : '',
     ].join('|');
@@ -831,8 +832,9 @@ export function mountHd2dRuntime(runtime: PixiRuntimeHandle, stage: Hd2dStage): 
     else if (m?.kind === 'daily_checkin') mDetail = `dc:${m.day}:${m.streak}:${m.alreadyClaimed ? 1 : 0}:${m.notice ?? ''}`;
     else if (m?.kind === 'seatPicker') mDetail = `sp:${m.seatId}:${s.livingRoster.length}:${s.heroicSpirits.length}`;
     else if (m?.kind === 'spiritPicker') mDetail = `bs:${s.activeBattleSpiritUid ?? ''}:${s.heroicSpirits.length}`;
-    else if (m?.kind === 'policy') mDetail = `pol:${m.subTab ?? 'trees'}:${Object.values(s.activePolicies ?? {}).join(',')}:${s.unlockedCivPolicyIds.length}:${formatNum(s.culture)}:${s.unlockedTechIds.length}`;
-    else if (m?.kind === 'victory') mDetail = `vic:${s.victoryBannerId ?? ''}:${s.victoryClaimedIds.length}:${s.conqueredCount}:${s.unlockedTechIds.length}:${s.unlockedCivPolicyIds.length}:${s.builtWonderIds.length}:${s.heroicSpirits.length}`;
+    else if (m?.kind === 'originPicker') mDetail = `op:${m.mode}:${m.selectedOrigin ?? 'river_cradle'}:${s.dynastyCount ?? 0}`;
+    else if (m?.kind === 'policy') mDetail = `pol:${m.subTab ?? 'trees'}:${s.ideologyId ?? ''}:${Object.values(s.activePolicies ?? {}).join(',')}:${s.unlockedCivPolicyIds.length}:${formatNum(s.culture)}:${s.unlockedTechIds.length}`;
+    else if (m?.kind === 'victory') mDetail = `vic:${s.victoryBannerId ?? ''}:${s.victoryClaimedIds.length}:${s.dynastyCount ?? 0}:${s.conqueredCount}:${s.unlockedTechIds.length}:${s.unlockedCivPolicyIds.length}:${s.builtWonderIds.length}:${s.heroicSpirits.length}`;
     else if (m?.kind === 'crisis') mDetail = `cr:${s.activeCrisis?.id ?? ''}:${formatNum(s.gold)}`;
     else if (m?.kind === 'techUnlock') mDetail = `tu:${m.tech.id}`;
     else if (m?.kind === 'spirit_ascension') mDetail = `sa:${m.spiritUid}:${Math.floor(app.fx.timeSec * 15)}`;

@@ -1,9 +1,9 @@
-import { formatNum, HEROIC_SPIRITS, REGION_NAMES } from '../../core/gameData';
+import { formatNum, HEROIC_SPIRITS, REGION_NAMES, STAT_META } from '../../core/gameData';
 import {
   buildEnemyGeneralCard,
-  ensureSpiritActiveSkill,
   getAgeMultiplier,
-  getSpiritSkillBattleMetrics,
+  getSpiritCombatProfile,
+  getSpiritIndividualBlessingPct,
   shardsNeededForLevel,
 } from '../../core/gameEngine';
 import { renderAgeCurveCanvas, renderFullRadarCanvas } from '../../core/portraitRenderer';
@@ -290,7 +290,7 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
     const liveBlessing = app.tr('card.spirit_blessing_active', {
       lv: card.level,
       eff: app.tr(`trait.eff_${card.trait.effectType}`),
-      pct: Math.round(card.trait.value * card.level * 100),
+      pct: getSpiritIndividualBlessingPct(card),
     });
     ctx.font = fontSpec(800, 9.4);
     ry = drawLines(ctx, wrapTextLines(ctx, liveBlessing, rw, 2), rx, ry, 13, 800, 9.4, '#15803d') + 6;
@@ -332,32 +332,41 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
   }
   cursorY = Math.max(cursorY + portH, ry - 6) + 14;
 
-  // Section B: SS-Only Spirit Combat Skill Banner (Promoted above fold with combat stats & quick Deploy)
-  const spiritSkill = card.rarity === 'SS' ? (card.activeSkill ?? ensureSpiritActiveSkill(card)) : null;
-  if (spiritSkill) {
+  // Section B: SS-Only Spirit Combat Doctrine & Skill Banner (Promoted above fold with 6-Stat scaling & quick Deploy)
+  const spiritProfile = card.rarity === 'SS' ? getSpiritCombatProfile(card) : null;
+  if (spiritProfile) {
     const isAsc = Boolean(card.isAscendedSpirit);
     const canDeployHere = isAsc && card.kind !== 'citizen' && !card.isDuplicateShard;
     const isDeployed = canDeployHere && app.engine.getActiveBattleSpirit()?.uid === card.uid;
     const dBtnW = 86;
     const headMaxW = innerW - 22 - (canDeployHere ? dBtnW + 10 : 0);
-    const skHeadline = app.tr(isAsc ? 'card.spirit_skill_active' : 'card.spirit_skill_locked', { skill: app.t(spiritSkill.name) });
+    const skHeadline = app.tr(isAsc ? 'card.spirit_skill_active' : 'card.spirit_skill_locked', { skill: app.t(spiritProfile.def.skillName) });
     ctx.font = fontSpec(900, 10.6);
     const hLines = wrapTextLines(ctx, skHeadline, headMaxW, 2);
-    ctx.font = fontSpec(600, 10.1);
+    ctx.font = fontSpec(600, 10.0);
     const descMaxW = canDeployHere && hLines.length === 1 ? headMaxW : innerW - 22;
-    const dLines = wrapTextLines(ctx, app.t(spiritSkill.desc), descMaxW, 3);
-    const metrics = getSpiritSkillBattleMetrics(spiritSkill);
+    const dLines = wrapTextLines(ctx, app.t(spiritProfile.def.mechanicDesc), descMaxW, 3);
     const combo = isAsc ? app.engine.getBattleComboSynergy(card) : null;
 
     const pills: { label: string; bg: string; border: string; fg: string }[] = [
       {
-        label: app.tr('war.spirit_dmg_pill', { pct: metrics.dmgPct }),
+        label: app.t(spiritProfile.def.badge),
+        bg: isAsc ? `${spiritProfile.def.accent}44` : `${spiritProfile.def.accent}1f`,
+        border: `${spiritProfile.def.accent}cc`,
+        fg: isAsc ? '#ffffff' : spiritProfile.def.accent,
+      },
+      {
+        label: app.tr('war.spirit_stat_scale', {
+          stat: app.t(STAT_META[spiritProfile.statKey].short),
+          val: spiritProfile.statValue,
+          dmg: spiritProfile.dmgPct,
+        }),
         bg: isAsc ? 'rgba(239, 68, 68, 0.24)' : 'rgba(220, 38, 38, 0.12)',
         border: isAsc ? 'rgba(252, 165, 165, 0.5)' : 'rgba(220, 38, 38, 0.3)',
         fg: isAsc ? '#fecaca' : '#991b1b',
       },
       {
-        label: app.tr('war.spirit_heal_pill', { pct: metrics.healPct }),
+        label: app.tr('war.spirit_heal_pill', { pct: spiritProfile.healPct }),
         bg: isAsc ? 'rgba(34, 197, 94, 0.22)' : 'rgba(22, 163, 74, 0.12)',
         border: isAsc ? 'rgba(134, 239, 172, 0.5)' : 'rgba(22, 163, 74, 0.3)',
         fg: isAsc ? '#bbf7d0' : '#166534',
@@ -378,7 +387,7 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
       });
     }
 
-    ctx.font = fontSpec(800, 8.8);
+    ctx.font = fontSpec(800, 8.6);
     let pillRows = 1;
     let pCurX = 0;
     const pMaxW = innerW - 22;
@@ -441,13 +450,13 @@ export function renderDossierModal(ctx: CanvasRenderingContext2D, app: NativeApp
       }
     }
 
-    drawLines(ctx, dLines, innerX + 11, cursorY + descStartRelY, 14, 600, 10.1, isAsc ? '#fef3c7' : '#78350f');
+    drawLines(ctx, dLines, innerX + 11, cursorY + descStartRelY, 14, 600, 10.0, isAsc ? '#fef3c7' : '#78350f');
     for (const pl of pillLayouts) {
       const px = innerX + 11 + pl.x;
       const py = cursorY + pillsStartRelY + pl.row * 22;
       fillRoundRect(ctx, px, py, pl.w, 18, 9, pl.bg);
       strokeRoundRect(ctx, px, py, pl.w, 18, 9, pl.border, 0.9);
-      txt(ctx, pl.label, px + pl.w * 0.5, py + 9.4, 800, 8.8, pl.fg, 'center', 'middle', pl.w - 8);
+      txt(ctx, pl.label, px + pl.w * 0.5, py + 9.4, 800, 8.6, pl.fg, 'center', 'middle', pl.w - 8);
     }
     cursorY += boxH + 10;
   }
