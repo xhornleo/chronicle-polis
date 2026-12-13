@@ -4,6 +4,10 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "noEmit": true,
@@ -12,7 +16,6 @@
   "include": [
     "assets/scripts/core/**/*.ts",
     "assets/scripts/native/**/*.ts",
-    "assets/scripts/hd2d/**/*.ts",
-    "preview/**/*.ts"
+    "assets/scripts/hd2d/**/*.ts"
   ]
 }

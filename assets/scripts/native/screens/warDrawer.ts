@@ -40,30 +40,43 @@ import {
 import { drawVectorIcon, VectorIconName } from '../vectorIcons';
 import { getDrawerMetrics } from './techDrawer';
 
-/**
- * Chronicle Polis — HD-2D Pixel Art War Map + Rival Strongholds + Tense Live Battlefield Drawer.
- * - Mode A: Octopath HD-2D Pixel Tactical War Map (`renderWarCampaignMap`) + Balanced Rival Strongholds
- *   with Difficulty Tags (`Advantage / Even Match / Tough Boss`) & ±35% Formation Counter badges
- * - Mode B: Live 12–15s 2-Wave HD-2D Pixel Diorama Battlefield (`renderDioramaBattlefield`) with
- *   3 compact live Mid-Battle Formation Switch buttons (4s CD) + Pulsing Hero Skill / Perfect Counter CTA!
- */
-
 const WAR_SCROLL_KEY = 'drawer:war';
 const WAR_CULL_PAD = 40;
+const FORMATION_ICON: Record<FormationId, VectorIconName> = {
+  phalanx: 'phalanx',
+  cavalry: 'cavalry',
+  volley: 'volley',
+};
+const TIER_COLORS: Record<RivalPolisDef['tier'], readonly string[]> = {
+  easy: ['#d97706', '#92400e'],
+  balanced: ['#dc2626', '#7f1d1d'],
+  boss: ['#7c3aed', '#312e81'],
+};
+const ATT_META = {
+  vassal: { zh: '附庸', en: 'Vassal', bg: '#dcfce7', fg: '#15803d' },
+  friendly: { zh: '友好', en: 'Friendly', bg: '#e0f2fe', fg: '#0369a1' },
+  hostile: { zh: '敌对', en: 'Hostile', bg: '#fee2e2', fg: '#b91c1c' },
+  guarded: { zh: '戒备', en: 'Guarded', bg: '#f1f5f9', fg: '#475569' },
+} as const;
 
-let warMapStaticSurface: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
-let warMapSurface: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
-let battleSurface: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+type Surf = { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+let warMapStaticSurface: Surf | null = null;
+let warMapSurface: Surf | null = null;
+let battleSurface: Surf | null = null;
 let lastWarMapStaticKey = '';
 let lastWarMapPulseBucket = -1;
 let lastObservedBattleCastCount = 0;
 let lastObservedEnemyUltCount = 0;
 const battleFullBodyCache = new Map<string, HTMLCanvasElement>();
+const enemyGeneralCardCache = new Map<string, PersonCard | null>();
 
-function getBattleFullBodySprite(
-  card: PersonCard | null,
-  app: NativeAppContext
-): HTMLCanvasElement | null {
+function getEnemyGeneralCard(id?: string): PersonCard | null {
+  if (!id) return null;
+  if (!enemyGeneralCardCache.has(id)) enemyGeneralCardCache.set(id, buildEnemyGeneralCard(id));
+  return enemyGeneralCardCache.get(id) ?? null;
+}
+
+function getBattleFullBodySprite(card: PersonCard | null, app: NativeAppContext): HTMLCanvasElement | null {
   if (!card) return null;
   const key = `${card.uid}|${card.templateId || ''}|${app.assets.loadedCount}`;
   const hit = battleFullBodyCache.get(key);
@@ -78,36 +91,59 @@ function getBattleFullBodySprite(
   return built.canvas;
 }
 
-function ensureWarMapStaticSurface(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
-  if (!warMapStaticSurface) {
-    warMapStaticSurface = createOffscreenCanvas(WAR_MAP_W, WAR_MAP_H);
-  }
-  return warMapStaticSurface;
+const ensureSurf = (cur: Surf | null, w: number, h: number): Surf => cur ?? createOffscreenCanvas(w, h);
+
+function addClippedHit(
+  app: NativeAppContext,
+  id: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  minY: number,
+  maxY: number,
+  onTap: () => void,
+  minSpan = 4
+): void {
+  const top = Math.max(minY, y);
+  const bot = Math.min(maxY, y + h);
+  if (bot > top + minSpan) app.hits.addHit(id, x, top, w, bot - top, onTap);
 }
 
-function ensureWarMapSurface(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
-  if (!warMapSurface) {
-    warMapSurface = createOffscreenCanvas(WAR_MAP_W, WAR_MAP_H);
-  }
-  return warMapSurface;
+function txt(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  weight: number,
+  size: number,
+  color: string,
+  align: CanvasTextAlign = 'left',
+  baseline: CanvasTextBaseline = 'middle',
+  maxW?: number
+): void {
+  ctx.font = fontSpec(weight, size);
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(maxW !== undefined ? truncateText(ctx, text, maxW) : text, x, y);
 }
 
-function ensureBattleSurface(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
-  if (!battleSurface) {
-    battleSurface = createOffscreenCanvas(DIORAMA_BATTLE_W, DIORAMA_BATTLE_H);
-  }
-  return battleSurface;
+function drawBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pct: number,
+  track: string,
+  colors: readonly string[],
+  r = h * 0.5,
+  minFill = 8
+): void {
+  fillRoundRect(ctx, x, y, w, h, r, track);
+  if (pct > 0.01) drawLinearPill(ctx, x, y, Math.max(minFill, w * pct), h, colors, { radius: r });
 }
-
-function fmtCompact(n: number): string {
-  return formatNum(n);
-}
-
-const FORMATION_ICON: Record<FormationId, VectorIconName> = {
-  phalanx: 'phalanx',
-  cavalry: 'cavalry',
-  volley: 'volley',
-};
 
 function drawRivalCrest(
   ctx: CanvasRenderingContext2D,
@@ -117,12 +153,7 @@ function drawRivalCrest(
   tier: RivalPolisDef['tier'],
   formation: FormationId
 ): void {
-  const colors: Record<RivalPolisDef['tier'], readonly string[]> = {
-    easy: ['#d97706', '#92400e'],
-    balanced: ['#dc2626', '#7f1d1d'],
-    boss: ['#7c3aed', '#312e81'],
-  };
-  drawLinearPill(ctx, x, y, size, size, colors[tier], {
+  drawLinearPill(ctx, x, y, size, size, TIER_COLORS[tier], {
     radius: 9,
     vertical: true,
     borderColor: tier === 'boss' ? 'rgba(253, 224, 71, 0.72)' : 'rgba(255, 255, 255, 0.34)',
@@ -141,13 +172,12 @@ function drawAdActionCard(
   h: number,
   label: string,
   disabled: boolean,
-  scrollMinY: number,
-  scrollMaxY: number,
+  minY: number,
+  maxY: number,
   onTap: () => void
 ): void {
   ctx.save();
   if (disabled) ctx.globalAlpha = 0.46;
-
   drawShadowCard(ctx, x, y, w, h, {
     bg: '#ffffff',
     borderColor: '#d9e4fb',
@@ -157,181 +187,176 @@ function drawAdActionCard(
     shadowBlur: 6,
     shadowOffsetY: 2,
   });
-
-  // Right `▶ AD` pill (strictly reserved 48px right column)
   const pillW = 46;
   const pillH = 20;
   const pillX = x + w - 8 - pillW;
   const pillY = y + (h - pillH) * 0.5;
-  drawLinearPill(ctx, pillX, pillY, pillW, pillH, ['#2563eb', '#1d4ed8'], {
-    radius: 10,
-  });
+  drawLinearPill(ctx, pillX, pillY, pillW, pillH, ['#2563eb', '#1d4ed8'], { radius: 10 });
   drawVectorIcon(ctx, 'play', pillX + 12, pillY + pillH * 0.5, 8.5, '#ffffff', 1.8);
-  ctx.font = fontSpec(900, 9.2);
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('AD', pillX + 19, pillY + pillH * 0.5 + 0.5);
-
-  // Left label strictly bounded left of `▶ AD` pill
-  const labelMaxW = pillX - (x + 10) - 6;
-  ctx.font = fontSpec(800, 11);
-  ctx.fillStyle = UI_COLORS.ink;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(truncateText(ctx, label, labelMaxW), x + 10, y + h * 0.5 + 0.5);
-
+  txt(ctx, 'AD', pillX + 19, pillY + pillH * 0.5 + 0.5, 900, 9.2, '#ffffff');
+  txt(ctx, label, x + 10, y + h * 0.5 + 0.5, 800, 11, UI_COLORS.ink, 'left', 'middle', pillX - x - 16);
   ctx.restore();
-
-  if (!disabled) {
-    const hitTop = Math.max(scrollMinY, y);
-    const hitBot = Math.min(scrollMaxY, y + h);
-    if (hitBot > hitTop + 4) {
-      app.hits.addHit(id, x, hitTop, w, hitBot - hitTop, onTap);
-    }
-  }
+  if (!disabled) addClippedHit(app, id, x, y, w, h, minY, maxY, onTap);
 }
 
-export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  const { width: vw } = app.viewport;
-  const { sheetTop, sheetBottom, sheetH } = getDrawerMetrics(app);
-  const s = app.state;
+export interface LiveBattleArenaSlot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  visible: boolean;
+}
 
-  // Ensure rival board is always populated & dynamically scaled to player power when viewing War drawer
-  if (!s.liveBattle) {
-    lastObservedBattleCastCount = 0;
-    lastObservedEnemyUltCount = 0;
-    if (s.rivalBoard.length === 0) {
-      s.rivalBoard = generateRivalBoard(s.ageIndex, app.engine.getArmyPower());
-    } else {
-      app.engine.syncRivalBoardScale();
+const liveBattleArenaSlot: LiveBattleArenaSlot = { x: 0, y: 0, w: 0, h: 0, visible: false };
+
+export function getLiveBattleArenaSlot(): LiveBattleArenaSlot {
+  return liveBattleArenaSlot;
+}
+
+export function renderLiveBattleArenaCanvas(
+  ctx: CanvasRenderingContext2D,
+  app: NativeAppContext,
+  w: number,
+  h: number
+): void {
+  const b = app.state.liveBattle;
+  if (!b) return;
+  const spCanvas = b.activeSpiritCard ? app.getPortraitCanvas(b.activeSpiritCard, 'headshot') : null;
+  const enemyGenCard = b.enemyGeneralCard ?? getEnemyGeneralCard(b.rival.enemyGeneralId);
+  const visuals: BattleGeneralVisuals = {
+    allyFullBody: getBattleFullBodySprite(b.activeSpiritCard, app),
+    enemyPortrait: enemyGenCard ? app.getPortraitCanvas(enemyGenCard, 'headshot') : null,
+    enemyFullBody: getBattleFullBodySprite(enemyGenCard, app),
+    comboPartnerPortrait: b.comboPartnerCard ? app.getPortraitCanvas(b.comboPartnerCard, 'headshot') : null,
+  };
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.beginPath();
+  ctx.roundRect(0, 0, w, h, 8);
+  ctx.clip();
+  ctx.scale(w / DIORAMA_BATTLE_W, h / DIORAMA_BATTLE_H);
+  renderDioramaBattlefield(
+    ctx,
+    app.assets.get('battle_arena'),
+    b,
+    app.state.ageIndex,
+    app.fx.timeSec,
+    spCanvas,
+    app.lang,
+    app.assets.images,
+    visuals
+  );
+  ctx.restore();
+  drawPixelOrnamentFrame(ctx, 0, 0, w, h, b.enemyWindupTimer > 0 ? 'cta' : 'gold', {
+    compact: true,
+    showFiligree: false,
+    showInnerLine: false,
+  });
+}
+
+function renderLiveBattle(
+  ctx: CanvasRenderingContext2D,
+  app: NativeAppContext,
+  sheetTop: number,
+  sheetBottom: number,
+  sheetH: number,
+  padX: number,
+  innerW: number,
+  scrollRect: { x: number; y: number; w: number; h: number }
+): void {
+  const { width: vw } = app.viewport;
+  const s = app.state;
+  const b = s.liveBattle!;
+
+  if (b.skillCastCount > lastObservedBattleCastCount) {
+    if (lastObservedBattleCastCount > 0) app.audio.playUltCast();
+    lastObservedBattleCastCount = b.skillCastCount;
+  }
+  if (b.enemyUltTriggerCount > lastObservedEnemyUltCount) {
+    app.audio.playWarHorn();
+    lastObservedEnemyUltCount = b.enemyUltTriggerCount;
+  }
+
+  const arenaW = innerW - 20;
+  const arenaH = Math.round((arenaW * DIORAMA_BATTLE_H) / DIORAMA_BATTLE_W);
+  const enemyUltRowH = b.isGreatEmpire && !b.finished ? 24 : 0;
+  const liveFormRowH = b.finished ? 0 : 44;
+  const ultRowH = 48;
+
+  let summaryH = 0;
+  if (b.finished) {
+    ctx.font = fontSpec(600, 10.5);
+    summaryH = 84;
+    for (const ln of b.lines) {
+      summaryH += wrapTextLines(ctx, `• ${app.t(ln)}`, arenaW - 20, 3).length * 14.5 + 2;
     }
   }
 
-  // Edge-to-edge top-rounded warm parchment sheet
-  drawShadowCard(ctx, 0, sheetTop, vw, sheetH, {
-    bg: UI_COLORS.sheetBg,
-    borderColor: '#B8893A',
-    borderWidth: 1.4,
-    radius: [6, 6, 0, 0],
-    shadowColor: 'rgba(10, 6, 3, 0.45)',
-    shadowBlur: 18,
-    shadowOffsetY: -4,
+  const panelH =
+    12 + 22 + 8 + arenaH + 10 + 34 +
+    (enemyUltRowH ? 6 + enemyUltRowH : 0) +
+    (liveFormRowH ? 8 + liveFormRowH : 0) +
+    8 + ultRowH + (b.finished ? 10 + summaryH : 0) + 12;
+  const scrollState = app.scrolls.configure(WAR_SCROLL_KEY, scrollRect, 36 + panelH);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(0, sheetTop, vw, sheetH, [6, 6, 0, 0]);
+  ctx.clip();
+
+  const panelY = sheetTop + 12 - scrollState.offset;
+  drawShadowCard(ctx, padX, panelY, innerW, panelH, {
+    bg: '#ffffff',
+    borderColor: UI_COLORS.cardBorder,
+    borderWidth: 1,
+    radius: 14,
+    shadowColor: 'rgba(32, 26, 16, 0.08)',
+    shadowBlur: 6,
+    shadowOffsetY: 3,
   });
 
-  app.hits.addHit('war-sheet-bg', 0, sheetTop, vw, sheetH, () => {
-    // absorber
-  });
+  let cy = panelY + 12;
+  const contentX = padX + 10;
+  const enemyFormDef = FORMATIONS.find((f) => f.id === (b.enemyFormation ?? b.rival.formation)) ?? FORMATIONS[0];
+  txt(ctx, app.tr('war.battlefield_title'), contentX, cy + 8, 900, 10.5, '#6b5a3e');
+  txt(
+    ctx,
+    `${app.t(b.rival.name)} · ${app.t(enemyFormDef.name)}`,
+    contentX + arenaW,
+    cy + 8,
+    900,
+    9.8,
+    '#b91c1c',
+    'right',
+    'middle',
+    arenaW * 0.62
+  );
+  cy += 22;
 
-  const padX = 12;
-  const innerW = vw - padX * 2;
-  const scrollRect = { x: 0, y: sheetTop + 2, w: vw, h: sheetH - 2 };
-
-  // =========================================================================
-  // MODE B: LIVE 12–15s HD-2D PIXEL DIORAMA BATTLEFIELD OVERLAY
-  // =========================================================================
-  if (s.liveBattle) {
-    const b = s.liveBattle;
-
-    // Trigger Ult SFX for 2nd+ auto-casts & Enemy General Ultimates cleanly
-    if (b.skillCastCount > lastObservedBattleCastCount) {
-      if (lastObservedBattleCastCount > 0) {
-        app.audio.playUltCast();
-      }
-      lastObservedBattleCastCount = b.skillCastCount;
-    }
-    if (b.enemyUltTriggerCount > lastObservedEnemyUltCount) {
-      app.audio.playWarHorn();
-      lastObservedEnemyUltCount = b.enemyUltTriggerCount;
-    }
-
-    const arenaW = innerW - 20;
-    const arenaH = Math.round((arenaW * DIORAMA_BATTLE_H) / DIORAMA_BATTLE_W);
-    const enemyUltRowH = b.isGreatEmpire && !b.finished ? 24 : 0;
-    const liveFormRowH = b.finished ? 0 : 44;
-    const ultRowH = 48;
-
-    // Pre-calculate summary height if finished
-    let summaryH = 0;
-    if (b.finished) {
-      ctx.font = fontSpec(600, 10.5);
-      summaryH = 34;
-      for (const ln of b.lines) {
-        const wrapped = wrapTextLines(ctx, `• ${app.t(ln)}`, arenaW - 20, 3);
-        summaryH += wrapped.length * 14.5 + 2;
-      }
-      summaryH += 50; // RETURN button + gap
-    }
-
-    const panelH =
-      12 +
-      22 +
-      8 +
-      arenaH +
-      10 +
-      34 +
-      (enemyUltRowH > 0 ? 6 + enemyUltRowH : 0) +
-      (liveFormRowH > 0 ? 8 + liveFormRowH : 0) +
-      8 +
-      ultRowH +
-      (b.finished ? 10 + summaryH : 0) +
-      12;
-    const totalContentH = 12 + panelH + 24;
-    const scrollState = app.scrolls.configure(WAR_SCROLL_KEY, scrollRect, totalContentH);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(0, sheetTop, vw, sheetH, [6, 6, 0, 0]);
-    ctx.clip();
-
-    const panelY = sheetTop + 12 - scrollState.offset;
-    drawShadowCard(ctx, padX, panelY, innerW, panelH, {
-      bg: '#ffffff',
-      borderColor: UI_COLORS.cardBorder,
-      borderWidth: 1,
-      radius: 14,
-      shadowColor: 'rgba(32, 26, 16, 0.08)',
-      shadowBlur: 10,
-      shadowOffsetY: 3,
-    });
-
-    let cy = panelY + 12;
-    const contentX = padX + 10;
-
-    // Header row: Battlefield Title + Live Enemy Name & Active Formation
-    const enemyFormDef = FORMATIONS.find((f) => f.id === (b.enemyFormation ?? b.rival.formation)) ?? FORMATIONS[0];
-    ctx.font = fontSpec(900, 10.5);
-    ctx.fillStyle = '#6b5a3e';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(app.tr('war.battlefield_title'), contentX, cy + 8);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#b91c1c';
-    ctx.font = fontSpec(900, 9.8);
-    ctx.fillText(
-      truncateText(ctx, `${app.t(b.rival.name)} · ${app.t(enemyFormDef.name)}`, arenaW * 0.62),
-      contentX + arenaW,
-      cy + 8
-    );
-    cy += 22;
-
-    // Live HD-2D Pixel Battlefield Surface (`renderDioramaBattlefield`)
-    const surf = ensureBattleSurface();
-    surf.ctx.clearRect(0, 0, DIORAMA_BATTLE_W, DIORAMA_BATTLE_H);
+  const useGpuArena = scrollState.offset <= 1 && cy >= scrollRect.y && cy + arenaH <= sheetBottom;
+  // Crisp shadow lip (avoids costly per-frame software shadowBlur on full arena rect)
+  fillRoundRect(ctx, contentX, cy + 4, arenaW, arenaH, 8, 'rgba(28, 20, 10, 0.24)');
+  if (useGpuArena) {
+    liveBattleArenaSlot.x = contentX;
+    liveBattleArenaSlot.y = cy;
+    liveBattleArenaSlot.w = arenaW;
+    liveBattleArenaSlot.h = arenaH;
+    liveBattleArenaSlot.visible = true;
+    fillRoundRect(ctx, contentX, cy, arenaW, arenaH, 8, '#1e160d');
+  } else {
+    liveBattleArenaSlot.visible = false;
+    battleSurface = ensureSurf(battleSurface, DIORAMA_BATTLE_W, DIORAMA_BATTLE_H);
+    battleSurface.ctx.clearRect(0, 0, DIORAMA_BATTLE_W, DIORAMA_BATTLE_H);
     const spCanvas = b.activeSpiritCard ? app.getPortraitCanvas(b.activeSpiritCard, 'headshot') : null;
-    const enemyGenCard =
-      b.enemyGeneralCard ??
-      (b.rival.enemyGeneralId ? buildEnemyGeneralCard(b.rival.enemyGeneralId) : null);
-    const generalVisuals: BattleGeneralVisuals = {
+    const enemyGenCard = b.enemyGeneralCard ?? getEnemyGeneralCard(b.rival.enemyGeneralId);
+    const visuals: BattleGeneralVisuals = {
       allyFullBody: getBattleFullBodySprite(b.activeSpiritCard, app),
       enemyPortrait: enemyGenCard ? app.getPortraitCanvas(enemyGenCard, 'headshot') : null,
       enemyFullBody: getBattleFullBodySprite(enemyGenCard, app),
-      comboPartnerPortrait: b.comboPartnerCard
-        ? app.getPortraitCanvas(b.comboPartnerCard, 'headshot')
-        : null,
+      comboPartnerPortrait: b.comboPartnerCard ? app.getPortraitCanvas(b.comboPartnerCard, 'headshot') : null,
     };
     renderDioramaBattlefield(
-      surf.ctx,
+      battleSurface.ctx,
       app.assets.get('battle_arena'),
       b,
       s.ageIndex,
@@ -339,483 +364,333 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       spCanvas,
       app.lang,
       app.assets.images,
-      generalVisuals
+      visuals
     );
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(28, 20, 10, 0.30)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 5;
-    fillRoundRect(ctx, contentX, cy, arenaW, arenaH, 8, '#1e160d');
-    ctx.restore();
-
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.beginPath();
     ctx.roundRect(contentX, cy, arenaW, arenaH, 8);
     ctx.clip();
-    ctx.drawImage(surf.canvas, 0, 0, DIORAMA_BATTLE_W, DIORAMA_BATTLE_H, contentX, cy, arenaW, arenaH);
+    ctx.drawImage(battleSurface.canvas, 0, 0, DIORAMA_BATTLE_W, DIORAMA_BATTLE_H, contentX, cy, arenaW, arenaH);
     ctx.restore();
-
     drawPixelOrnamentFrame(ctx, contentX, cy, arenaW, arenaH, b.enemyWindupTimer > 0 ? 'cta' : 'gold', {
       compact: true,
       showFiligree: false,
       showInnerLine: false,
     });
-    cy += arenaH + 10;
+  }
+  cy += arenaH + 10;
 
-    // Animated Ally vs Enemy HP Bars
-    const allyPct = Math.max(0, Math.min(1, b.yourHp / Math.max(1, b.yourMaxHp)));
-    const enemyPct = Math.max(0, Math.min(1, b.enemyHp / Math.max(1, b.enemyMaxHp)));
-    const vsW = 34;
-    const barW = (arenaW - vsW - 10) * 0.5;
+  // HP bars
+  const allyPct = Math.max(0, Math.min(1, b.yourHp / Math.max(1, b.yourMaxHp)));
+  const enemyPct = Math.max(0, Math.min(1, b.enemyHp / Math.max(1, b.enemyMaxHp)));
+  const barW = (arenaW - 44) * 0.5;
+  txt(ctx, `${app.tr('war.ally')} ${Math.round(b.yourHp)}`, contentX, cy, 800, 10, '#2563eb', 'left', 'top');
+  txt(ctx, `${Math.round(b.enemyHp)} ${app.tr('war.foe')}`, contentX + arenaW, cy, 800, 10, '#dc2626', 'right', 'top');
+  txt(ctx, `${b.elapsed.toFixed(0)}s`, contentX + arenaW * 0.5, cy + 16, 900, 10.5, '#9a5d0a', 'center');
+  drawBar(ctx, contentX, cy + 15, barW, 10, allyPct, '#e2e8f0', ['#2563eb', '#60a5fa']);
+  drawBar(
+    ctx,
+    contentX + arenaW - barW,
+    cy + 15,
+    barW,
+    10,
+    enemyPct,
+    '#e2e8f0',
+    b.enemyStunTimer > 0 ? ['#f59e0b', '#fde047'] : ['#f87171', '#dc2626']
+  );
+  cy += 34;
 
-    ctx.font = fontSpec(800, 10);
-    ctx.textBaseline = 'top';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#2563eb';
-    ctx.fillText(`${app.tr('war.ally')} ${Math.round(b.yourHp)}`, contentX, cy);
+  // Great Empire Enemy General Ult Gauge
+  if (enemyUltRowH > 0) {
+    cy += 6;
+    const isWindup = b.enemyWindupTimer > 0;
+    const skillName = b.rival.enemySkillName ? app.t(b.rival.enemySkillName) : app.tr('war.enemy_ult_fired');
+    const eGenName = b.rival.enemyGeneralName ? app.t(b.rival.enemyGeneralName) : '';
+    fillRoundRect(ctx, contentX, cy, arenaW, enemyUltRowH, 7, isWindup ? '#450a0a' : '#fef2f2');
+    strokeRoundRect(ctx, contentX, cy, arenaW, enemyUltRowH, 7, isWindup ? '#ef4444' : '#fecaca', isWindup ? 1.6 : 1);
+    txt(
+      ctx,
+      eGenName ? `★ ${eGenName} · ${skillName}` : `★ ${skillName}`,
+      contentX + 8,
+      cy + 8.5,
+      800,
+      8.8,
+      isWindup ? '#fef08a' : '#991b1b',
+      'left',
+      'middle',
+      arenaW - 60
+    );
+    txt(
+      ctx,
+      isWindup ? `⚠ ${b.enemyWindupTimer.toFixed(1)}s` : `${Math.round(b.enemyUltGauge)}%`,
+      contentX + arenaW - 8,
+      cy + 8.5,
+      800,
+      8.8,
+      isWindup ? '#fca5a5' : '#dc2626',
+      'right'
+    );
+    drawBar(
+      ctx,
+      contentX + 8,
+      cy + 16,
+      arenaW - 16,
+      4,
+      Math.max(0, Math.min(1, b.enemyUltGauge / 100)),
+      isWindup ? 'rgba(255,255,255,0.18)' : '#fee2e2',
+      isWindup ? ['#fde047', '#ef4444'] : ['#f87171', '#b91c1c'],
+      2,
+      6
+    );
+    cy += enemyUltRowH;
+  }
 
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#dc2626';
-    ctx.fillText(`${Math.round(b.enemyHp)} ${app.tr('war.foe')}`, contentX + arenaW, cy);
-
-    ctx.font = fontSpec(900, 10.5);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#9a5d0a';
-    ctx.fillText(`${b.elapsed.toFixed(0)}s`, contentX + arenaW * 0.5, cy + 16);
-
-    // Ally track
-    const barY = cy + 15;
-    fillRoundRect(ctx, contentX, barY, barW, 10, 5, '#e2e8f0');
-    if (allyPct > 0.01) {
-      drawLinearPill(ctx, contentX, barY, Math.max(8, barW * allyPct), 10, ['#2563eb', '#60a5fa'], {
-        radius: 5,
-      });
-    }
-
-    // Enemy track
-    const enemyBarX = contentX + arenaW - barW;
-    fillRoundRect(ctx, enemyBarX, barY, barW, 10, 5, '#e2e8f0');
-    if (enemyPct > 0.01) {
-      drawLinearPill(
-        ctx,
-        enemyBarX,
-        barY,
-        Math.max(8, barW * enemyPct),
-        10,
-        b.enemyStunTimer > 0 ? ['#f59e0b', '#fde047'] : ['#f87171', '#dc2626'],
-        { radius: 5 }
-      );
-    }
-    cy += 34;
-
-    // Great Empire Enemy General Ultimate Auto-Charge Gauge!
-    if (enemyUltRowH > 0) {
-      cy += 6;
-      const isWindup = b.enemyWindupTimer > 0;
-      const enemySkillLabel = b.rival.enemySkillName
-        ? app.t(b.rival.enemySkillName)
-        : app.tr('war.enemy_ult_fired');
-      const eGaugePct = Math.max(0, Math.min(1, b.enemyUltGauge / 100));
-
-      fillRoundRect(
-        ctx,
-        contentX,
-        cy,
-        arenaW,
-        enemyUltRowH,
-        7,
-        isWindup ? '#450a0a' : '#fef2f2'
-      );
-      strokeRoundRect(
-        ctx,
-        contentX,
-        cy,
-        arenaW,
-        enemyUltRowH,
-        7,
-        isWindup ? '#ef4444' : '#fecaca',
-        isWindup ? 1.6 : 1
-      );
-
-      const eGenName = b.rival.enemyGeneralName ? app.t(b.rival.enemyGeneralName) : '';
-      const ePrefix = eGenName ? `★ ${eGenName} · ${enemySkillLabel}` : `★ ${enemySkillLabel}`;
-      ctx.font = fontSpec(800, 8.8);
-      ctx.fillStyle = isWindup ? '#fef08a' : '#991b1b';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, ePrefix, arenaW - 60), contentX + 8, cy + 8.5);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = isWindup ? '#fca5a5' : '#dc2626';
-      ctx.fillText(
-        isWindup ? `⚠ ${b.enemyWindupTimer.toFixed(1)}s` : `${Math.round(b.enemyUltGauge)}%`,
-        contentX + arenaW - 8,
-        cy + 8.5
-      );
-
-      const eTrkX = contentX + 8;
-      const eTrkY = cy + 16;
-      const eTrkW = arenaW - 16;
-      fillRoundRect(ctx, eTrkX, eTrkY, eTrkW, 4, 2, isWindup ? 'rgba(255,255,255,0.18)' : '#fee2e2');
-      if (eGaugePct > 0.01) {
-        drawLinearPill(
-          ctx,
-          eTrkX,
-          eTrkY,
-          Math.max(6, eTrkW * eGaugePct),
-          4,
-          isWindup ? ['#fde047', '#ef4444'] : ['#f87171', '#b91c1c'],
-          { radius: 2 }
-        );
-      }
-      cy += enemyUltRowH;
-    }
-
-    // 3 Compact Live Mid-Battle Formation Switch Buttons (4s Cooldown)
-    if (!b.finished) {
-      cy += 8;
-      const gap = 6;
-      const fBtnW = (arenaW - gap * 2) / 3;
-      const recommendedCounter = getFormationCounterFor(b.enemyFormation ?? b.rival.formation);
-      const onCd = b.formationSwitchCd > 0;
-
-      FORMATIONS.forEach((f, idx) => {
-        const fx = contentX + idx * (fBtnW + gap);
-        const isCurrent = b.formation === f.id;
-        const isRecommended = f.id === recommendedCounter && !isCurrent;
-        const pulseGlow = isRecommended && !onCd ? 0.55 + Math.sin(app.fx.timeSec * 8) * 0.45 : 0;
-
-        drawShadowCard(ctx, fx, cy, fBtnW, liveFormRowH, {
-          bg: isCurrent ? '#fff7e6' : isRecommended ? '#fefce8' : '#f8fafc',
-          borderColor: isCurrent
-            ? '#d97706'
-            : isRecommended
-            ? onCd
-              ? '#eab308'
-              : '#f59e0b'
-            : '#cbd5e1',
-          borderWidth: isCurrent || isRecommended ? 1.8 : 1.1,
-          radius: 9,
-          shadowColor:
-            pulseGlow > 0
-              ? `rgba(245, 158, 11, ${(0.38 * pulseGlow).toFixed(2)})`
-              : 'rgba(32, 26, 16, 0.04)',
-          shadowBlur: pulseGlow > 0 ? 10 : 4,
-          shadowOffsetY: 2,
-        });
-
-        const cx = fx + fBtnW * 0.5;
-        drawVectorIcon(
-          ctx,
-          FORMATION_ICON[f.id],
-          fx + 14,
-          cy + 14,
-          12,
-          isCurrent ? '#b45309' : isRecommended ? '#ca8a04' : '#64748b',
-          2.0
-        );
-
-        ctx.font = fontSpec(800, 9.4);
-        ctx.fillStyle = isCurrent ? '#92400e' : UI_COLORS.ink;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, app.t(f.name), fBtnW - 26), fx + 24, cy + 14);
-
-        // Second line: active / recommended counter hint / cooldown timer
-        ctx.font = fontSpec(800, 8.3);
-        ctx.textAlign = 'center';
-        if (isCurrent) {
-          ctx.fillStyle = b.counterState === 'advantage' ? '#15803d' : '#b45309';
-          ctx.fillText(
-            b.counterState === 'advantage'
-              ? app.tr('war.live_active_counter')
-              : app.tr('war.live_active'),
-            cx,
-            cy + 31
-          );
-        } else if (onCd) {
-          ctx.fillStyle = '#94a3b8';
-          ctx.fillText(`${b.formationSwitchCd.toFixed(1)}s`, cx, cy + 31);
-        } else if (isRecommended) {
-          ctx.fillStyle = '#b45309';
-          ctx.fillText(app.tr('war.live_switch_counter'), cx, cy + 31);
-        } else {
-          ctx.fillStyle = '#64748b';
-          ctx.fillText(app.tr('war.live_switch'), cx, cy + 31);
-        }
-
-        if (!isCurrent && !onCd) {
-          const hitTop = Math.max(scrollRect.y, cy);
-          const hitBot = Math.min(sheetBottom, cy + liveFormRowH);
-          if (hitBot > hitTop + 4) {
-            app.hits.addHit(`battle-live-form-${f.id}`, fx, hitTop, fBtnW, hitBot - hitTop, () => {
-              const res = app.engine.switchBattleFormation(f.id);
-              if (res.switched) {
-                app.selectedFormation = f.id;
-                if (res.countered) {
-                  app.audio.playWarHorn();
-                  app.spawnParticles(cx, cy + 18, 14, ['#fde047', '#f59e0b', '#ffffff'], 110);
-                } else {
-                  app.audio.playFormationSelect();
-                }
-                app.markDirty();
-              }
-            });
-          }
-        }
-      });
-
-      cy += liveFormRowH;
-    }
-
-    // SS Eternal Spirit Skill Bar (STRICT: ONLY ascended SS Eternal Spirits have active battle skills!)
+  // Live Mid-Battle Formation Switch Strip
+  if (!b.finished) {
     cy += 8;
-    const hasBattleSpirit = Boolean(b.activeSpiritCard);
-    if (!hasBattleSpirit) {
-      // Crisp locked preview bar — living mortals have NO active battle skill!
-      drawLinearPill(ctx, contentX, cy, arenaW, ultRowH, ['#334155', '#1e293b'], {
-        radius: 11,
-        borderColor: '#64748b',
-        borderWidth: 1.3,
+    const fBtnW = (arenaW - 12) / 3;
+    const recommended = getFormationCounterFor(b.enemyFormation ?? b.rival.formation);
+    const onCd = b.formationSwitchCd > 0;
+
+    FORMATIONS.forEach((f, idx) => {
+      const fx = contentX + idx * (fBtnW + 6);
+      const isCur = b.formation === f.id;
+      const isRec = f.id === recommended && !isCur;
+      const pulse = isRec && !onCd ? 0.55 + Math.sin(app.fx.timeSec * 8) * 0.45 : 0;
+      drawShadowCard(ctx, fx, cy, fBtnW, liveFormRowH, {
+        bg: isCur ? '#fff7e6' : isRec ? '#fefce8' : '#f8fafc',
+        borderColor: isCur ? '#d97706' : isRec ? (onCd ? '#eab308' : '#f59e0b') : '#cbd5e1',
+        borderWidth: isCur || isRec ? 1.8 : 1.1,
+        radius: 9,
+        shadowColor: pulse > 0 ? `rgba(245, 158, 11, ${(0.38 * pulse).toFixed(2)})` : 'rgba(32, 26, 16, 0.04)',
+        shadowBlur: pulse > 0 ? 8 : 3,
+        shadowOffsetY: 2,
       });
+      const cx = fx + fBtnW * 0.5;
+      drawVectorIcon(ctx, FORMATION_ICON[f.id], fx + 14, cy + 14, 12, isCur ? '#b45309' : isRec ? '#ca8a04' : '#64748b', 2);
+      txt(ctx, app.t(f.name), fx + 24, cy + 14, 800, 9.4, isCur ? '#92400e' : UI_COLORS.ink, 'left', 'middle', fBtnW - 26);
 
-      ctx.font = fontSpec(800, 10.2);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        truncateText(ctx, `✦ ${app.tr('war.no_spirit_locked')}`, arenaW - 22),
-        contentX + 11,
-        cy + 17
-      );
+      const subText = isCur
+        ? app.tr(b.counterState === 'advantage' ? 'war.live_active_counter' : 'war.live_active')
+        : onCd
+        ? `${b.formationSwitchCd.toFixed(1)}s`
+        : app.tr(isRec ? 'war.live_switch_counter' : 'war.live_switch');
+      const subCol = isCur
+        ? b.counterState === 'advantage' ? '#15803d' : '#b45309'
+        : onCd ? '#94a3b8' : isRec ? '#b45309' : '#64748b';
+      txt(ctx, subText, cx, cy + 31, 800, 8.3, subCol, 'center');
 
-      ctx.font = fontSpec(600, 8.6);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(
-        truncateText(ctx, app.tr('war.no_spirit_banner'), arenaW - 22),
-        contentX + 11,
-        cy + 34
-      );
-    } else {
-      const isCharged = !b.finished && b.skillCharge >= 100;
-      const isPerfectWindow = isCharged && b.enemyWindupTimer > 0;
-      const heroSkillName = b.activeSpiritCard?.activeSkill
-        ? app.t(b.activeSpiritCard.activeSkill.name)
-        : app.t(b.activeSpiritCard!.name);
+      if (!isCur && !onCd) {
+        addClippedHit(app, `battle-live-form-${f.id}`, fx, cy, fBtnW, liveFormRowH, scrollRect.y, sheetBottom, () => {
+          const res = app.engine.switchBattleFormation(f.id);
+          if (!res.switched) return;
+          app.selectedFormation = f.id;
+          if (res.countered) {
+            app.audio.playWarHorn();
+            app.spawnParticles(cx, cy + 18, 14, ['#fde047', '#f59e0b', '#ffffff'], 110);
+          } else {
+            app.audio.playFormationSelect();
+          }
+          app.markDirty();
+        });
+      }
+    });
+    cy += liveFormRowH;
+  }
 
-      const pulse = isPerfectWindow
-        ? 0.55 + Math.sin(app.fx.timeSec * 16) * 0.45
-        : isCharged
-        ? 0.65 + Math.sin(app.fx.timeSec * 8) * 0.35
-        : 0;
+  // SS Eternal Spirit Skill Bar
+  cy += 8;
+  if (!b.activeSpiritCard) {
+    drawLinearPill(ctx, contentX, cy, arenaW, ultRowH, ['#334155', '#1e293b'], {
+      radius: 11,
+      borderColor: '#64748b',
+      borderWidth: 1.3,
+    });
+    txt(ctx, `✦ ${app.tr('war.no_spirit_locked')}`, contentX + 11, cy + 17, 800, 10.2, '#e2e8f0', 'left', 'middle', arenaW - 22);
+    txt(ctx, app.tr('war.no_spirit_banner'), contentX + 11, cy + 34, 600, 8.6, '#94a3b8', 'left', 'middle', arenaW - 22);
+  } else {
+    const isCharged = !b.finished && b.skillCharge >= 100;
+    const isPerfect = isCharged && b.enemyWindupTimer > 0;
+    const skillLabel = b.activeSpiritCard.activeSkill
+      ? app.t(b.activeSpiritCard.activeSkill.name)
+      : app.t(b.activeSpiritCard.name);
+    const pulse = isPerfect
+      ? 0.55 + Math.sin(app.fx.timeSec * 16) * 0.45
+      : isCharged ? 0.65 + Math.sin(app.fx.timeSec * 8) * 0.35 : 0;
 
-      const btnColors: readonly string[] = isPerfectWindow
-        ? ['#dc2626', '#d97706']
-        : isCharged
-        ? ['#b45309', '#d97706']
-        : ['#1e1b2e', '#2d1c12'];
-
-      drawLinearPill(ctx, contentX, cy, arenaW, ultRowH, btnColors, {
+    drawLinearPill(
+      ctx,
+      contentX,
+      cy,
+      arenaW,
+      ultRowH,
+      isPerfect ? ['#dc2626', '#d97706'] : isCharged ? ['#b45309', '#d97706'] : ['#1e1b2e', '#2d1c12'],
+      {
         radius: 11,
-        borderColor: isPerfectWindow ? '#fef08a' : isCharged ? '#fde047' : '#b45309',
-        borderWidth: isPerfectWindow ? 2.6 : isCharged ? 2.1 : 1.4,
-        shadowColor: isPerfectWindow
+        borderColor: isPerfect ? '#fef08a' : isCharged ? '#fde047' : '#b45309',
+        borderWidth: isPerfect ? 2.6 : isCharged ? 2.1 : 1.4,
+        shadowColor: isPerfect
           ? `rgba(239, 68, 68, ${(0.55 * pulse).toFixed(2)})`
-          : isCharged
-          ? `rgba(251, 191, 36, ${(0.5 * pulse).toFixed(2)})`
-          : undefined,
-        shadowBlur: isPerfectWindow ? 16 : isCharged ? 12 : 0,
-      });
-
-      const comboPrefix =
-        b.comboPartnerCard && b.comboBondName
-          ? `🔗 ${app.t(b.comboBondName)} +${Math.round((b.comboBonusPct ?? 0.3) * 100)}% · `
-          : '';
-      const statusText = b.finished
-        ? `✦ ${heroSkillName} · ×${b.skillCastCount}`
-        : isPerfectWindow
-        ? app.tr('war.perfect_counter_cta')
-        : isCharged
-        ? `${comboPrefix}${app.tr('war.ult_ready_cta', { sec: Math.max(0.1, b.autoCastTimer).toFixed(1) })}`
-        : `✦ ${comboPrefix}${heroSkillName} · ${app.tr('war.ult_charging')}`;
-
-      ctx.font = fontSpec(900, isPerfectWindow ? 11.2 : 10.2);
-      ctx.fillStyle = isPerfectWindow ? '#fef9c3' : '#fef3c7';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, statusText, arenaW - 64), contentX + 11, cy + 16);
-
-      ctx.font = fontSpec(900, 10.5);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = isPerfectWindow ? '#ffffff' : isCharged ? '#fef08a' : '#fbbf24';
-      ctx.fillText(
-        isPerfectWindow ? '1.6×!' : `${Math.round(b.skillCharge)}%`,
-        contentX + arenaW - 11,
-        cy + 16
-      );
-
-      // Rage energy track
-      const trkX = contentX + 11;
-      const trkY = cy + 31;
-      const trkW = arenaW - 22;
-      fillRoundRect(ctx, trkX, trkY, trkW, 8, 4, 'rgba(0,0,0,0.28)');
-      const fillFrac = Math.max(0, Math.min(1, b.skillCharge / 100));
-      if (fillFrac > 0.01) {
-        drawLinearPill(
-          ctx,
-          trkX,
-          trkY,
-          Math.max(8, trkW * fillFrac),
-          8,
-          isPerfectWindow ? ['#fef08a', '#ffffff'] : isCharged ? ['#fde047', '#f59e0b'] : ['#f59e0b', '#fbbf24'],
-          { radius: 4 }
-        );
+          : isCharged ? `rgba(251, 191, 36, ${(0.5 * pulse).toFixed(2)})` : undefined,
+        shadowBlur: isPerfect ? 12 : isCharged ? 9 : 0,
       }
+    );
 
-      if (!b.finished) {
-        const hitTop = Math.max(scrollRect.y, cy);
-        const hitBot = Math.min(sheetBottom, cy + ultRowH);
-        if (hitBot > hitTop + 4) {
-          app.hits.addHit('battle-ult-btn', contentX, hitTop, arenaW, hitBot - hitTop, () => {
-            if (b.finished || !b.activeSpiritCard) return;
-            if (b.skillCharge >= 100) {
-              const res = app.engine.triggerBattleActiveSkill();
-              if (res.fired) {
-                lastObservedBattleCastCount = b.skillCastCount;
-                app.audio.playUltCast();
-                if (res.perfectCounter) {
-                  app.audio.playJackpot();
-                  app.spawnParticles(
-                    contentX + arenaW * 0.5,
-                    cy - 40,
-                    24,
-                    ['#fef08a', '#fbbf24', '#ef4444', '#ffffff'],
-                    150
-                  );
-                } else {
-                  app.spawnParticles(
-                    contentX + arenaW * 0.5,
-                    cy + ultRowH * 0.5,
-                    14,
-                    ['#fde047', '#f59e0b'],
-                    110
-                  );
-                }
-                app.markDirty();
-              }
-            } else {
-              b.skillCharge = Math.min(100, b.skillCharge + 6);
-              if (b.skillCharge >= 100) {
-                b.autoCastTimer = 2.5;
-              }
-              app.audio.playClick();
-              app.spawnParticles(contentX + arenaW * 0.5, cy + ultRowH * 0.5, 6, ['#fde047', '#f59e0b'], 70);
-              app.markDirty();
-            }
-          });
+    const comboPrefix =
+      b.comboPartnerCard && b.comboBondName
+        ? `🔗 ${app.t(b.comboBondName)} +${Math.round((b.comboBonusPct ?? 0.3) * 100)}% · `
+        : '';
+    const statusText = b.finished
+      ? `✦ ${skillLabel} · ×${b.skillCastCount}`
+      : isPerfect
+      ? app.tr('war.perfect_counter_cta')
+      : isCharged
+      ? `${comboPrefix}${app.tr('war.ult_ready_cta', { sec: Math.max(0.1, b.autoCastTimer).toFixed(1) })}`
+      : `✦ ${comboPrefix}${skillLabel} · ${app.tr('war.ult_charging')}`;
+
+    txt(ctx, statusText, contentX + 11, cy + 16, 900, isPerfect ? 11.2 : 10.2, isPerfect ? '#fef9c3' : '#fef3c7', 'left', 'middle', arenaW - 64);
+    txt(ctx, isPerfect ? '1.6×!' : `${Math.round(b.skillCharge)}%`, contentX + arenaW - 11, cy + 16, 900, 10.5, isPerfect ? '#ffffff' : isCharged ? '#fef08a' : '#fbbf24', 'right');
+    drawBar(
+      ctx,
+      contentX + 11,
+      cy + 31,
+      arenaW - 22,
+      8,
+      Math.max(0, Math.min(1, b.skillCharge / 100)),
+      'rgba(0,0,0,0.28)',
+      isPerfect ? ['#fef08a', '#ffffff'] : isCharged ? ['#fde047', '#f59e0b'] : ['#f59e0b', '#fbbf24']
+    );
+
+    if (!b.finished) {
+      addClippedHit(app, 'battle-ult-btn', contentX, cy, arenaW, ultRowH, scrollRect.y, sheetBottom, () => {
+        if (b.finished || !b.activeSpiritCard) return;
+        if (b.skillCharge >= 100) {
+          const res = app.engine.triggerBattleActiveSkill();
+          if (!res.fired) return;
+          lastObservedBattleCastCount = b.skillCastCount;
+          app.audio.playUltCast();
+          if (res.perfectCounter) {
+            app.audio.playJackpot();
+            app.spawnParticles(contentX + arenaW * 0.5, cy - 40, 24, ['#fef08a', '#fbbf24', '#ef4444', '#ffffff'], 150);
+          } else {
+            app.spawnParticles(contentX + arenaW * 0.5, cy + ultRowH * 0.5, 14, ['#fde047', '#f59e0b'], 110);
+          }
+        } else {
+          b.skillCharge = Math.min(100, b.skillCharge + 6);
+          if (b.skillCharge >= 100) b.autoCastTimer = 2.5;
+          app.audio.playClick();
+          app.spawnParticles(contentX + arenaW * 0.5, cy + ultRowH * 0.5, 6, ['#fde047', '#f59e0b'], 70);
         }
-      }
+        app.markDirty();
+      });
     }
-    cy += ultRowH + 10;
+  }
+  cy += ultRowH + 10;
 
-    // Crisp Victory / Defeat Summary Card + Bulletproof Return CTA (tapping card OR button dismisses cleanly!)
-    if (b.finished) {
-      const dismissBattle = () => {
+  // Victory / Defeat Summary + Return CTA
+  if (b.finished) {
+    const boxH = summaryH - 50;
+    drawShadowCard(ctx, contentX, cy, arenaW, boxH, {
+      bg: b.won ? '#f0fdf4' : '#fff5f5',
+      borderColor: b.won ? '#86efac' : '#fca5a5',
+      borderWidth: 1.4,
+      radius: 10,
+      shadowBlur: 0,
+    });
+    txt(ctx, app.tr(b.won ? 'war.victory' : 'war.defeat'), contentX + 10, cy + 9, 900, 13, b.won ? '#15803d' : '#b91c1c', 'left', 'top');
+    let ly = cy + 28;
+    for (const ln of b.lines) {
+      ly += drawWrappedText(ctx, `• ${app.t(ln)}`, contentX + 10, ly, arenaW - 20, 14.5, {
+        color: '#334155',
+        font: fontSpec(600, 10.5),
+        maxLines: 3,
+      }) + 2;
+    }
+
+    const btnY = cy + boxH + 10;
+    const btnH = 42;
+    drawGlossyButton(ctx, contentX, btnY, arenaW, btnH, {
+      label: app.tr('war.return'),
+      colors: b.won ? ['#16a34a', '#15803d'] : ['#df9323', '#b86c0e'],
+      textColor: '#ffffff',
+      borderColor: b.won ? 'rgba(187, 247, 208, 0.85)' : 'rgba(254, 240, 138, 0.75)',
+      glowColor: b.won ? 'rgba(22, 163, 74, 0.35)' : 'rgba(184, 108, 14, 0.35)',
+      glowBlur: 10,
+      radius: 11,
+      fontSize: 12.8,
+      fontWeight: 900,
+      vertical: true,
+    });
+
+    const hitTop = Math.max(scrollRect.y, cy - 4);
+    const hitBot = Math.min(sheetBottom, Math.max(btnY + btnH + 24, sheetBottom - 4));
+    if (hitBot > hitTop + 4) {
+      app.hits.addHit('battle-return-btn', padX, hitTop, innerW, hitBot - hitTop, () => {
         app.audio.playClick();
         app.engine.closeLiveBattle();
         app.scrolls.reset(WAR_SCROLL_KEY);
         app.saveNow(false);
         app.markDirty();
-      };
-
-      const boxH = summaryH - 50;
-      drawShadowCard(ctx, contentX, cy, arenaW, boxH, {
-        bg: b.won ? '#f0fdf4' : '#fff5f5',
-        borderColor: b.won ? '#86efac' : '#fca5a5',
-        borderWidth: 1.4,
-        radius: 10,
-        shadowBlur: 0,
       });
-
-      ctx.font = fontSpec(900, 13);
-      ctx.fillStyle = b.won ? '#15803d' : '#b91c1c';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(b.won ? app.tr('war.victory') : app.tr('war.defeat'), contentX + 10, cy + 9);
-
-      let ly = cy + 28;
-      for (const ln of b.lines) {
-        ly += drawWrappedText(ctx, `• ${app.t(ln)}`, contentX + 10, ly, arenaW - 20, 14.5, {
-          color: '#334155',
-          font: fontSpec(600, 10.5),
-          maxLines: 3,
-        });
-        ly += 2;
-      }
-
-      const btnY = cy + boxH + 10;
-      const btnH = 42;
-      drawGlossyButton(ctx, contentX, btnY, arenaW, btnH, {
-        label: app.tr('war.return'),
-        colors: b.won ? ['#16a34a', '#15803d'] : ['#df9323', '#b86c0e'],
-        textColor: '#ffffff',
-        borderColor: b.won ? 'rgba(187, 247, 208, 0.85)' : 'rgba(254, 240, 138, 0.75)',
-        glowColor: b.won ? 'rgba(22, 163, 74, 0.35)' : 'rgba(184, 108, 14, 0.35)',
-        glowBlur: 12,
-        radius: 11,
-        fontSize: 12.8,
-        fontWeight: 900,
-        vertical: true,
-      });
-
-      // Generous dismiss hit target covering summary card, RETURN button, and lower sheet area so taps NEVER miss!
-      const hitTop = Math.max(scrollRect.y, cy - 4);
-      const hitBot = Math.min(sheetBottom, Math.max(btnY + btnH + 24, sheetBottom - 4));
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit('battle-return-btn', padX, hitTop, innerW, hitBot - hitTop, dismissBattle);
-      }
     }
+  }
 
-    app.scrolls.drawScrollbar(ctx, WAR_SCROLL_KEY);
-    ctx.restore();
-    strokeRoundRect(ctx, 0.5, sheetTop + 0.5, vw - 1, sheetH, [6, 6, 0, 0], 'rgba(212, 162, 76, 0.55)', 1);
+  app.scrolls.drawScrollbar(ctx, WAR_SCROLL_KEY);
+  ctx.restore();
+  strokeRoundRect(ctx, 0.5, sheetTop + 0.5, vw - 1, sheetH, [6, 6, 0, 0], 'rgba(212, 162, 76, 0.55)', 1);
+}
+
+export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
+  const { width: vw } = app.viewport;
+  const { sheetTop, sheetBottom, sheetH } = getDrawerMetrics(app);
+  const s = app.state;
+
+  if (!s.liveBattle) {
+    liveBattleArenaSlot.visible = false;
+    lastObservedBattleCastCount = 0;
+    lastObservedEnemyUltCount = 0;
+    if (s.rivalBoard.length === 0) s.rivalBoard = generateRivalBoard(s.ageIndex, app.engine.getArmyPower());
+    else app.engine.syncRivalBoardScale();
+  }
+
+  drawShadowCard(ctx, 0, sheetTop, vw, sheetH, {
+    bg: UI_COLORS.sheetBg,
+    borderColor: '#B8893A',
+    borderWidth: 1.4,
+    radius: [6, 6, 0, 0],
+    shadowColor: 'rgba(10, 6, 3, 0.45)',
+    shadowBlur: 14,
+    shadowOffsetY: -4,
+  });
+  app.hits.addHit('war-sheet-bg', 0, sheetTop, vw, sheetH, () => {});
+
+  const padX = 12;
+  const innerW = vw - padX * 2;
+  const scrollRect = { x: 0, y: sheetTop + 2, w: vw, h: sheetH - 2 };
+
+  if (s.liveBattle) {
+    renderLiveBattle(ctx, app, sheetTop, sheetBottom, sheetH, padX, innerW, scrollRect);
     return;
   }
 
-  // =========================================================================
-  // MODE A: HD-2D PIXEL CAMPAIGN MAP + FORMATION SELECTOR + RIVAL STRONGHOLDS
-  // =========================================================================
+  // MODE A: Campaign Map + Formation Selector + Rival Strongholds
   const mapH = Math.round((innerW * WAR_MAP_H) / WAR_MAP_W);
-  const activeSpiritForLayout = app.engine.getActiveBattleSpirit();
-  const powerCardH = activeSpiritForLayout ? 68 : 76;
+  const activeSpirit = app.engine.getActiveBattleSpirit();
+  const powerCardH = activeSpirit ? 68 : 76;
   const formH = 56;
   const sectionRowH = 28;
   const rivalGap = 8;
   const adsEnabled = isRewardedAdUiEnabled();
   const adRowH = adsEnabled ? 40 : 0;
-  const rivalCardHeightOf = (r: RivalPolisDef) => (r.isGreatEmpire ? 138 : 112);
-  const rivalsTotalH = s.rivalBoard.reduce((acc, r) => acc + rivalCardHeightOf(r) + rivalGap, 0);
-
-  const totalContentH =
-    12 +
-    mapH +
-    10 +
-    powerCardH +
-    9 +
-    formH +
-    10 +
-    sectionRowH +
-    8 +
-    rivalsTotalH +
-    (adsEnabled ? 6 + adRowH : 0) +
-    24;
+  const cardHeightOf = (r: RivalPolisDef) => (r.isGreatEmpire ? 138 : 112);
+  const rivalsTotalH = s.rivalBoard.reduce((acc, r) => acc + cardHeightOf(r) + rivalGap, 0);
+  const totalContentH = 12 + mapH + 10 + powerCardH + 9 + formH + 10 + sectionRowH + 8 + rivalsTotalH + (adsEnabled ? 6 + adRowH : 0) + 24;
 
   const scrollState = app.scrolls.configure(WAR_SCROLL_KEY, scrollRect, totalContentH);
   const cullTop = scrollRect.y - WAR_CULL_PAD;
   const cullBot = sheetBottom + WAR_CULL_PAD;
+  const inView = (y: number, h: number) => y + h >= cullTop && y <= cullBot;
 
   ctx.save();
   ctx.beginPath();
@@ -824,17 +699,13 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
 
   let curY = sheetTop + 12 - scrollState.offset;
 
-  // 1. Top Cached HD-2D Pixel Tactical Campaign Map (static base cached; lightweight 15Hz pulse overlay!)
-  const mapY = curY;
-  if (mapY + mapH >= cullTop && mapY <= cullBot) {
-    const staticSurf = ensureWarMapStaticSurface();
-    const surf = ensureWarMapSurface();
+  // 1. Tactical Campaign Map
+  if (inView(curY, mapH)) {
+    warMapStaticSurface = ensureSurf(warMapStaticSurface, WAR_MAP_W, WAR_MAP_H);
+    warMapSurface = ensureSurf(warMapSurface, WAR_MAP_W, WAR_MAP_H);
     const rivalSig = s.rivalBoard
       .slice(0, 3)
-      .map(
-        (r) =>
-          `${r.id}:${r.tier}:${r.formation}:${r.isGreatEmpire ? 1 : 0}:${r.enemyGeneralId || ''}:${r.conquered ? 1 : 0}:${r.diplomacy?.tradeActive ? 1 : 0}`
-      )
+      .map((r) => `${r.id}:${r.tier}:${r.formation}:${r.isGreatEmpire ? 1 : 0}:${r.enemyGeneralId || ''}:${r.conquered ? 1 : 0}:${r.diplomacy?.tradeActive ? 1 : 0}`)
       .join(',');
     const staticKey = `${rivalSig}|${app.selectedFormation}|${app.lang}|${app.assets.loadedCount}`;
     const staticChanged = staticKey !== lastWarMapStaticKey;
@@ -843,15 +714,13 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       const enemyPortraits: Record<string, HTMLImageElement | HTMLCanvasElement | null> = {};
       for (const r of s.rivalBoard) {
         if (r.isGreatEmpire && r.enemyGeneralId) {
-          const genCard = buildEnemyGeneralCard(r.enemyGeneralId);
-          if (genCard) {
-            enemyPortraits[r.enemyGeneralId] = app.getPortraitCanvas(genCard, 'headshot');
-          }
+          const gen = getEnemyGeneralCard(r.enemyGeneralId);
+          if (gen) enemyPortraits[r.enemyGeneralId] = app.getPortraitCanvas(gen, 'headshot');
         }
       }
-      staticSurf.ctx.clearRect(0, 0, WAR_MAP_W, WAR_MAP_H);
+      warMapStaticSurface.ctx.clearRect(0, 0, WAR_MAP_W, WAR_MAP_H);
       renderWarCampaignMapStatic(
-        staticSurf.ctx,
+        warMapStaticSurface.ctx,
         app.assets.get('continent_diorama'),
         s.rivalBoard,
         app.selectedFormation,
@@ -861,164 +730,108 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       );
     }
 
-    const pulseBucket = Math.floor(app.fx.timeSec * 15);
+    const pulseBucket = Math.floor(app.fx.timeSec * 12);
     if (staticChanged || pulseBucket !== lastWarMapPulseBucket) {
       lastWarMapPulseBucket = pulseBucket;
-      surf.ctx.clearRect(0, 0, WAR_MAP_W, WAR_MAP_H);
-      surf.ctx.imageSmoothingEnabled = false;
-      surf.ctx.drawImage(staticSurf.canvas, 0, 0);
-      renderWarCampaignMapPulseOverlay(surf.ctx, s.rivalBoard, app.selectedFormation, app.fx.timeSec);
+      warMapSurface.ctx.clearRect(0, 0, WAR_MAP_W, WAR_MAP_H);
+      warMapSurface.ctx.imageSmoothingEnabled = false;
+      warMapSurface.ctx.drawImage(warMapStaticSurface.canvas, 0, 0);
+      renderWarCampaignMapPulseOverlay(warMapSurface.ctx, s.rivalBoard, app.selectedFormation, app.fx.timeSec);
     }
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(24, 18, 10, 0.28)';
-    ctx.shadowBlur = 16;
-    ctx.shadowOffsetY = 6;
-    fillRoundRect(ctx, padX, mapY, innerW, mapH, 10, '#2a3b26');
-    ctx.restore();
-
+    fillRoundRect(ctx, padX, curY + 4, innerW, mapH, 10, 'rgba(24, 18, 10, 0.24)');
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.beginPath();
-    ctx.roundRect(padX, mapY, innerW, mapH, 10);
+    ctx.roundRect(padX, curY, innerW, mapH, 10);
     ctx.clip();
-    ctx.drawImage(surf.canvas, 0, 0, WAR_MAP_W, WAR_MAP_H, padX, mapY, innerW, mapH);
+    ctx.drawImage(warMapSurface.canvas, 0, 0, WAR_MAP_W, WAR_MAP_H, padX, curY, innerW, mapH);
 
-    // Compact top-right conquest progress pill inside map corner
     const conqueredOnBoard = s.rivalBoard.filter((r) => r.conquered).length;
     const pillTxt = `${conqueredOnBoard}/${Math.max(1, s.rivalBoard.length)} · ${s.conqueredCount}`;
     ctx.font = fontSpec(800, 9.2);
     const pillW = ctx.measureText(pillTxt).width + 26;
     const pillX = padX + innerW - pillW - 8;
-    const pillY = mapY + 8;
+    const pillY = curY + 8;
     drawGlassPill(ctx, pillX, pillY, pillW, 20, {
       bg: 'rgba(15, 23, 38, 0.86)',
       borderColor: 'rgba(251, 191, 36, 0.65)',
       radius: 8,
     });
     drawVectorIcon(ctx, 'sword', pillX + 11, pillY + 10, 10, '#fde047', 2);
-    ctx.fillStyle = '#fef3c7';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(pillTxt, pillX + 20, pillY + 10.5);
+    txt(ctx, pillTxt, pillX + 20, pillY + 10.5, 800, 9.2, '#fef3c7');
     ctx.restore();
 
-    drawPixelOrnamentFrame(ctx, padX, mapY, innerW, mapH, 'bronze', {
-      compact: true,
-      showFiligree: false,
-      showInnerLine: false,
-    });
+    drawPixelOrnamentFrame(ctx, padX, curY, innerW, mapH, 'bronze', { compact: true, showFiligree: false, showInnerLine: false });
 
-    // Clickable Rival Stronghold markers directly on the pixel map
     WAR_RIVAL_NODES.forEach((node, idx) => {
       const rival = s.rivalBoard[idx];
       if (!rival || rival.conquered) return;
       const sx = padX + (node.x / WAR_MAP_W) * innerW;
-      const sy = mapY + (node.y / WAR_MAP_H) * mapH;
-      const hitR = 28;
-      const hitTop = Math.max(scrollRect.y, sy - hitR);
-      const hitBot = Math.min(sheetBottom, sy + hitR);
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit(`war-map-node-${idx}`, sx - hitR, hitTop, hitR * 2, hitBot - hitTop, () => {
-          if (app.engine.startLiveBattle(rival.id, app.selectedFormation)) {
-            app.audio.playWarHorn();
-            app.scrolls.reset(WAR_SCROLL_KEY);
-          } else {
-            app.audio.playClick();
-          }
-        });
-      }
+      const sy = curY + (node.y / WAR_MAP_H) * mapH;
+      addClippedHit(app, `war-map-node-${idx}`, sx - 28, sy - 28, 56, 56, scrollRect.y, sheetBottom, () => {
+        if (app.engine.startLiveBattle(rival.id, app.selectedFormation)) {
+          app.audio.playWarHorn();
+          app.scrolls.reset(WAR_SCROLL_KEY);
+        } else {
+          app.audio.playClick();
+        }
+      });
     });
   }
   curY += mapH + 10;
 
-  // 2. Power, Strategos & SS Battle Spirit Summary Card
+  // 2. Power, Strategos & SS Battle Spirit Summary
   const myPower = app.engine.getArmyPower();
   const strategos = app.engine.getCouncilCard('general');
-  const activeSpirit = activeSpiritForLayout;
-
-  if (curY + powerCardH >= cullTop && curY <= cullBot) {
+  if (inView(curY, powerCardH)) {
     drawShadowCard(ctx, padX, curY, innerW, powerCardH, {
       bg: activeSpirit ? '#fffdf7' : '#ffffff',
       borderColor: activeSpirit ? '#f59e0b' : UI_COLORS.cardBorder,
       borderWidth: activeSpirit ? 1.4 : 1,
       radius: 13,
       shadowColor: 'rgba(32, 26, 16, 0.05)',
-      shadowBlur: 8,
+      shadowBlur: 6,
       shadowOffsetY: 2,
     });
-
-    const ordersW = 82;
-    const leftW = innerW - 20 - ordersW - 8;
+    const leftW = innerW - 110;
     const lx = padX + 11;
-
-    ctx.font = fontSpec(700, 8.8);
-    ctx.fillStyle = '#64748b';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(truncateText(ctx, app.tr('war.power_head'), leftW), lx, curY + 8);
-
-    const pwrStr = fmtCompact(myPower);
-    ctx.font = fontSpec(900, 15.5);
-    ctx.fillStyle = '#c93333';
-    ctx.fillText(pwrStr, lx, curY + 20);
+    txt(ctx, app.tr('war.power_head'), lx, curY + 8, 700, 8.8, '#64748b', 'left', 'top', leftW);
+    const pwrStr = formatNum(myPower);
+    txt(ctx, pwrStr, lx, curY + 20, 900, 15.5, '#c93333', 'left', 'top');
     const pwrW = ctx.measureText(pwrStr).width;
+    const stratStr = strategos ? ` · ${app.t(strategos.name)} ${strategos.currentAge}y` : ` · ${app.tr('war.militia')}`;
+    txt(ctx, stratStr, lx + pwrW, curY + 24, 700, 10.5, UI_COLORS.ink, 'left', 'top', Math.max(40, leftW - pwrW));
 
-    const stratStr = strategos
-      ? ` · ${app.t(strategos.name)} ${strategos.currentAge}y`
-      : ` · ${app.tr('war.militia')}`;
-    ctx.font = fontSpec(700, 10.5);
-    ctx.fillStyle = UI_COLORS.ink;
-    ctx.fillText(truncateText(ctx, stratStr, Math.max(40, leftW - pwrW)), lx + pwrW, curY + 24);
-
-    if (activeSpirit && activeSpirit.activeSkill) {
-      const skillLine = `✦ ${app.t(activeSpirit.name)} · ${app.t(activeSpirit.activeSkill.name)}`;
-      ctx.font = fontSpec(800, 9.4);
-      ctx.fillStyle = '#b45309';
-      ctx.fillText(truncateText(ctx, skillLine, leftW), lx, curY + 45);
+    if (activeSpirit?.activeSkill) {
+      txt(ctx, `✦ ${app.t(activeSpirit.name)} · ${app.t(activeSpirit.activeSkill.name)}`, lx, curY + 45, 800, 9.4, '#b45309', 'left', 'top', leftW);
     } else {
-      // Clear, motivating banner when player has no ascended SS Eternal Spirit yet
       fillRoundRect(ctx, lx, curY + 42, innerW - 22, 26, 7, '#fffbeb');
       strokeRoundRect(ctx, lx, curY + 42, innerW - 22, 26, 7, '#fcd34d', 1);
-      ctx.font = fontSpec(700, 8.6);
-      ctx.fillStyle = '#92400e';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        truncateText(ctx, `✦ ${app.tr('war.no_spirit_banner')}`, innerW - 34),
-        lx + 6,
-        curY + 55
-      );
-      ctx.textBaseline = 'top';
+      txt(ctx, `✦ ${app.tr('war.no_spirit_banner')}`, lx + 6, curY + 55, 700, 8.6, '#92400e', 'left', 'middle', innerW - 34);
     }
 
-    // Right Orders Column
     const rx = padX + innerW - 11;
-    ctx.textAlign = 'right';
-    ctx.font = fontSpec(900, 11);
-    ctx.fillStyle = '#9a5d0a';
-    ctx.fillText(
-      app.tr('war.orders', { cur: s.warOrders, max: s.maxWarOrders }),
+    txt(ctx, app.tr('war.orders', { cur: s.warOrders, max: s.maxWarOrders }), rx, curY + 14, 900, 11, '#9a5d0a', 'right', 'top');
+    txt(
+      ctx,
+      s.warOrders < s.maxWarOrders ? app.tr('war.orders_regen', { sec: s.warOrderRegenSec }) : app.tr('war.orders_full'),
       rx,
-      curY + 14
-    );
-    ctx.font = fontSpec(600, 9.2);
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(
-      s.warOrders < s.maxWarOrders
-        ? app.tr('war.orders_regen', { sec: s.warOrderRegenSec })
-        : app.tr('war.orders_full'),
-      rx,
-      curY + 29
+      curY + 29,
+      600,
+      9.2,
+      '#64748b',
+      'right',
+      'top'
     );
   }
   curY += powerCardH + 9;
 
-  // 3. 3-Column Formation Selector Strip (Rock-Paper-Scissors ±35% + Distinct Perks)
-  const formGap = 6;
-  const formW = (innerW - formGap * 2) / 3;
-  if (curY + formH >= cullTop && curY <= cullBot) {
+  // 3. Formation Selector Strip
+  const formW = (innerW - 12) / 3;
+  if (inView(curY, formH)) {
     FORMATIONS.forEach((f, idx) => {
-      const fx = padX + idx * (formW + formGap);
+      const fx = padX + idx * (formW + 6);
       const active = app.selectedFormation === f.id;
       drawShadowCard(ctx, fx, curY, formW, formH, {
         bg: active ? '#fff7e6' : '#ffffff',
@@ -1026,145 +839,79 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         borderWidth: active ? 1.8 : 1.2,
         radius: 10,
         shadowColor: active ? 'rgba(217, 119, 6, 0.20)' : 'rgba(32, 26, 16, 0.04)',
-        shadowBlur: active ? 8 : 4,
+        shadowBlur: active ? 6 : 3,
         shadowOffsetY: 2,
       });
-
       const cx = fx + formW * 0.5;
-      drawVectorIcon(
-        ctx,
-        FORMATION_ICON[f.id],
-        cx,
-        curY + 13,
-        14,
-        active ? '#9a5d0a' : '#64748b',
-        2.1
-      );
-
-      ctx.font = fontSpec(800, 9.8);
-      ctx.fillStyle = active ? '#9a5d0a' : UI_COLORS.ink;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, app.t(f.name), formW - 10), cx, curY + 29);
-
-      ctx.font = fontSpec(700, 8.0);
-      ctx.fillStyle = active ? '#b45309' : '#64748b';
-      ctx.fillText(truncateText(ctx, app.t(f.desc), formW - 8), cx, curY + 44);
-
-      const hitTop = Math.max(scrollRect.y, curY);
-      const hitBot = Math.min(sheetBottom, curY + formH);
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit(`war-form-${f.id}`, fx, hitTop, formW, hitBot - hitTop, () => {
-          app.audio.playFormationSelect();
-          app.selectedFormation = f.id;
-          app.markDirty();
-        });
-      }
+      drawVectorIcon(ctx, FORMATION_ICON[f.id], cx, curY + 13, 14, active ? '#9a5d0a' : '#64748b', 2.1);
+      txt(ctx, app.t(f.name), cx, curY + 29, 800, 9.8, active ? '#9a5d0a' : UI_COLORS.ink, 'center', 'middle', formW - 10);
+      txt(ctx, app.t(f.desc), cx, curY + 44, 700, 8.0, active ? '#b45309' : '#64748b', 'center', 'middle', formW - 8);
+      addClippedHit(app, `war-form-${f.id}`, fx, curY, formW, formH, scrollRect.y, sheetBottom, () => {
+        app.audio.playFormationSelect();
+        app.selectedFormation = f.id;
+        app.markDirty();
+      });
     });
   }
   curY += formH + 10;
 
-  // 4. Section Title + Scout Refresh Button
-  if (curY + sectionRowH >= cullTop && curY <= cullBot) {
+  // 4. Section Title + Scout Refresh
+  if (inView(curY, sectionRowH)) {
     const scoutLabel = app.tr('war.scout', { left: s.scoutRefreshesFree });
     ctx.font = fontSpec(800, 10.5);
     const scoutW = Math.max(72, ctx.measureText(scoutLabel).width + 20);
     const scoutX = padX + innerW - scoutW;
     const scoutDisabled = s.scoutRefreshesFree <= 0;
-
-    ctx.font = fontSpec(800, 9.8);
-    ctx.fillStyle = '#6b5a3e';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      truncateText(ctx, app.tr('war.map_hint'), scoutX - padX - 8),
-      padX,
-      curY + sectionRowH * 0.5
-    );
-
-    drawLinearPill(
-      ctx,
-      scoutX,
-      curY + 1,
-      scoutW,
-      26,
-      scoutDisabled ? ['#e2e8f0', '#cbd5e1'] : ['#18202f', '#0f172a'],
-      { radius: 8 }
-    );
-    ctx.font = fontSpec(800, 10.5);
-    ctx.fillStyle = scoutDisabled ? '#94a3b8' : '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(scoutLabel, scoutX + scoutW * 0.5, curY + 14.5);
-
+    txt(ctx, app.tr('war.map_hint'), padX, curY + sectionRowH * 0.5, 800, 9.8, '#6b5a3e', 'left', 'middle', scoutX - padX - 8);
+    drawLinearPill(ctx, scoutX, curY + 1, scoutW, 26, scoutDisabled ? ['#e2e8f0', '#cbd5e1'] : ['#18202f', '#0f172a'], { radius: 8 });
+    txt(ctx, scoutLabel, scoutX + scoutW * 0.5, curY + 14.5, 800, 10.5, scoutDisabled ? '#94a3b8' : '#ffffff', 'center');
     if (!scoutDisabled) {
-      const hitTop = Math.max(scrollRect.y, curY);
-      const hitBot = Math.min(sheetBottom, curY + sectionRowH);
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit('war-scout-free', scoutX, hitTop, scoutW, hitBot - hitTop, () => {
-          app.audio.playClick();
-          app.engine.scoutRefreshRivals(false);
-        });
-      }
+      addClippedHit(app, 'war-scout-free', scoutX, curY, scoutW, sectionRowH, scrollRect.y, sheetBottom, () => {
+        app.audio.playClick();
+        app.engine.scoutRefreshRivals(false);
+      });
     }
   }
   curY += sectionRowH + 8;
 
-  // 5. Rival Stronghold Cards — Standard Frontier Rivals + 👑 GREAT EMPIRE Boss Card with Enemy General Portrait & Skill!
+  // 5. Rival Stronghold Cards + Diplomacy Strip
   const hasGrandTactics = app.engine.getPolicyBonus('counter_double') > 0;
+  const tradeCount = app.engine.getActiveTradeRouteCount();
+  const maxTrades = app.engine.getMaxTradeRoutes();
+  const pactCost = app.engine.getResearchPactCost();
 
-  for (let i = 0; i < s.rivalBoard.length; i++) {
-    const r = s.rivalBoard[i];
-    const cardH = rivalCardHeightOf(r);
+  s.rivalBoard.forEach((r, i) => {
+    const cardH = cardHeightOf(r);
     const ry = curY;
-    if (ry + cardH >= cullTop && ry <= cullBot) {
+    if (inView(ry, cardH)) {
       const isEmpire = Boolean(r.isGreatEmpire);
       const enemyForm = FORMATIONS.find((f) => f.id === r.formation) ?? FORMATIONS[0];
       const counter = evaluateFormationCounter(app.selectedFormation, r.formation, hasGrandTactics);
-      const isWinCounter = counter.state === 'advantage';
-      const isLoseCounter = counter.state === 'disadvantage';
+      const isWin = counter.state === 'advantage';
+      const isLose = counter.state === 'disadvantage';
       const effectiveMy = Math.round(myPower * counter.mul);
       const barPct = Math.max(0.12, Math.min(0.92, effectiveMy / Math.max(1, effectiveMy + r.power)));
 
       ctx.save();
       if (r.conquered) ctx.globalAlpha = 0.6;
-
       drawShadowCard(ctx, padX, ry, innerW, cardH, {
-        bg:
-          isEmpire && !r.conquered
-            ? '#fff7f2'
-            : isWinCounter && !r.conquered
-            ? '#f4fdf7'
-            : r.tier === 'boss' && !r.conquered
-            ? '#faf5ff'
-            : '#ffffff',
-        borderColor:
-          isEmpire && !r.conquered
-            ? '#dc2626'
-            : isWinCounter && !r.conquered
-            ? '#22c55e'
-            : r.tier === 'boss' && !r.conquered
-            ? '#a855f7'
-            : '#e2d8c5',
-        borderWidth: isEmpire ? 2.0 : 1.5,
+        bg: !r.conquered ? (isEmpire ? '#fff7f2' : isWin ? '#f4fdf7' : r.tier === 'boss' ? '#faf5ff' : '#ffffff') : '#ffffff',
+        borderColor: !r.conquered ? (isEmpire ? '#dc2626' : isWin ? '#22c55e' : r.tier === 'boss' ? '#a855f7' : '#e2d8c5') : '#e2d8c5',
+        borderWidth: isEmpire ? 2 : 1.5,
         radius: 13,
         shadowColor: isEmpire ? 'rgba(185, 28, 28, 0.14)' : 'rgba(32, 26, 16, 0.06)',
-        shadowBlur: isEmpire ? 12 : 9,
+        shadowBlur: isEmpire ? 8 : 6,
         shadowOffsetY: 3,
       });
 
-      // Left Crest or Enemy General HD-2D Pixel Portrait for Great Empires!
       const mainAreaH = cardH - 34;
       const crestSize = isEmpire ? 54 : 42;
       const crestX = padX + 9;
       const crestY = ry + (mainAreaH - crestSize) * 0.5;
       if (isEmpire && r.enemyGeneralId) {
-        const genCard = buildEnemyGeneralCard(r.enemyGeneralId);
+        const genCard = getEnemyGeneralCard(r.enemyGeneralId);
         const genPortrait = genCard ? app.getPortraitCanvas(genCard, 'headshot') : null;
-        drawLinearPill(ctx, crestX - 2, crestY - 2, crestSize + 4, crestSize + 4, ['#f59e0b', '#b91c1c'], {
-          radius: 10,
-          vertical: true,
-        });
+        drawLinearPill(ctx, crestX - 2, crestY - 2, crestSize + 4, crestSize + 4, ['#f59e0b', '#b91c1c'], { radius: 10, vertical: true });
         if (genPortrait) {
           ctx.save();
           ctx.imageSmoothingEnabled = false;
@@ -1176,23 +923,13 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         } else {
           drawRivalCrest(ctx, crestX, crestY, crestSize, r.tier, r.formation);
         }
-        // Mini formation pip on bottom-right corner of general portrait
         fillRoundRect(ctx, crestX + crestSize - 17, crestY + crestSize - 17, 17, 17, 5, '#7f1d1d');
         strokeRoundRect(ctx, crestX + crestSize - 17, crestY + crestSize - 17, 17, 17, 5, '#fde047', 1);
-        drawVectorIcon(
-          ctx,
-          FORMATION_ICON[r.formation],
-          crestX + crestSize - 8.5,
-          crestY + crestSize - 8.5,
-          10,
-          '#fef08a',
-          1.9
-        );
+        drawVectorIcon(ctx, FORMATION_ICON[r.formation], crestX + crestSize - 8.5, crestY + crestSize - 8.5, 10, '#fef08a', 1.9);
       } else {
         drawRivalCrest(ctx, crestX, crestY, crestSize, r.tier, r.formation);
       }
 
-      // STRICT Reserved Right Action Column (`btnW = 68`, 10px gutter to middle text!)
       const btnW = 68;
       const btnH = isEmpire ? 36 : 32;
       const btnX = padX + innerW - 9 - btnW;
@@ -1200,24 +937,12 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       const btnDisabled = Boolean(r.conquered) || s.warOrders <= 0;
 
       drawGlossyButton(ctx, btnX, btnY, btnW, btnH, {
-        label: r.conquered ? app.tr('war.conquered') : app.tr('war.fight'),
-        colors: r.conquered
-          ? ['#22c55e', '#15803d']
-          : isEmpire
-          ? ['#dc2626', '#7f1d1d']
-          : r.tier === 'boss'
-          ? ['#7c3aed', '#581c87']
-          : ['#dc2626', '#b91c1c'],
+        label: app.tr(r.conquered ? 'war.conquered' : 'war.fight'),
+        colors: r.conquered ? ['#22c55e', '#15803d'] : isEmpire ? ['#dc2626', '#7f1d1d'] : r.tier === 'boss' ? ['#7c3aed', '#581c87'] : ['#dc2626', '#b91c1c'],
         textColor: isEmpire && !r.conquered ? '#fef08a' : '#ffffff',
-        borderColor: r.conquered
-          ? 'rgba(187, 247, 208, 0.8)'
-          : isEmpire
-          ? 'rgba(253, 224, 71, 0.92)'
-          : r.tier === 'boss'
-          ? 'rgba(253, 224, 71, 0.72)'
-          : 'rgba(254, 202, 202, 0.65)',
+        borderColor: r.conquered ? 'rgba(187, 247, 208, 0.8)' : isEmpire ? 'rgba(253, 224, 71, 0.92)' : r.tier === 'boss' ? 'rgba(253, 224, 71, 0.72)' : 'rgba(254, 202, 202, 0.65)',
         glowColor: r.conquered ? undefined : isEmpire ? 'rgba(220, 38, 38, 0.42)' : 'rgba(220, 38, 38, 0.30)',
-        glowBlur: r.conquered ? 0 : isEmpire ? 10 : 8,
+        glowBlur: r.conquered ? 0 : isEmpire ? 8 : 6,
         radius: 8,
         fontSize: 10.8,
         fontWeight: 900,
@@ -1225,161 +950,76 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
         vertical: true,
       });
 
-      // Middle Column: strictly clipped & measured inside [infoX .. btnX - 10]
       const infoX = crestX + crestSize + 9;
       const infoW = Math.max(84, btnX - 10 - infoX);
-
       ctx.save();
       ctx.beginPath();
       ctx.rect(infoX, ry + 4, infoW, mainAreaH - 6);
       ctx.clip();
 
-      const counterTxt = isWinCounter
-        ? app.tr('war.counter_win', { pct: counter.pct })
-        : isLoseCounter
-        ? app.tr('war.counter_lose')
-        : app.tr('war.counter_even');
-      const counterCol = isWinCounter ? '#15803d' : isLoseCounter ? '#dc2626' : '#64748b';
+      const counterTxt = isWin ? app.tr('war.counter_win', { pct: counter.pct }) : app.tr(isLose ? 'war.counter_lose' : 'war.counter_even');
+      const counterCol = isWin ? '#15803d' : isLose ? '#dc2626' : '#64748b';
+      const rivalName = r.conquered ? `${app.t(r.name)} ✓` : app.t(r.name);
+      const foeVal = formatNum(r.power);
+      const rewTxt = app.tr('war.reward_line', { gold: r.rewardGold, packs: r.rewardPacks, tribute: r.rewardTributePerSec });
 
       if (isEmpire) {
-        // Line 1: GREAT EMPIRE pill + Empire Name + Counter badge
         const empTag = `★ ${app.tr('war.great_empire_tag')}`;
         ctx.font = fontSpec(900, 7.8);
         const tagW = Math.min(98, ctx.measureText(empTag).width + 12);
-        drawLinearPill(ctx, infoX, ry + 8, tagW, 14, ['#b91c1c', '#7f1d1d'], {
-          radius: 4,
-          borderColor: '#f59e0b',
-          borderWidth: 1,
-        });
-        ctx.fillStyle = '#fef08a';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, empTag, tagW - 4), infoX + tagW * 0.5, ry + 15.5);
+        drawLinearPill(ctx, infoX, ry + 8, tagW, 14, ['#b91c1c', '#7f1d1d'], { radius: 4, borderColor: '#f59e0b', borderWidth: 1 });
+        txt(ctx, empTag, infoX + tagW * 0.5, ry + 15.5, 900, 7.8, '#fef08a', 'center', 'middle', tagW - 4);
+        txt(ctx, counterTxt, infoX + infoW, ry + 15.5, 800, 8.4, counterCol, 'right', 'middle', infoW * 0.42);
 
-        ctx.font = fontSpec(800, 8.4);
-        const badgeW = Math.min(infoW * 0.42, ctx.measureText(counterTxt).width + 2);
-        ctx.fillStyle = counterCol;
-        ctx.textAlign = 'right';
-        ctx.fillText(truncateText(ctx, counterTxt, badgeW), infoX + infoW, ry + 15.5);
-
-        // Line 2: Empire Name + FOE Power
-        const foeVal = fmtCompact(r.power);
         ctx.font = fontSpec(900, 9.6);
         const foeValW = ctx.measureText(foeVal).width;
-        ctx.fillStyle = '#dc2626';
-        ctx.textAlign = 'right';
-        ctx.fillText(foeVal, infoX + infoW, ry + 32);
+        txt(ctx, foeVal, infoX + infoW, ry + 32, 900, 9.6, '#dc2626', 'right');
+        txt(ctx, rivalName, infoX, ry + 32, 900, 11.4, '#7f1d1d', 'left', 'middle', Math.max(44, infoW - foeValW - 6));
 
-        const rivalName = r.conquered ? `${app.t(r.name)} ✓` : app.t(r.name);
-        ctx.font = fontSpec(900, 11.4);
-        ctx.fillStyle = '#7f1d1d';
-        ctx.textAlign = 'left';
-        ctx.fillText(truncateText(ctx, rivalName, Math.max(44, infoW - foeValW - 6)), infoX, ry + 32);
-
-        // Line 3: Named Enemy General & Title + Enemy Formation
         const genName = r.enemyGeneralName ? app.t(r.enemyGeneralName) : '';
         const genTitle = r.enemyGeneralTitle ? app.t(r.enemyGeneralTitle) : '';
         const genLine = `${app.tr('war.enemy_general_prefix')}: ${genName}${genTitle ? ` · ${genTitle}` : ''} (${app.t(enemyForm.name)})`;
-        ctx.font = fontSpec(700, 8.8);
-        ctx.fillStyle = '#475569';
-        ctx.textAlign = 'left';
-        ctx.fillText(truncateText(ctx, genLine, infoW), infoX, ry + 48);
+        txt(ctx, genLine, infoX, ry + 48, 700, 8.8, '#475569', 'left', 'middle', infoW);
 
-        // Line 4: Enemy Signature Skill Preview Pill!
-        const skName = r.enemySkillName ? app.t(r.enemySkillName) : '';
         const sep = app.lang === 'zh' ? '：' : ': ';
-        const skLine = `✦ ${app.tr('war.enemy_skill_prefix')}${sep}${skName}`;
+        const skLine = `✦ ${app.tr('war.enemy_skill_prefix')}${sep}${r.enemySkillName ? app.t(r.enemySkillName) : ''}`;
         fillRoundRect(ctx, infoX, ry + 57, infoW, 16, 5, '#fef2f2');
         strokeRoundRect(ctx, infoX, ry + 57, infoW, 16, 5, '#fca5a5', 0.9);
-        ctx.font = fontSpec(800, 8.6);
-        ctx.fillStyle = '#b91c1c';
-        ctx.fillText(truncateText(ctx, skLine, infoW - 8), infoX + 5, ry + 65.5);
+        txt(ctx, skLine, infoX + 5, ry + 65.5, 800, 8.6, '#b91c1c', 'left', 'middle', infoW - 8);
 
-        // Line 5: Power VS Bar + Generous Great Empire Loot Preview
-        const pBarY = ry + 78;
-        fillRoundRect(ctx, infoX, pBarY, infoW, 4.5, 2, '#fecaca');
-        drawLinearPill(ctx, infoX, pBarY, Math.max(8, infoW * barPct), 4.5, ['#2563eb', '#38bdf8'], {
-          radius: 2,
-        });
-
-        const rewTxt = app.tr('war.reward_line', {
-          gold: r.rewardGold,
-          packs: r.rewardPacks,
-          tribute: r.rewardTributePerSec,
-        });
-        ctx.font = fontSpec(800, 9.0);
-        ctx.fillStyle = '#b45309';
-        ctx.fillText(truncateText(ctx, rewTxt, infoW), infoX, ry + 92);
+        drawBar(ctx, infoX, ry + 78, infoW, 4.5, barPct, '#fecaca', ['#2563eb', '#38bdf8'], 2);
+        txt(ctx, rewTxt, infoX, ry + 92, 800, 9.0, '#b45309', 'left', 'middle', infoW);
       } else {
-        // Standard Frontier Rival Card (4 crisp lines)
         ctx.font = fontSpec(800, 8.8);
         const badgeW = Math.min(infoW * 0.46, ctx.measureText(counterTxt).width + 2);
-        ctx.fillStyle = counterCol;
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, counterTxt, badgeW), infoX + infoW, ry + 15);
+        txt(ctx, counterTxt, infoX + infoW, ry + 15, 800, 8.8, counterCol, 'right', 'middle', badgeW);
+        txt(ctx, rivalName, infoX, ry + 15, 900, 11.4, UI_COLORS.ink, 'left', 'middle', Math.max(40, infoW - badgeW - 6));
 
-        const nameMaxW = Math.max(40, infoW - badgeW - 6);
-        const rivalName = r.conquered ? `${app.t(r.name)} ✓` : app.t(r.name);
-        ctx.font = fontSpec(900, 11.4);
-        ctx.fillStyle = UI_COLORS.ink;
-        ctx.textAlign = 'left';
-        ctx.fillText(truncateText(ctx, rivalName, nameMaxW), infoX, ry + 15);
-
-        const diffKey =
-          r.tier === 'easy'
-            ? 'war.diff_easy'
-            : r.tier === 'boss'
-            ? 'war.diff_boss'
-            : 'war.diff_balanced';
-        const diffTxt = app.tr(diffKey);
+        const diffTxt = app.tr(r.tier === 'easy' ? 'war.diff_easy' : r.tier === 'boss' ? 'war.diff_boss' : 'war.diff_balanced');
         const diffBg = r.tier === 'easy' ? '#dcfce7' : r.tier === 'boss' ? '#f3e8ff' : '#fef3c7';
         const diffFg = r.tier === 'easy' ? '#15803d' : r.tier === 'boss' ? '#7e22ce' : '#b45309';
-
         ctx.font = fontSpec(800, 8.2);
         const diffW = Math.min(58, ctx.measureText(diffTxt).width + 10);
         fillRoundRect(ctx, infoX, ry + 24, diffW, 14, 4, diffBg);
-        ctx.fillStyle = diffFg;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, diffTxt, diffW - 4), infoX + diffW * 0.5, ry + 31.5);
+        txt(ctx, diffTxt, infoX + diffW * 0.5, ry + 31.5, 800, 8.2, diffFg, 'center', 'middle', diffW - 4);
 
         const metaX = infoX + diffW + 5;
         const metaMaxW = Math.max(36, infoX + infoW - metaX);
-        const foeVal = fmtCompact(r.power);
         ctx.font = fontSpec(800, 9.4);
         const foeValW = ctx.measureText(foeVal).width;
-        const foePrefix = `${app.t(enemyForm.name)} · `;
         ctx.font = fontSpec(600, 9.0);
-        const prefFit = truncateText(ctx, foePrefix, Math.max(24, metaMaxW - foeValW - 2));
+        const prefFit = truncateText(ctx, `${app.t(enemyForm.name)} · `, Math.max(24, metaMaxW - foeValW - 2));
         const prefW = ctx.measureText(prefFit).width;
-        ctx.fillStyle = '#64748b';
-        ctx.textAlign = 'left';
-        ctx.fillText(prefFit, metaX, ry + 31.5);
-        ctx.font = fontSpec(800, 9.5);
-        ctx.fillStyle = '#dc2626';
-        ctx.fillText(foeVal, metaX + prefW, ry + 31.5);
+        txt(ctx, prefFit, metaX, ry + 31.5, 600, 9.0, '#64748b');
+        txt(ctx, foeVal, metaX + prefW, ry + 31.5, 800, 9.5, '#dc2626');
 
-        const pBarY = ry + 43;
-        fillRoundRect(ctx, infoX, pBarY, infoW, 5, 2.5, '#fecaca');
-        drawLinearPill(ctx, infoX, pBarY, Math.max(8, infoW * barPct), 5, ['#2563eb', '#38bdf8'], {
-          radius: 2.5,
-        });
-
-        const rewTxt = app.tr('war.reward_line', {
-          gold: r.rewardGold,
-          packs: r.rewardPacks,
-          tribute: r.rewardTributePerSec,
-        });
-        ctx.font = fontSpec(700, 9.2);
-        ctx.fillStyle = '#b4690e';
-        ctx.fillText(truncateText(ctx, rewTxt, infoW), infoX, ry + 59);
+        drawBar(ctx, infoX, ry + 43, infoW, 5, barPct, '#fecaca', ['#2563eb', '#38bdf8'], 2.5);
+        txt(ctx, rewTxt, infoX, ry + 59, 700, 9.2, '#b4690e', 'left', 'middle', infoW);
       }
+      ctx.restore();
+      ctx.restore();
 
-      ctx.restore(); // end middle clip
-      ctx.restore(); // end conquered alpha
-
-      // ── CIV V DIPLOMACY ACTION STRIP (Attitude · Trade Caravan · Research Pact · Tribute) ──
+      // Civ V Diplomacy Action Strip
       const dip = r.diplomacy ?? {
         attitude: r.conquered ? 'vassal' : r.tier === 'easy' ? 'friendly' : 'guarded',
         tradeActive: false,
@@ -1390,222 +1030,104 @@ export function renderWarDrawer(ctx: CanvasRenderingContext2D, app: NativeAppCon
       const dipH = 26;
       const dipX = padX + 9;
       const dipW = innerW - 18;
-
       ctx.fillStyle = '#ece4d4';
       ctx.fillRect(dipX, dipY - 3, dipW, 1);
 
-      const attLabel =
-        dip.attitude === 'vassal'
-          ? app.lang === 'zh'
-            ? '附庸'
-            : 'Vassal'
-          : dip.attitude === 'friendly'
-          ? app.lang === 'zh'
-            ? '友好'
-            : 'Friendly'
-          : dip.attitude === 'hostile'
-          ? app.lang === 'zh'
-            ? '敌对'
-            : 'Hostile'
-          : app.lang === 'zh'
-          ? '戒备'
-          : 'Guarded';
-      const attBg =
-        dip.attitude === 'vassal'
-          ? '#dcfce7'
-          : dip.attitude === 'friendly'
-          ? '#e0f2fe'
-          : dip.attitude === 'hostile'
-          ? '#fee2e2'
-          : '#f1f5f9';
-      const attFg =
-        dip.attitude === 'vassal'
-          ? '#15803d'
-          : dip.attitude === 'friendly'
-          ? '#0369a1'
-          : dip.attitude === 'hostile'
-          ? '#b91c1c'
-          : '#475569';
-
+      const att = ATT_META[dip.attitude] ?? ATT_META.guarded;
       const attW = 46;
-      fillRoundRect(ctx, dipX, dipY + 2, attW, dipH - 4, 6, attBg);
-      ctx.font = fontSpec(800, 8.3);
-      ctx.fillStyle = attFg;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, attLabel, attW - 4), dipX + attW * 0.5, dipY + dipH * 0.5);
+      fillRoundRect(ctx, dipX, dipY + 2, attW, dipH - 4, 6, att.bg);
+      txt(ctx, app.lang === 'zh' ? att.zh : att.en, dipX + attW * 0.5, dipY + dipH * 0.5, 800, 8.3, att.fg, 'center', 'middle', attW - 4);
 
-      const dGap = 4;
       const actX0 = dipX + attW + 5;
-      const actW = (dipX + dipW - actX0 - dGap * 2) / 3;
-      const tradeCount = app.engine.getActiveTradeRouteCount();
-      const maxTrades = app.engine.getMaxTradeRoutes();
+      const actW = (dipX + dipW - actX0 - 8) / 3;
       const canTrade = dip.tradeActive || (dip.attitude !== 'hostile' && tradeCount < maxTrades);
-      const pactCost = app.engine.getResearchPactCost();
       const canPact = !r.conquered && !dip.researchPact && dip.attitude !== 'hostile' && s.gold >= pactCost;
       const tribCheck = app.engine.canDemandTribute(r.id);
+      const isZh = app.lang === 'zh';
 
-      const dipBtns: {
-        key: string;
-        label: string;
-        bg: string;
-        fg: string;
-        border: string;
-        enabled: boolean;
-        onTap: () => void;
-      }[] = [
+      const dipBtns = [
         {
           key: 'trade',
-          label: dip.tradeActive
-            ? app.lang === 'zh'
-              ? '✓ 商队中'
-              : '✓ Trade'
-            : app.lang === 'zh'
-            ? `商队 ${tradeCount}/${maxTrades}`
-            : `Trade ${tradeCount}/${maxTrades}`,
+          label: dip.tradeActive ? (isZh ? '✓ 商队中' : '✓ Trade') : isZh ? `商队 ${tradeCount}/${maxTrades}` : `Trade ${tradeCount}/${maxTrades}`,
           bg: dip.tradeActive ? '#fef3c7' : canTrade ? '#fffbeb' : '#f1f5f9',
           fg: dip.tradeActive ? '#b45309' : canTrade ? '#92400e' : '#94a3b8',
           border: dip.tradeActive ? '#f59e0b' : canTrade ? '#fcd34d' : '#cbd5e1',
           enabled: canTrade,
           onTap: () => {
-            if (app.engine.toggleTradeCaravan(r.id)) {
-              app.audio.playCoin();
-              app.saveNow(false);
-              app.markDirty();
-            }
+            if (!app.engine.toggleTradeCaravan(r.id)) return;
+            app.audio.playCoin();
+            app.saveNow(false);
+            app.markDirty();
           },
         },
         {
           key: 'pact',
-          label: dip.researchPact
-            ? app.lang === 'zh'
-              ? '✓ 科研+16%'
-              : '✓ +16% Sci'
-            : app.lang === 'zh'
-            ? `协定 ${fmtCompact(pactCost)}G`
-            : `Pact ${fmtCompact(pactCost)}G`,
+          label: dip.researchPact ? (isZh ? '✓ 科研+16%' : '✓ +16% Sci') : isZh ? `协定 ${formatNum(pactCost)}G` : `Pact ${formatNum(pactCost)}G`,
           bg: dip.researchPact ? '#dbeafe' : canPact ? '#eff6ff' : '#f1f5f9',
           fg: dip.researchPact ? '#1d4ed8' : canPact ? '#2563eb' : '#94a3b8',
           border: dip.researchPact ? '#3b82f6' : canPact ? '#93c5fd' : '#cbd5e1',
           enabled: canPact,
           onTap: () => {
-            if (app.engine.signResearchPact(r.id)) {
-              app.audio.playQuestClaim();
-              app.saveNow(false);
-              app.markDirty();
-            }
+            if (!app.engine.signResearchPact(r.id)) return;
+            app.audio.playQuestClaim();
+            app.saveNow(false);
+            app.markDirty();
           },
         },
         {
           key: 'tribute',
-          label:
-            dip.tributeCooldownSec > 0
-              ? `${Math.ceil(dip.tributeCooldownSec)}s`
-              : app.lang === 'zh'
-              ? '索贡 +1包'
-              : 'Tribute +1P',
+          label: dip.tributeCooldownSec > 0 ? `${Math.ceil(dip.tributeCooldownSec)}s` : isZh ? '索贡 +1包' : 'Tribute +1P',
           bg: tribCheck.ok ? '#dcfce7' : '#f1f5f9',
           fg: tribCheck.ok ? '#15803d' : '#94a3b8',
           border: tribCheck.ok ? '#4ade80' : '#cbd5e1',
           enabled: tribCheck.ok,
           onTap: () => {
-            const res = app.engine.demandTribute(r.id);
-            if (res.ok) {
-              app.audio.playJackpot();
-              app.spawnParticles(actX0 + actW * 2.5, dipY + 12, 16, ['#fde047', '#4ade80'], 110);
-              app.saveNow(false);
-              app.markDirty();
-            }
+            if (!app.engine.demandTribute(r.id).ok) return;
+            app.audio.playJackpot();
+            app.spawnParticles(actX0 + actW * 2.5, dipY + 12, 16, ['#fde047', '#4ade80'], 110);
+            app.saveNow(false);
+            app.markDirty();
           },
         },
       ];
 
       dipBtns.forEach((db, dIdx) => {
-        const bx = actX0 + dIdx * (actW + dGap);
+        const bx = actX0 + dIdx * (actW + 4);
         fillRoundRect(ctx, bx, dipY + 2, actW, dipH - 4, 6, db.bg);
         strokeRoundRect(ctx, bx, dipY + 2, actW, dipH - 4, 6, db.border, 1);
-        ctx.font = fontSpec(800, 8.2);
-        ctx.fillStyle = db.fg;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, db.label, actW - 4), bx + actW * 0.5, dipY + dipH * 0.5);
-
-        if (db.enabled) {
-          const hitTop = Math.max(scrollRect.y, dipY);
-          const hitBot = Math.min(sheetBottom, dipY + dipH);
-          if (hitBot > hitTop + 3) {
-            app.hits.addHit(`war-dip-${i}-${db.key}`, bx, hitTop, actW, hitBot - hitTop, db.onTap);
-          }
-        }
+        txt(ctx, db.label, bx + actW * 0.5, dipY + dipH * 0.5, 800, 8.2, db.fg, 'center', 'middle', actW - 4);
+        if (db.enabled) addClippedHit(app, `war-dip-${i}-${db.key}`, bx, dipY, actW, dipH, scrollRect.y, sheetBottom, db.onTap, 3);
       });
 
-      // Hit region for FIGHT button (upper main card body — keeps Diplomacy strip below clickable independently!)
       if (!btnDisabled) {
-        const hitTop = Math.max(scrollRect.y, ry);
-        const hitBot = Math.min(sheetBottom, ry + mainAreaH);
-        if (hitBot > hitTop + 4) {
-          const rivalId = r.id;
-          app.hits.addHit(`war-fight-${i}`, padX, hitTop, innerW, hitBot - hitTop, () => {
-            if (app.engine.startLiveBattle(rivalId, app.selectedFormation)) {
-              app.audio.playWarHorn();
-              app.scrolls.reset(WAR_SCROLL_KEY);
-            }
-          });
-        }
+        addClippedHit(app, `war-fight-${i}`, padX, ry, innerW, mainAreaH, scrollRect.y, sheetBottom, () => {
+          if (app.engine.startLiveBattle(r.id, app.selectedFormation)) {
+            app.audio.playWarHorn();
+            app.scrolls.reset(WAR_SCROLL_KEY);
+          }
+        });
       }
     }
     curY += cardH + rivalGap;
-  }
+  });
 
   curY += 4;
-
-  // 6. Bottom 2-Column Ad Actions (`+3 Orders ▶ AD` | `Refresh ▶ AD`) — optional when ads enabled
-  if (adsEnabled) {
-    const adGap = 8;
-    const adW = (innerW - adGap) * 0.5;
-    if (curY + adRowH >= cullTop && curY <= cullBot) {
-      drawAdActionCard(
-        ctx,
-        app,
-        'war-ad-orders',
-        padX,
-        curY,
-        adW,
-        adRowH,
-        app.tr('war.ad_orders'),
-        s.adWarOrdersLeft <= 0,
-        scrollRect.y,
-        sheetBottom,
-        () => {
-          app.audio.playClick();
-          app.triggerRewardedAd('war_orders', () => {
-            app.engine.rewardAdWarOrders();
-            app.audio.playQuestClaim();
-          });
-        }
-      );
-
-      drawAdActionCard(
-        ctx,
-        app,
-        'war-ad-scout',
-        padX + adW + adGap,
-        curY,
-        adW,
-        adRowH,
-        app.tr('war.ad_refresh'),
-        s.adScoutRefreshLeft <= 0,
-        scrollRect.y,
-        sheetBottom,
-        () => {
-          app.audio.playClick();
-          app.triggerRewardedAd('scout_refresh', () => {
-            app.engine.scoutRefreshRivals(true);
-            app.audio.playQuestClaim();
-          });
-        }
-      );
-    }
+  if (adsEnabled && inView(curY, adRowH)) {
+    const adW = (innerW - 8) * 0.5;
+    drawAdActionCard(ctx, app, 'war-ad-orders', padX, curY, adW, adRowH, app.tr('war.ad_orders'), s.adWarOrdersLeft <= 0, scrollRect.y, sheetBottom, () => {
+      app.audio.playClick();
+      app.triggerRewardedAd('war_orders', () => {
+        app.engine.rewardAdWarOrders();
+        app.audio.playQuestClaim();
+      });
+    });
+    drawAdActionCard(ctx, app, 'war-ad-scout', padX + adW + 8, curY, adW, adRowH, app.tr('war.ad_refresh'), s.adScoutRefreshLeft <= 0, scrollRect.y, sheetBottom, () => {
+      app.audio.playClick();
+      app.triggerRewardedAd('scout_refresh', () => {
+        app.engine.scoutRefreshRivals(true);
+        app.audio.playQuestClaim();
+      });
+    });
   }
 
   app.scrolls.drawScrollbar(ctx, WAR_SCROLL_KEY);

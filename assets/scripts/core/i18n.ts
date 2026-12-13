@@ -194,7 +194,7 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
     zh: '欢迎次日重返大陆！立即领取 +{packs} 卡包与 +{gold} 金币，观看激励视频直接翻倍！',
     es: '¡Bienvenido en tu Día 2! Reclama +{packs} sobres y +{gold} de oro, o mira un anuncio para 2×.',
   },
-  'tt.day2_claim': { en: 'Claim +{packs}P & +{gold}G', zh: '直接领取 +{packs}包', es: 'Reclamar +{packs}S y +{gold}G' },
+  'tt.day2_claim': { en: 'Claim +{packs}P & +{gold}G', zh: '直接领取 +{packs}包 · +{gold}G', es: 'Reclamar +{packs}S y +{gold}G' },
   'tt.day2_claim_2x': { en: '2× via Ad (+{packs}P)', zh: '看视频双倍领 (+{packs}包)', es: '2× con Anuncio (+{packs}S)' },
   'tt.day2_tomorrow': { en: 'Unlocks Tomorrow', zh: '明日解锁领取', es: 'Disponible mañana' },
   'tt.day2_claimed_toast': {
@@ -332,7 +332,7 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
   'pack.open_1': { en: 'OPEN 1 PACK', zh: '撕开 1 包 · 5张', es: 'ABRIR 1 SOBRE' },
   'pack.no_packs': { en: 'NO PACKS', zh: '暂无卡包', es: 'SIN SOBRES' },
   'pack.open_multi': {
-    en: '{count}× RAPID RIP ⚡',
+    en: '{count}× RAPID RIP · {cards} ⚡',
     zh: '{count}包连撕 · {cards}张 ⚡',
     es: '{count}× RÁPIDO · {cards} ⚡',
   },
@@ -1087,7 +1087,7 @@ export const UI_STRINGS: Record<string, UiStringEntry> = {
   'checkin.claim_2x_big': {
     en: 'AD 2× Claim (+{packs} Packs · +{gold}G)',
     zh: 'AD 双倍领取 (+{packs} 卡包 · +{gold}G)',
-    es: 'AD 2× Cobrar (+{packs} Sobres)',
+    es: 'AD 2× Cobrar (+{packs} Sobres · +{gold}G)',
   },
 
   // === Unified SS-Spirit-Only Skill Copy (Dossier & Council Pantheon) ===

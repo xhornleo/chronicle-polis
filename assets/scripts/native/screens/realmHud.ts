@@ -1,2478 +1,712 @@
 import {
-  addDesktopShortcut,
-  getLocalDateKey,
-  hasReturnedFromSidebar,
-  reportDesktopMissionGranted,
-  reportSidebarMissionGranted,
-} from '../../cocos/TikTokMinisBridge';
-import {
-  DIORAMA_ANCHORS,
-  DIORAMA_H,
-  DIORAMA_W,
-  getDioramaSettlementPos,
-  getDominantSeason,
-  getMapScale,
-  renderDioramaTerritory,
-  SeasonKey,
+  DIORAMA_ANCHORS, DIORAMA_H, DIORAMA_W, getDioramaSettlementPos, getDominantSeason,
+  getMapScale, renderDioramaTerritory, SeasonKey,
 } from '../../core/dioramaTerritoryRenderer';
 import { AGES, formatNum, SETTLEMENT_META, TECH_NODES, WONDERS } from '../../core/gameData';
-import { saveGameState } from '../../core/storageAdapter';
 import { BiText, SettlementId } from '../../core/types';
 import { NativeAppContext, NativeMainTab } from '../nativeTypes';
 import {
-  drawGlassPill,
-  drawLinearPill,
-  drawPixelFrame,
-  fontSpec,
-  traceChamferedRect,
-  truncateText,
+  drawGlassPill, drawLinearPill, drawPixelFrame, fontSpec, traceChamferedRect, truncateText,
 } from '../uiPrimitives';
 import { drawVectorIcon, VectorIconName } from '../vectorIcons';
 
-/**
- * Chronicle Polis — 1:1 Pixel-Parity Live Realm Map, Top HUD, Bottom Floating Dock,
- * White Bottom Navigation Bar, and Toast / Power-Surge / Particle VFX Overlay (`web_02_realm.png`).
- */
-
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface DioramaViewportTransform {
-  ox: number;
-  oy: number;
-  scale: number;
-  mapW: number;
-  mapH: number;
-}
-
+export interface Rect { x: number; y: number; w: number; h: number; }
+export interface DioramaViewportTransform { ox: number; oy: number; scale: number; mapW: number; mapH: number; }
 export interface RealmHudLayout {
-  navH: number;
-  navBar: Rect;
-  navTabs: Record<NativeMainTab, Rect>;
-  mapRect: Rect;
-  row1: Rect;
-  eraChip: Rect;
-  settingsBtn: Rect;
-  row2: Rect;
-  resCards: [Rect, Rect, Rect, Rect];
-  /** Top Y coordinate for Council / Tech / War overlay drawers (cleanly below Row 2 HUD) */
-  drawerTopY: number;
-  questBar: Rect;
-  eraPill: Rect;
-  policyPill: Rect;
-  capitalSpotlight: Rect;
+  navH: number; navBar: Rect; navTabs: Record<NativeMainTab, Rect>; mapRect: Rect;
+  row1: Rect; eraChip: Rect; settingsBtn: Rect; row2: Rect; resCards: [Rect, Rect, Rect, Rect];
+  drawerTopY: number; questBar: Rect; eraPill: Rect; policyPill: Rect; capitalSpotlight: Rect;
 }
 
 export const BOTTOM_NAV_BASE_H = 68;
+const hudCounters = { initialized: false, pop: 0, gold: 0, sci: 0, army: 0 };
+let lastHandledFxBannerId = 0, fxBannerShownAtSec = 0;
+let lastMapTapTimeSec = -10, lastMapTapX = 0, lastMapTapY = 0;
+let pendingTapX: number | null = null, pendingTapY: number | null = null;
+let pendingTitlePacks = 0, pendingTitleGold = 0;
 
-// Smooth HUD counter tweening state (runs cleanly at 60fps)
-interface HudCounterCache {
-  initialized: boolean;
-  pop: number;
-  gold: number;
-  sci: number;
-  army: number;
-}
-const hudCounters: HudCounterCache = {
-  initialized: false,
-  pop: 0,
-  gold: 0,
-  sci: 0,
-  army: 0,
-};
-
-// Track unique FX banner audio / lifetime so we trigger SFX once and auto-dismiss after 3.6s
-let lastHandledFxBannerId = 0;
-let fxBannerShownAtSec = 0;
-
-// Double-tap zoom & exact tap-point tracking on map terrain
-let lastMapTapTimeSec = -10;
-let lastMapTapX = 0;
-let lastMapTapY = 0;
-let pendingTapX: number | null = null;
-let pendingTapY: number | null = null;
-
-/**
- * Optional hook for `nativeEntry.ts` to record exact tap coordinates before `hits.dispatchTap(x, y)`
- * so tapping empty map terrain spawns `+8G` particles right under the player's finger.
- */
-export function setRealmTapPoint(x: number, y: number): void {
-  pendingTapX = x;
-  pendingTapY = y;
+export function setRealmTapPoint(x: number, y: number): void { pendingTapX = x; pendingTapY = y; }
+export function queuePendingTitleRewards(packs: number, gold: number): void { if (packs > 0) pendingTitlePacks += packs; if (gold > 0) pendingTitleGold += gold; }
+export function consumePendingTitleRewards(app: NativeAppContext): void {
+  if (pendingTitlePacks <= 0 && pendingTitleGold <= 0) return;
+  app.state.packsAvailable += pendingTitlePacks; app.state.gold += pendingTitleGold;
+  pendingTitlePacks = 0; pendingTitleGold = 0;
 }
 
-function fmtCompact(n: number): string {
-  return formatNum(n);
-}
-
-export function getBottomNavHeight(app: NativeAppContext): number {
-  return BOTTOM_NAV_BASE_H + app.safe.bottomInset;
-}
-
+export const getBottomNavHeight = (app: NativeAppContext): number => BOTTOM_NAV_BASE_H + app.safe.bottomInset;
 export function getEffectiveSeasonPhase(app: NativeAppContext): number {
-  const mode = app.settings.seasonMode;
-  if (mode === 'spring') return 0;
-  if (mode === 'summer') return 1;
-  if (mode === 'autumn') return 2;
-  if (mode === 'winter') return 3;
-  return app.mapCamera.seasonPhase;
+  const m = app.settings.seasonMode;
+  return m === 'spring' ? 0 : m === 'summer' ? 1 : m === 'autumn' ? 2 : m === 'winter' ? 3 : app.mapCamera.seasonPhase;
 }
 
 export function getDioramaViewportTransform(app: NativeAppContext): DioramaViewportTransform {
-  const { width: w, height: h } = app.viewport;
-  const navH = getBottomNavHeight(app);
-  const mapW = w;
-  const mapH = Math.max(240, h - navH + 8);
+  const { width: mapW, height: h } = app.viewport, mapH = Math.max(240, h - getBottomNavHeight(app) + 8);
   const scale = Math.max(mapW / DIORAMA_W, mapH / DIORAMA_H);
-  const dw = DIORAMA_W * scale;
-  const dh = DIORAMA_H * scale;
-  const ox = (mapW - dw) * 0.5;
-  const oy = (mapH - dh) * 0.5;
-  return { ox, oy, scale, mapW, mapH };
+  return { ox: (mapW - DIORAMA_W * scale) * 0.5, oy: (mapH - DIORAMA_H * scale) * 0.5, scale, mapW, mapH };
 }
 
-export function dioramaToScreen(
-  dioramaX: number,
-  dioramaY: number,
-  tf: DioramaViewportTransform
-): { x: number; y: number } {
-  return {
-    x: tf.ox + dioramaX * tf.scale,
-    y: tf.oy + dioramaY * tf.scale,
-  };
-}
+export const dioramaToScreen = (dx: number, dy: number, tf: DioramaViewportTransform) => ({ x: tf.ox + dx * tf.scale, y: tf.oy + dy * tf.scale });
 
-/**
- * Computes exact, shared screen rectangles for HUD, Bottom Nav, Floating Dock, and Capital Spotlight.
- * Consumed by `realmHud.ts`, `tutorialSpotlight.ts`, and `native-panels` drawers!
- */
 export function getRealmHudLayout(app: NativeAppContext): RealmHudLayout {
-  const { width: w, height: h } = app.viewport;
-  const navH = getBottomNavHeight(app);
-  const navY = h - navH;
+  const { width: w, height: h } = app.viewport, navH = getBottomNavHeight(app), navY = h - navH;
+  const row1Y = app.safe.topInset, row1H = 28, row1Right = Math.max(180, w - app.safe.row1RightClear - 2);
+  const setW = 58, setX = Math.max(120, row1Right - setW), eraW = Math.max(100, setX - 14);
+  const row2Y = row1Y + row1H + 5, row2H = 38, cardW = (w - 31) / 4;
+  const resCards: [Rect, Rect, Rect, Rect] = [0, 1, 2, 3].map((i) => ({ x: 8 + (cardW + 5) * i, y: row2Y, w: cardW, h: row2H })) as [Rect, Rect, Rect, Rect];
 
-  // Row 1: sits cleanly to the LEFT of the TikTok capsule (`safe.row1RightClear`)
-  const row1Y = app.safe.topInset;
-  const row1H = 28;
-  const row1Right = Math.max(180, w - app.safe.row1RightClear - 2);
-  const setW = 58;
-  const setX = Math.max(120, row1Right - setW);
-  const eraX = 8;
-  const eraW = Math.max(100, setX - eraX - 6);
-
-  // Row 2: 4 equal dark frosted resource cards
-  const row2Y = row1Y + row1H + 5;
-  const row2H = 38;
-  const cardGap = 5;
-  const cardW = (w - 16 - cardGap * 3) / 4;
-  const resCards: [Rect, Rect, Rect, Rect] = [
-    { x: 8, y: row2Y, w: cardW, h: row2H },
-    { x: 8 + (cardW + cardGap), y: row2Y, w: cardW, h: row2H },
-    { x: 8 + (cardW + cardGap) * 2, y: row2Y, w: cardW, h: row2H },
-    { x: 8 + (cardW + cardGap) * 3, y: row2Y, w: cardW, h: row2H },
-  ];
-
-  const drawerTopY = row2Y + row2H + 8;
-
-  // Bottom Nav 5 columns matching CSS `grid-template-columns: 1fr 1fr 1.25fr 1fr 1fr`
-  const padX = 6;
-  const colGap = 4;
-  const innerW = w - padX * 2 - colGap * 4;
-  const unitW = innerW / 5.25;
-  const centerColW = unitW * 1.25;
-  const colStarts = [
-    padX,
-    padX + unitW + colGap,
-    padX + unitW * 2 + colGap * 2,
-    padX + unitW * 2 + centerColW + colGap * 3,
-    padX + unitW * 3 + centerColW + colGap * 4,
-  ];
-  const tabY = navY + 8;
-  const tabH = 52;
+  const unitW = (w - 28) / 5.25, centerColW = unitW * 1.25;
+  const colStarts = [6, 10 + unitW, 14 + unitW * 2, 18 + unitW * 2 + centerColW, 22 + unitW * 3 + centerColW];
   const packsW = Math.min(76, Math.max(70, Math.round(centerColW)));
-  const packsH = 68;
-  const packsX = colStarts[2] + (centerColW - packsW) * 0.5;
-  const packsY = navY - 12;
-
   const navTabs: Record<NativeMainTab, Rect> = {
-    realm: { x: colStarts[0], y: tabY, w: unitW, h: tabH },
-    council: { x: colStarts[1], y: tabY, w: unitW, h: tabH },
-    packs: { x: packsX, y: packsY, w: packsW, h: packsH },
-    tech: { x: colStarts[3], y: tabY, w: unitW, h: tabH },
-    war: { x: colStarts[4], y: tabY, w: unitW, h: tabH },
+    realm: { x: colStarts[0], y: navY + 8, w: unitW, h: 52 },
+    council: { x: colStarts[1], y: navY + 8, w: unitW, h: 52 },
+    packs: { x: colStarts[2] + (centerColW - packsW) * 0.5, y: navY - 12, w: packsW, h: 68 },
+    tech: { x: colStarts[3], y: navY + 8, w: unitW, h: 52 },
+    war: { x: colStarts[4], y: navY + 8, w: unitW, h: 52 },
   };
 
-  // Bottom Floating Dock (above Bottom Nav, cleanly clearing the raised PACKS button on center!)
-  const dockBottomY = navY - 8;
-  const cornerPillH = 26;
-  const cornerY = dockBottomY - cornerPillH;
-  const eraPill: Rect = { x: 8, y: cornerY, w: 86, h: cornerPillH };
-  const policyPill: Rect = { x: w - 8 - 112, y: cornerY, w: 112, h: cornerPillH };
-  const questH = 34;
-  const questBar: Rect = { x: 8, y: cornerY - 6 - questH, w: w - 16, h: questH };
-
-  // Live Capital spotlight rect for Tutorial Step 0
+  const cornerY = navY - 34, questBar: Rect = { x: 8, y: cornerY - 40, w: w - 16, h: 34 };
   const tf = getDioramaViewportTransform(app);
-  const capDiorama = getDioramaSettlementPos('capital', app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
-  const capScreen = dioramaToScreen(capDiorama.x, capDiorama.y, tf);
-  const spotW = Math.min(248, w - 72);
-  const spotH = 196;
-  const capitalSpotlight: Rect = {
-    x: Math.max(12, Math.min(w - spotW - 12, capScreen.x - spotW * 0.5)),
-    y: Math.max(row2Y + row2H + 10, Math.min(questBar.y - spotH - 10, capScreen.y - spotH * 0.52)),
-    w: spotW,
-    h: spotH,
-  };
-
+  const capD = getDioramaSettlementPos('capital', app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
+  const capS = dioramaToScreen(capD.x, capD.y, tf), spotW = Math.min(248, w - 72), spotH = 196;
   return {
-    navH,
-    navBar: { x: 0, y: navY, w, h: navH },
-    navTabs,
-    mapRect: { x: 0, y: 0, w, h: navY },
-    row1: { x: 8, y: row1Y, w: row1Right - 8, h: row1H },
-    eraChip: { x: eraX, y: row1Y, w: eraW, h: row1H },
-    settingsBtn: { x: setX, y: row1Y, w: setW, h: row1H },
-    row2: { x: 8, y: row2Y, w: w - 16, h: row2H },
-    resCards,
-    drawerTopY,
-    questBar,
-    eraPill,
-    policyPill,
-    capitalSpotlight,
+    navH, navBar: { x: 0, y: navY, w, h: navH }, navTabs, mapRect: { x: 0, y: 0, w, h: navY },
+    row1: { x: 8, y: row1Y, w: row1Right - 8, h: row1H }, eraChip: { x: 8, y: row1Y, w: eraW, h: row1H },
+    settingsBtn: { x: setX, y: row1Y, w: setW, h: row1H }, row2: { x: 8, y: row2Y, w: w - 16, h: row2H }, resCards,
+    drawerTopY: row2Y + row2H + 8, questBar, eraPill: { x: 8, y: cornerY, w: 86, h: 26 },
+    policyPill: { x: w - 120, y: cornerY, w: 112, h: 26 },
+    capitalSpotlight: { x: Math.max(12, Math.min(w - spotW - 12, capS.x - spotW * 0.5)), y: Math.max(row2Y + row2H + 10, Math.min(questBar.y - spotH - 10, capS.y - spotH * 0.52)), w: spotW, h: spotH },
   };
 }
 
-/**
- * Computes viewport-aware pan limits so the drawn continent background always fills the
- * screen with zero black bars while allowing edge cities (e.g. Granary Town, Fortress North,
- * Port East) to pan cleanly into the center of narrow portrait viewports.
- */
-export function getViewportPanBounds(
-  app: NativeAppContext,
-  zoom = app.mapCamera.zoom
-): { maxPanX: number; maxPanY: number } {
-  const tf = getDioramaViewportTransform(app);
-  const scale = getMapScale(zoom);
-  const baseW = DIORAMA_W * scale;
-  const baseH = DIORAMA_H * scale;
-  const visW = tf.mapW / Math.max(0.01, tf.scale);
-  const visH = tf.mapH / Math.max(0.01, tf.scale);
+export function getViewportPanBounds(app: NativeAppContext, zoom = app.mapCamera.zoom): { maxPanX: number; maxPanY: number } {
+  const tf = getDioramaViewportTransform(app), sc = getMapScale(zoom);
   return {
-    maxPanX: Math.max(0, Math.round((baseW - visW) / (2 * 1.4))),
-    maxPanY: Math.max(0, Math.round((baseH - visH) / (2 * 1.4))),
+    maxPanX: Math.max(0, Math.round((DIORAMA_W * sc - tf.mapW / Math.max(0.01, tf.scale)) / 2.8)),
+    maxPanY: Math.max(0, Math.round((DIORAMA_H * sc - tf.mapH / Math.max(0.01, tf.scale)) / 2.8)),
   };
 }
 
-/**
- * Sets a wide panoramic FOV (`0.80`) and centers the target settlement squarely in the safe
- * middle of the viewport (`0.50w, 0.48h`), clamps pan cleanly so the 2-second Golden Sky-Pillar,
- * shockwave rings, and completion ribbon are ALWAYS 100% visible, and switches to Realm.
- */
-export function focusSettlementOnMap(
-  app: NativeAppContext,
-  id: SettlementId,
-  label: BiText
-): void {
-  const anchor = DIORAMA_ANCHORS.find((a) => a.id === id) ?? DIORAMA_ANCHORS[0];
-  const targetZoom = 0.9;
-  app.mapCamera.zoom = targetZoom;
-  app.settings.mapZoom = targetZoom;
+function clampPan(app: NativeAppContext, zoom = app.mapCamera.zoom): void {
+  const b = getViewportPanBounds(app, zoom);
+  app.mapCamera.panX = Math.max(-b.maxPanX, Math.min(b.maxPanX, app.mapCamera.panX));
+  app.mapCamera.panY = Math.max(-b.maxPanY, Math.min(b.maxPanY, app.mapCamera.panY));
+}
 
-  const tf = getDioramaViewportTransform(app);
-  const mapScale = getMapScale(targetZoom);
-  const baseW = DIORAMA_W * mapScale;
-  const baseH = DIORAMA_H * mapScale;
-
-  const targetScreenX = app.viewport.width * 0.5;
-  const targetScreenY = app.viewport.height * 0.46;
-  const targetDioramaX = (targetScreenX - tf.ox) / Math.max(0.01, tf.scale);
-  const targetDioramaY = (targetScreenY - tf.oy) / Math.max(0.01, tf.scale);
-
-  const unpannedX = (DIORAMA_W - baseW) * 0.5 + anchor.nx * baseW;
-  const unpannedY = (DIORAMA_H - baseH) * 0.5 + anchor.ny * baseH;
-  const rawPanX = (targetDioramaX - unpannedX) / 1.4;
-  const rawPanY = (targetDioramaY - unpannedY) / 1.4;
-
-  const bounds = getViewportPanBounds(app, targetZoom);
-  app.mapCamera.panX = Math.max(-bounds.maxPanX, Math.min(bounds.maxPanX, rawPanX));
-  app.mapCamera.panY = Math.max(-bounds.maxPanY, Math.min(bounds.maxPanY, rawPanY));
-
-  app.closeModal();
-  app.closePackModal();
-  app.openTab('realm');
+export function focusSettlementOnMap(app: NativeAppContext, id: SettlementId, label: BiText): void {
+  const anchor = DIORAMA_ANCHORS.find((a) => a.id === id) ?? DIORAMA_ANCHORS[0], targetZoom = 0.9;
+  app.mapCamera.zoom = targetZoom; app.settings.mapZoom = targetZoom;
+  const tf = getDioramaViewportTransform(app), ms = getMapScale(targetZoom), baseW = DIORAMA_W * ms, baseH = DIORAMA_H * ms;
+  const tdx = (app.viewport.width * 0.5 - tf.ox) / Math.max(0.01, tf.scale), tdy = (app.viewport.height * 0.46 - tf.oy) / Math.max(0.01, tf.scale);
+  app.mapCamera.panX = (tdx - ((DIORAMA_W - baseW) * 0.5 + anchor.nx * baseW)) / 1.4;
+  app.mapCamera.panY = (tdy - ((DIORAMA_H - baseH) * 0.5 + anchor.ny * baseH)) / 1.4;
+  clampPan(app, targetZoom);
+  app.closeModal(); app.closePackModal(); app.openTab('realm');
   app.engine.focusConstructionFx(id, label);
   app.triggerSkyPillar(id, '#FDE047', app.t(label));
-
   const dPos = getDioramaSettlementPos(id, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
   const sPos = dioramaToScreen(dPos.x, dPos.y, tf);
   app.spawnParticles(sPos.x, sPos.y, 18, ['#FDE047', '#F59E0B', '#FFFBEB'], 150);
   app.markDirty();
 }
 
-/**
- * Pan handler for touch/pointer drag on the Live Realm Map.
- */
 export function handleRealmMapDrag(dx: number, dy: number, app: NativeAppContext): void {
-  const bounds = getViewportPanBounds(app, app.mapCamera.zoom);
-  app.mapCamera.panX = Math.max(-bounds.maxPanX, Math.min(bounds.maxPanX, app.mapCamera.panX + dx * 0.92));
-  app.mapCamera.panY = Math.max(-bounds.maxPanY, Math.min(bounds.maxPanY, app.mapCamera.panY + dy * 0.92));
-  app.markDirty();
+  app.mapCamera.panX += dx * 0.92; app.mapCamera.panY += dy * 0.92;
+  clampPan(app); app.markDirty();
 }
 
-/**
- * Pinch / wheel zoom handler on the Live Realm Map with bounds clamping.
- */
-export function handleRealmMapZoom(
-  scaleFactor: number,
-  _cx: number,
-  _cy: number,
-  app: NativeAppContext
-): void {
+export function handleRealmMapZoom(scaleFactor: number, _cx: number, _cy: number, app: NativeAppContext): void {
   app.mapCamera.zoom = Math.max(0.74, Math.min(1.24, app.mapCamera.zoom * scaleFactor));
-  const bounds = getViewportPanBounds(app, app.mapCamera.zoom);
-  app.mapCamera.panX = Math.max(-bounds.maxPanX, Math.min(bounds.maxPanX, app.mapCamera.panX));
-  app.mapCamera.panY = Math.max(-bounds.maxPanY, Math.min(bounds.maxPanY, app.mapCamera.panY));
-  app.markDirty();
+  clampPan(app); app.markDirty();
 }
 
-/**
- * Handles tapping empty terrain on the Realm Map:
- * - Double-tap within 320ms toggles between close-up (1.02) and wide continental overview (0.78)
- * - Single tap harvests bonus Gold (`8 × age.popMultiplier`) with coin SFX, floating `+8G`, and golden sparks!
- */
 export function handleRealmTerrainTap(x: number, y: number, app: NativeAppContext): void {
   if (!app.isWorldTimeFlowing()) return;
   const now = app.fx.timeSec;
-  const dist = Math.hypot(x - lastMapTapX, y - lastMapTapY);
-  if (now - lastMapTapTimeSec < 0.34 && dist < 44) {
+  if (now - lastMapTapTimeSec < 0.34 && Math.hypot(x - lastMapTapX, y - lastMapTapY) < 44) {
     lastMapTapTimeSec = -10;
     const nextZoom = app.mapCamera.zoom > 0.88 ? 0.78 : 1.02;
-    app.mapCamera.zoom = nextZoom;
-    app.settings.mapZoom = nextZoom;
-    const bounds = getViewportPanBounds(app, nextZoom);
-    app.mapCamera.panX = Math.max(-bounds.maxPanX, Math.min(bounds.maxPanX, app.mapCamera.panX));
-    app.mapCamera.panY = Math.max(-bounds.maxPanY, Math.min(bounds.maxPanY, app.mapCamera.panY));
-    app.audio.playClick();
-    app.markDirty();
-    return;
+    app.mapCamera.zoom = nextZoom; app.settings.mapZoom = nextZoom;
+    clampPan(app, nextZoom); app.audio.playClick(); app.markDirty(); return;
   }
-
-  lastMapTapTimeSec = now;
-  lastMapTapX = x;
-  lastMapTapY = y;
-
+  lastMapTapTimeSec = now; lastMapTapX = x; lastMapTapY = y;
   const bonus = Math.round(8 * AGES[app.state.ageIndex].popMultiplier);
-  app.state.gold += bonus;
-  app.audio.playCoin();
+  app.state.gold += bonus; app.audio.playCoin();
   app.spawnParticles(x, y, 10, ['#FBBF24', '#FEF08A', '#FFFBEB'], 110);
   app.spawnFloatText(x, y - 10, `+${bonus}G`, '#FEF08A', 1.0);
   app.markDirty();
 }
 
-// ============================================================================
-// 1. LIVE REALM MAP RENDERER (Diorama + Non-Overlapping Bubbles + City Pins)
-// ============================================================================
-
 interface PlacedBubble {
-  id: string;
-  kind: 'gold' | 'science' | 'pop' | 'crisis' | 'opportunity';
-  label: string;
-  cx: number;
-  cy: number;
-  w: number;
-  h: number;
-  bobOffset: number;
-  pulseScale: number;
-  onTap: () => void;
+  id: string; kind: 'gold' | 'science' | 'pop' | 'crisis' | 'opportunity';
+  label: string; cx: number; cy: number; w: number; h: number; bobOffset: number; pulseScale: number; onTap: () => void;
 }
 
-function drawExtraSkyPillars(
-  ctx: CanvasRenderingContext2D,
-  app: NativeAppContext,
-  tf: DioramaViewportTransform
-): void {
-  // When `state.mapPulseTimer > 0`, renderDioramaTerritory already renders the primary 2s Golden Sky-Pillar!
-  // Here we render any additional `app.fx.skyPillars` not covered by `state.mapPulseTimer`.
-  if (app.fx.skyPillars.length === 0 || app.state.mapPulseTimer > 0) return;
-  const timeSec = app.fx.timeSec;
-
-  for (const pillar of app.fx.skyPillars) {
-    const prog = Math.max(0, Math.min(1, pillar.elapsed / Math.max(0.1, pillar.duration || 2.0)));
-    // Crisp 2.0s envelope: fast 0–0.2s ease-in, radiant 0.2–1.4s peak, clean 1.4–2.0s fade-out
-    const fadeIn = prog < 0.10 ? prog / 0.10 : 1;
-    const fadeOut = prog > 0.70 ? Math.max(0, (1 - prog) / 0.30) : 1;
-    const alpha = fadeIn * fadeOut;
-    if (alpha <= 0.01) continue;
-
-    const dPos = getDioramaSettlementPos(
-      pillar.settlement,
-      app.mapCamera.panX,
-      app.mapCamera.panY,
-      app.mapCamera.zoom
-    );
-    const p = dioramaToScreen(dPos.x, dPos.y, tf);
-
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    // Subtle perimeter celebration rings + rising pixel cross-stars (zero blinding laser rectangle!)
-    for (let ring = 0; ring < 2; ring++) {
-      const rp = (prog * 1.55 + ring * 0.45) % 1;
-      const ra = (1 - rp) * alpha;
-      const rx = 24 + rp * 64;
-      const ry = rx * 0.54;
-      ctx.strokeStyle =
-        ring === 0
-          ? `rgba(245, 204, 102, ${(ra * 0.8).toFixed(3)})`
-          : `rgba(125, 211, 252, ${(ra * 0.62).toFixed(3)})`;
-      ctx.lineWidth = 2.2 * (1 - rp) + 0.9;
-      ctx.setLineDash([5, 3]);
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 4, rx, ry, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-
-    if (pillar.label) {
-      const txt = truncateText(ctx, `◆ ${pillar.label} ◆`, app.viewport.width - 48);
-      ctx.font = fontSpec(800, 11);
-      const tw = Math.min(app.viewport.width - 28, Math.max(112, Math.ceil(ctx.measureText(txt).width) + 22));
-      const bx = Math.max(tw * 0.5 + 12, Math.min(app.viewport.width - tw * 0.5 - 12, p.x));
-      const by = Math.max(app.safe.topInset + 118, p.y - 62 - Math.sin(prog * Math.PI) * 6);
-      ctx.globalAlpha = alpha;
-      drawImperialPanel(ctx, bx - tw * 0.5, by - 13, tw, 26, {
-        borderColor: '#D4A24C',
-        borderWidth: 1.2,
-        ornate: true,
-        shadowBlur: 6,
-      });
-      ctx.fillStyle = '#FEF3C7';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(txt, bx, by + 0.5);
-    }
-    ctx.restore();
-  }
-}
-
-interface ImperialPanelOpts {
-  radius?: number;
-  bgTop?: string;
-  bgBottom?: string;
-  borderColor?: string;
-  borderWidth?: number;
-  topAccentColor?: string;
-  ornate?: boolean;
-  shadowBlur?: number;
-}
-
-/**
- * Handcrafted Octopath HD-2D × Civ V Obsidian-and-Antique-Gold panel primitive:
- * warm obsidian-espresso gradient, subtle top ivory specular bevel, dark outer ink rim,
- * burnished gold inner trim, and optional gilded diamond corner studs.
- */
-function drawImperialPanel(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  opts: ImperialPanelOpts = {}
-): void {
+function drawImperialPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, opts: {
+  radius?: number; bgTop?: string; bgBottom?: string; borderColor?: string; borderWidth?: number; topAccentColor?: string; ornate?: boolean; shadowBlur?: number;
+} = {}): void {
   drawPixelFrame(ctx, x, y, w, h, {
     cut: opts.radius !== undefined && opts.radius <= 6 ? 2 : 3,
-    bgTop: opts.bgTop ?? 'rgba(34, 25, 17, 0.93)',
-    bgBottom: opts.bgBottom ?? 'rgba(17, 12, 8, 0.95)',
-    borderColor: opts.borderColor ?? 'rgba(209, 163, 74, 0.78)',
-    borderWidth: opts.borderWidth ?? 1.15,
-    topAccentColor: opts.topAccentColor,
-    ornate: opts.ornate,
-    rivets: !opts.ornate && w >= 68 && h >= 28,
+    bgTop: opts.bgTop ?? 'rgba(34,25,17,0.93)', bgBottom: opts.bgBottom ?? 'rgba(17,12,8,0.95)',
+    borderColor: opts.borderColor ?? 'rgba(209,163,74,0.78)', borderWidth: opts.borderWidth ?? 1.15,
+    topAccentColor: opts.topAccentColor, ornate: opts.ornate, rivets: !opts.ornate && w >= 68 && h >= 28,
     offsetShadow: (opts.shadowBlur ?? 8) > 0,
   });
 }
 
+function drawExtraSkyPillars(ctx: CanvasRenderingContext2D, app: NativeAppContext, tf: DioramaViewportTransform): void {
+  const s = app.state;
+  const drawPill = (settlement: SettlementId, label: string, prog: number, alpha: number) => {
+    const p = dioramaToScreen(getDioramaSettlementPos(settlement, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).x, getDioramaSettlementPos(settlement, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).y, tf);
+    ctx.save(); ctx.font = fontSpec(800, 10.6);
+    const txt = truncateText(ctx, `◆ ${label} ◆`, app.viewport.width - 48);
+    const tw = Math.min(app.viewport.width - 28, Math.max(112, Math.ceil(ctx.measureText(txt).width) + 22));
+    const bx = Math.max(tw * 0.5 + 12, Math.min(app.viewport.width - tw * 0.5 - 12, p.x));
+    const by = Math.max(app.safe.topInset + 118, p.y - 62 - Math.sin(prog * Math.PI) * 6);
+    ctx.globalAlpha = alpha;
+    drawImperialPanel(ctx, bx - tw * 0.5, by - 13, tw, 26, { borderColor: '#D4A24C', borderWidth: 1.2, ornate: true, shadowBlur: 6 });
+    ctx.fillStyle = '#FEF3C7'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, bx, by + 0.5);
+    ctx.restore();
+  };
+  if (s.mapPulseTimer > 0 && !s.fxBanner) {
+    const prog = Math.max(0, Math.min(1, 1 - s.mapPulseTimer / 2.2));
+    const alpha = (prog < 0.12 ? prog / 0.12 : 1) * (prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 1);
+    if (alpha > 0.01) drawPill(s.mapPulseSettlement, s.mapPulseLabel ? app.t(s.mapPulseLabel) : app.t({ en: 'Construction Complete', zh: '建设落成', es: 'Construcción completa' }), prog, alpha);
+    return;
+  }
+  if (app.fx.skyPillars.length === 0) return;
+  for (const pillar of app.fx.skyPillars) {
+    const prog = Math.max(0, Math.min(1, pillar.elapsed / Math.max(0.1, pillar.duration || 2.0)));
+    const alpha = (prog < 0.1 ? prog / 0.1 : 1) * (prog > 0.7 ? Math.max(0, (1 - prog) / 0.3) : 1);
+    if (alpha <= 0.01) continue;
+    const p = dioramaToScreen(getDioramaSettlementPos(pillar.settlement, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).x, getDioramaSettlementPos(pillar.settlement, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).y, tf);
+    ctx.save(); ctx.imageSmoothingEnabled = false;
+    for (let ring = 0; ring < 2; ring++) {
+      const rp = (prog * 1.55 + ring * 0.45) % 1, ra = (1 - rp) * alpha, rx = 24 + rp * 64;
+      ctx.strokeStyle = ring === 0 ? `rgba(245,204,102,${(ra * 0.8).toFixed(3)})` : `rgba(125,211,252,${(ra * 0.62).toFixed(3)})`;
+      ctx.lineWidth = 2.2 * (1 - rp) + 0.9; ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 4, rx, rx * 0.54, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    if (pillar.label) drawPill(pillar.settlement, pillar.label, prog, alpha);
+  }
+}
+
+const BUBBLE_STYLES: Record<PlacedBubble['kind'], [string, string, string, string, VectorIconName, string]> = {
+  gold: ['#FFFDF3', '#F3E3BC', '#C98A22', '#3B2006', 'coin', '#B45309'],
+  pop: ['#F4FFF6', '#D6F5DF', '#16A34A', '#14532D', 'pop', '#15803D'],
+  science: ['#F3F9FF', '#D5E7FC', '#2563EB', '#1E3A8A', 'sci', '#1D4ED8'],
+  crisis: ['#DC2626', '#991B1B', '#FDE047', '#FFFFFF', 'warning', '#FEF08A'],
+  opportunity: ['#D97706', '#92400E', '#FEF3C7', '#FFFBEB', 'sparkle', '#FEF9C3'],
+};
+
 function drawHarvestBubblePill(ctx: CanvasRenderingContext2D, b: PlacedBubble): void {
-  const bx = Math.round(b.cx - b.w * 0.5);
-  const by = Math.round(b.cy + b.bobOffset - b.h * 0.5);
-  const cy = Math.round(b.cy + b.bobOffset);
-
+  const bx = Math.round(b.cx - b.w * 0.5), by = Math.round(b.cy + b.bobOffset - b.h * 0.5), cy = Math.round(b.cy + b.bobOffset);
+  const [bgTop, bgBottom, border, textColor, iconName, iconColor] = BUBBLE_STYLES[b.kind];
   ctx.save();
-  if (b.pulseScale !== 1) {
-    ctx.translate(b.cx, cy);
-    ctx.scale(b.pulseScale, b.pulseScale);
-    ctx.translate(-b.cx, -cy);
-  }
-
-  let bgTop = '#FFFDF3';
-  let bgBottom = '#F3E3BC';
-  let border = '#C98A22';
-  let textColor = '#3B2006';
-  let iconName: VectorIconName | null = 'coin';
-  let iconColor = '#B45309';
-
-  if (b.kind === 'pop') {
-    bgTop = '#F4FFF6';
-    bgBottom = '#D6F5DF';
-    border = '#16A34A';
-    textColor = '#14532D';
-    iconName = 'pop';
-    iconColor = '#15803D';
-  } else if (b.kind === 'science') {
-    bgTop = '#F3F9FF';
-    bgBottom = '#D5E7FC';
-    border = '#2563EB';
-    textColor = '#1E3A8A';
-    iconName = 'sci';
-    iconColor = '#1D4ED8';
-  } else if (b.kind === 'crisis') {
-    bgTop = '#DC2626';
-    bgBottom = '#991B1B';
-    border = '#FDE047';
-    textColor = '#FFFFFF';
-    iconName = 'warning';
-    iconColor = '#FEF08A';
-  } else if (b.kind === 'opportunity') {
-    bgTop = '#D97706';
-    bgBottom = '#92400E';
-    border = '#FEF3C7';
-    textColor = '#FFFBEB';
-    iconName = 'sparkle';
-    iconColor = '#FEF9C3';
-  }
-
-  const cut = 3;
-  // Crisp pixel offset drop shadow
-  ctx.fillStyle = 'rgba(12, 8, 4, 0.42)';
-  traceChamferedRect(ctx, bx, by + 2, b.w, b.h, cut);
-  ctx.fill();
-
-  const grad = ctx.createLinearGradient(bx, by, bx, by + b.h);
-  grad.addColorStop(0, bgTop);
-  grad.addColorStop(1, bgBottom);
-  ctx.fillStyle = grad;
-  traceChamferedRect(ctx, bx, by, b.w, b.h, cut);
-  ctx.fill();
-
-  // Crisp stepped pixel pointer arrow below tag
-  ctx.fillStyle = 'rgba(18, 12, 6, 0.85)';
-  ctx.fillRect(Math.round(b.cx - 4), by + b.h, 8, 2);
-  ctx.fillRect(Math.round(b.cx - 2), by + b.h + 2, 4, 2);
-  ctx.fillStyle = bgBottom;
-  ctx.fillRect(Math.round(b.cx - 3), by + b.h - 1, 6, 2);
-  ctx.fillRect(Math.round(b.cx - 1), by + b.h + 1, 2, 2);
-
-  // Outer pixel ink border + inner color trim
-  ctx.strokeStyle = 'rgba(20, 13, 6, 0.86)';
-  ctx.lineWidth = 2.0;
-  traceChamferedRect(ctx, bx + 0.5, by + 0.5, b.w - 1, b.h - 1, cut);
-  ctx.stroke();
-
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 1.3;
-  traceChamferedRect(ctx, bx + 1.5, by + 1.5, b.w - 3, b.h - 3, Math.max(0, cut - 1));
-  ctx.stroke();
-
+  if (b.pulseScale !== 1) { ctx.translate(b.cx, cy); ctx.scale(b.pulseScale, b.pulseScale); ctx.translate(-b.cx, -cy); }
+  ctx.fillStyle = 'rgba(12,8,4,0.42)'; traceChamferedRect(ctx, bx, by + 2, b.w, b.h, 3); ctx.fill();
+  const grad = ctx.createLinearGradient(bx, by, bx, by + b.h); grad.addColorStop(0, bgTop); grad.addColorStop(1, bgBottom);
+  ctx.fillStyle = grad; traceChamferedRect(ctx, bx, by, b.w, b.h, 3); ctx.fill();
+  ctx.fillStyle = 'rgba(18,12,6,0.85)'; ctx.fillRect(Math.round(b.cx - 4), by + b.h, 8, 2); ctx.fillRect(Math.round(b.cx - 2), by + b.h + 2, 4, 2);
+  ctx.fillStyle = bgBottom; ctx.fillRect(Math.round(b.cx - 3), by + b.h - 1, 6, 2); ctx.fillRect(Math.round(b.cx - 1), by + b.h + 1, 2, 2);
+  ctx.strokeStyle = 'rgba(20,13,6,0.86)'; ctx.lineWidth = 2; traceChamferedRect(ctx, bx + 0.5, by + 0.5, b.w - 1, b.h - 1, 3); ctx.stroke();
+  ctx.strokeStyle = border; ctx.lineWidth = 1.3; traceChamferedRect(ctx, bx + 1.5, by + 1.5, b.w - 3, b.h - 3, 2); ctx.stroke();
   ctx.font = fontSpec(900, 10.2);
-  const txtW = ctx.measureText(b.label).width;
-  const iconSz = iconName ? 11 : 0;
-  const gap = iconName ? 3.5 : 0;
-  const contentW = iconSz + gap + txtW;
-  const startX = b.cx - contentW * 0.5;
-  if (iconName) {
-    drawVectorIcon(ctx, iconName, startX + iconSz * 0.5, cy, iconSz, iconColor, 2.0);
-  }
-  ctx.fillStyle = textColor;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(b.label, startX + iconSz + gap, cy + 0.5);
-
+  const startX = b.cx - (14.5 + ctx.measureText(b.label).width) * 0.5;
+  drawVectorIcon(ctx, iconName, startX + 5.5, cy, 11, iconColor, 2.0);
+  ctx.fillStyle = textColor; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(b.label, startX + 14.5, cy + 0.5);
   ctx.restore();
 }
 
-/**
- * Renders the 60fps Live 3D Miniature Continent Diorama, Sky-Pillars,
- * Settlement Nameplates, and Non-Overlapping Bobbing Harvest Bubbles.
- */
 export function renderRealmWorld(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  const layout = getRealmHudLayout(app);
-  const tf = getDioramaViewportTransform(app);
-  const s = app.state;
-  const timeSec = app.fx.timeSec;
-  const effSeasonPhase = getEffectiveSeasonPhase(app);
-
-  // 1. Render live continental diorama (HD-2D pixel cities, dashed rings,
-  //    walking citizens, volumetric clouds, river sparkles, 4 seasons, 2s sky-pillar!)
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, tf.mapW, tf.mapH);
-  ctx.clip();
-
-  ctx.save();
-  ctx.translate(tf.ox, tf.oy);
-  ctx.scale(tf.scale, tf.scale);
-  renderDioramaTerritory(
-    ctx,
-    app.assets.get('continent_diorama'),
-    app.assets.citySprites,
-    s,
-    timeSec,
-    app.mapCamera.panX,
-    app.mapCamera.panY,
-    app.mapCamera.zoom,
-    effSeasonPhase,
-    app.assets.images
-  );
+  const layout = getRealmHudLayout(app), tf = getDioramaViewportTransform(app), s = app.state, timeSec = app.fx.timeSec;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, tf.mapW, tf.mapH); ctx.clip();
+  ctx.save(); ctx.translate(tf.ox, tf.oy); ctx.scale(tf.scale, tf.scale);
+  renderDioramaTerritory(ctx, app.assets.get('continent_diorama'), app.assets.citySprites, s, timeSec, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom, getEffectiveSeasonPhase(app), app.assets.images);
   ctx.restore();
 
-  // Extra Sky-Pillar beams triggered via `app.triggerSkyPillar(...)`
-  drawExtraSkyPillars(ctx, app, tf);
+  const isRealmInteractive = app.activeTab === 'realm' && !app.packModal.open && !app.activeModal && !app.dossierCardId;
 
-  const isRealmInteractive =
-    app.activeTab === 'realm' &&
-    !app.packModal.open &&
-    !app.activeModal &&
-    !app.dossierCardId;
-
-  // Base terrain tap hit region (tapping fields collects gold / double-tap toggles zoom)
   if (isRealmInteractive) {
-    const capD = getDioramaSettlementPos('capital', app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
-    const capS = dioramaToScreen(capD.x, capD.y, tf);
+    const capS = dioramaToScreen(getDioramaSettlementPos('capital', app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).x, getDioramaSettlementPos('capital', app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).y, tf);
     app.hits.addHit('realm-map-terrain', 0, layout.row2.y + layout.row2.h, tf.mapW, layout.navBar.y - (layout.row2.y + layout.row2.h), () => {
-      const tx = pendingTapX ?? capS.x + 28;
-      const ty = pendingTapY ?? capS.y + 42;
-      pendingTapX = null;
-      pendingTapY = null;
-      handleRealmTerrainTap(tx, ty, app);
+      const tx = pendingTapX ?? capS.x + 28, ty = pendingTapY ?? capS.y + 42;
+      pendingTapX = null; pendingTapY = null; handleRealmTerrainTap(tx, ty, app);
     });
   }
 
-  // 2. Settlement Nameplates, Interactive City Tap Areas & Off-Screen Edge Pointers
   if (app.activeTab === 'realm' && !app.packModal.open) {
-    const minVisY = layout.row2.y + layout.row2.h + 34;
-    const maxVisY = layout.questBar.y - 10;
-    const techSet = new Set(s.unlockedTechIds);
-    const edgeLeftYUsed: number[] = [];
-    const edgeRightYUsed: number[] = [];
+    const minVisY = layout.row2.y + layout.row2.h + 34, maxVisY = layout.questBar.y - 10;
+    const techSet = new Set(s.unlockedTechIds), edgeLeftY: number[] = [], edgeRightY: number[] = [];
 
     for (const anchor of DIORAMA_ANCHORS) {
       const unlocked = s.settlementLevels[anchor.id] > 0;
-      const isFrontierPreview =
-        !unlocked &&
-        ((anchor.id === 'fortress_north' && techSet.has('flint_spears')) ||
-          (anchor.id === 'academy_hill' && techSet.has('stone_circle')));
-      const dPos = getDioramaSettlementPos(
-        anchor.id,
-        app.mapCamera.panX,
-        app.mapCamera.panY,
-        app.mapCamera.zoom
-      );
+      const dPos = getDioramaSettlementPos(anchor.id, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
       const cityCenter = dioramaToScreen(dPos.x, dPos.y, tf);
 
       if (!unlocked) {
-        if (
-          isFrontierPreview &&
-          cityCenter.x > 16 &&
-          cityCenter.x < tf.mapW - 16 &&
-          cityCenter.y > minVisY - 8 &&
-          cityCenter.y < maxVisY + 8
-        ) {
-          const previewLabel =
-            anchor.id === 'fortress_north'
-              ? app.lang === 'zh'
-                ? '北境木营哨所'
-                : app.lang === 'es'
-                ? 'Puesto Fronterizo'
-                : 'Frontier Outpost'
-              : app.lang === 'zh'
-              ? '高地观星巨石'
-              : app.lang === 'es'
-              ? 'Megalitos Astrales'
-              : 'Star Megaliths';
+        const isPreview = (anchor.id === 'fortress_north' && techSet.has('flint_spears')) || (anchor.id === 'academy_hill' && techSet.has('stone_circle'));
+        if (isPreview && cityCenter.x > 16 && cityCenter.x < tf.mapW - 16 && cityCenter.y > minVisY - 8 && cityCenter.y < maxVisY + 8) {
+          const lbl = anchor.id === 'fortress_north' ? (app.lang === 'zh' ? '北境木营哨所' : app.lang === 'es' ? 'Puesto Fronterizo' : 'Frontier Outpost') : (app.lang === 'zh' ? '高地观星巨石' : app.lang === 'es' ? 'Megalitos Astrales' : 'Star Megaliths');
           const pinPos = dioramaToScreen(dPos.x, dPos.y + 38, tf);
-          const pinCenterY = Math.max(minVisY + 11, Math.min(maxVisY - 11, pinPos.y + 8));
-          ctx.save();
           ctx.font = fontSpec(800, 8.8);
-          const pinW = Math.ceil(ctx.measureText(previewLabel).width) + 16;
-          const pinH = 19;
-          const pinX = Math.max(8, Math.min(tf.mapW - pinW - 8, pinPos.x - pinW * 0.5));
-          const pinY = pinCenterY - pinH * 0.5;
-          drawImperialPanel(ctx, pinX, pinY, pinW, pinH, {
-            radius: 5,
-            bgTop: 'rgba(32, 24, 16, 0.84)',
-            bgBottom: 'rgba(18, 13, 9, 0.88)',
-            borderColor: 'rgba(205, 161, 78, 0.52)',
-            borderWidth: 0.9,
-            shadowBlur: 6,
-          });
-          ctx.fillStyle = '#E6D6B8';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(previewLabel, pinX + pinW * 0.5, pinY + pinH * 0.5 + 0.4);
-          ctx.restore();
+          const pw = Math.ceil(ctx.measureText(lbl).width) + 16, px = Math.max(8, Math.min(tf.mapW - pw - 8, pinPos.x - pw * 0.5)), py = Math.max(minVisY + 11, Math.min(maxVisY - 11, pinPos.y + 8)) - 9.5;
+          drawImperialPanel(ctx, px, py, pw, 19, { radius: 5, bgTop: 'rgba(32,24,16,0.84)', bgBottom: 'rgba(18,13,9,0.88)', borderColor: 'rgba(205,161,78,0.52)', borderWidth: 0.9, shadowBlur: 6 });
+          ctx.fillStyle = '#E6D6B8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, px + pw * 0.5, py + 9.9);
         }
-
-        if (
-          isRealmInteractive &&
-          cityCenter.x > 24 &&
-          cityCenter.x < tf.mapW - 24 &&
-          cityCenter.y > minVisY &&
-          cityCenter.y < maxVisY
-        ) {
-          app.hits.addHit(
-            `locked-city:${anchor.id}`,
-            cityCenter.x - 36,
-            cityCenter.y - 28,
-            72,
-            56,
-            () => {
-              app.audio.playClick();
-              const meta = SETTLEMENT_META[anchor.id];
-              const unlockHint =
-                anchor.id === 'fortress_north' && techSet.has('flint_spears')
-                  ? app.lang === 'zh'
-                    ? '北境哨所 · 研发「北隘石关」晋升完整要塞'
-                    : 'Frontier Outpost · Research Ironpass Fortress to found'
-                  : anchor.id === 'academy_hill' && techSet.has('stone_circle')
-                  ? app.lang === 'zh'
-                    ? '观星巨石 · 研发「学城与光学」落成观星学城'
-                    : 'Star Megaliths · Research Lyceum & Optics to found'
-                  : `${app.t(meta.name)} · ${app.t(meta.desc)}`;
-              app.showToast(unlockHint, 'rgba(251, 191, 36, 0.78)', 2.4);
-            }
-          );
-        }
-        continue;
-      }
-
-      const cityOnScreen =
-        cityCenter.x >= 10 &&
-        cityCenter.x <= tf.mapW - 10 &&
-        cityCenter.y >= minVisY - 12 &&
-        cityCenter.y <= maxVisY + 12;
-
-      if (!cityOnScreen) {
-        // Sleek off-screen edge compass pill so unlocked cities are NEVER lost when zoomed/panned!
-        const meta = SETTLEMENT_META[anchor.id];
-        const isLeft = cityCenter.x < tf.mapW * 0.5;
-        const usedList = isLeft ? edgeLeftYUsed : edgeRightYUsed;
-        let edgeY = Math.max(minVisY + 16, Math.min(maxVisY - 16, cityCenter.y));
-        while (usedList.some((uy) => Math.abs(uy - edgeY) < 26)) {
-          edgeY = Math.min(maxVisY - 16, edgeY + 26);
-        }
-        usedList.push(edgeY);
-        const shortName = app.t(meta.name);
-        const edgeTxt = isLeft ? `◀ ${shortName}` : `${shortName} ▶`;
-        ctx.save();
-        ctx.font = fontSpec(800, 8.8);
-        const ew = Math.min(104, Math.ceil(ctx.measureText(edgeTxt).width) + 14);
-        const eh = 21;
-        const ex = isLeft ? 6 : tf.mapW - ew - 6;
-        const ey = edgeY - eh * 0.5;
-        drawImperialPanel(ctx, ex, ey, ew, eh, {
-          radius: 10,
-          bgTop: 'rgba(38, 26, 14, 0.92)',
-          bgBottom: 'rgba(18, 12, 7, 0.94)',
-          borderColor: 'rgba(245, 198, 92, 0.85)',
-          borderWidth: 1.1,
-          shadowBlur: 8,
-        });
-        ctx.fillStyle = '#FEF08A';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, edgeTxt, ew - 10), ex + ew * 0.5, ey + eh * 0.5 + 0.4);
-        ctx.restore();
-        if (isRealmInteractive) {
-          app.hits.addHit(`edge-city:${anchor.id}`, ex - 4, ey - 4, ew + 8, eh + 8, () => {
+        if (isRealmInteractive && cityCenter.x > 24 && cityCenter.x < tf.mapW - 24 && cityCenter.y > minVisY && cityCenter.y < maxVisY) {
+          app.hits.addHit(`locked-city:${anchor.id}`, cityCenter.x - 36, cityCenter.y - 28, 72, 56, () => {
             app.audio.playClick();
-            focusSettlementOnMap(app, anchor.id, meta.name);
+            const meta = SETTLEMENT_META[anchor.id];
+            const hint = anchor.id === 'fortress_north' && techSet.has('flint_spears') ? (app.lang === 'zh' ? '北境哨所 · 研发「北隘石关」晋升完整要塞' : 'Frontier Outpost · Research Ironpass Fortress to found')
+              : anchor.id === 'academy_hill' && techSet.has('stone_circle') ? (app.lang === 'zh' ? '观星巨石 · 研发「学城与光学」落成观星学城' : 'Star Megaliths · Research Lyceum & Optics to found')
+              : `${app.t(meta.name)} · ${app.t(meta.desc)}`;
+            app.showToast(hint, 'rgba(251,191,36,0.78)', 2.4);
           });
         }
         continue;
       }
 
-      const pinPos = dioramaToScreen(dPos.x, dPos.y + 44, tf);
-      const pinCenterY = Math.max(minVisY + 12, Math.min(maxVisY - 12, pinPos.y + 10));
+      if (cityCenter.x < 10 || cityCenter.x > tf.mapW - 10 || cityCenter.y < minVisY - 12 || cityCenter.y > maxVisY + 12) {
+        const meta = SETTLEMENT_META[anchor.id], isLeft = cityCenter.x < tf.mapW * 0.5, used = isLeft ? edgeLeftY : edgeRightY;
+        let edgeY = Math.max(minVisY + 16, Math.min(maxVisY - 16, cityCenter.y));
+        while (used.some((uy) => Math.abs(uy - edgeY) < 26)) edgeY = Math.min(maxVisY - 16, edgeY + 26);
+        used.push(edgeY);
+        const edgeTxt = isLeft ? `◀ ${app.t(meta.name)}` : `${app.t(meta.name)} ▶`;
+        ctx.font = fontSpec(800, 8.8);
+        const ew = Math.min(104, Math.ceil(ctx.measureText(edgeTxt).width) + 14), ex = isLeft ? 6 : tf.mapW - ew - 6, ey = edgeY - 10.5;
+        drawImperialPanel(ctx, ex, ey, ew, 21, { radius: 10, bgTop: 'rgba(38,26,14,0.92)', bgBottom: 'rgba(18,12,7,0.94)', borderColor: 'rgba(245,198,92,0.85)', borderWidth: 1.1, shadowBlur: 8 });
+        ctx.fillStyle = '#FEF08A'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(truncateText(ctx, edgeTxt, ew - 10), ex + ew * 0.5, ey + 10.9);
+        if (isRealmInteractive) app.hits.addHit(`edge-city:${anchor.id}`, ex - 4, ey - 4, ew + 8, 29, () => { app.audio.playClick(); focusSettlementOnMap(app, anchor.id, meta.name); });
+        continue;
+      }
 
+      const pinPos = dioramaToScreen(dPos.x, dPos.y + 44, tf), pinCy = Math.max(minVisY + 12, Math.min(maxVisY - 12, pinPos.y + 10));
       const hasWonder = WONDERS.some((w) => w.settlement === anchor.id && s.builtWonderIds.includes(w.id));
-      const upLv = s.settlementUpgrades?.[anchor.id] ?? 1;
       const focusId = s.cityFocus?.[anchor.id] ?? 'balanced';
-      const focusTag =
-        focusId === 'balanced'
-          ? ''
-          : app.lang === 'zh'
-          ? { growth: '粮', gold: '金', science: '科', culture: '文', military: '军' }[focusId]
-          : { growth: 'GR', gold: 'GD', science: 'SC', culture: 'CL', military: 'ML' }[focusId];
-      const focusColor =
-        focusId === 'growth'
-          ? '#4ADE80'
-          : focusId === 'gold'
-          ? '#FBBF24'
-          : focusId === 'science'
-          ? '#60A5FA'
-          : focusId === 'culture'
-          ? '#C084FC'
-          : '#FB7185';
-      const nameStr = `${hasWonder ? '★ ' : ''}${app.t(SETTLEMENT_META[anchor.id].name)}`;
-      const lvStr = `Lv.${upLv}`;
+      const focusTag = focusId === 'balanced' ? '' : (app.lang === 'zh' ? { growth: '粮', gold: '金', science: '科', culture: '文', military: '军' } : { growth: 'GR', gold: 'GD', science: 'SC', culture: 'CL', military: 'ML' })[focusId];
+      const focusCol = { growth: '#4ADE80', gold: '#FBBF24', science: '#60A5FA', culture: '#C084FC', military: '#FB7185', balanced: '#FB7185' }[focusId];
+      const nameStr = `${hasWonder ? '★ ' : ''}${app.t(SETTLEMENT_META[anchor.id].name)}`, lvStr = `Lv.${s.settlementUpgrades?.[anchor.id] ?? 1}`;
 
-      ctx.save();
-      ctx.font = fontSpec(800, 9.6);
-      const nameW = ctx.measureText(nameStr).width;
-      ctx.font = fontSpec(900, 8.4);
-      const lvW = ctx.measureText(lvStr).width + 9;
-      const fTagW = focusTag ? ctx.measureText(focusTag).width + 8 : 0;
-      const pinW = Math.ceil(nameW + lvW + (fTagW ? fTagW + 4 : 0) + 18);
-      const pinH = 22;
-      const pinX = Math.max(8, Math.min(tf.mapW - pinW - 8, pinPos.x - pinW * 0.5));
-      const pinY = pinCenterY - pinH * 0.5;
-
-      drawImperialPanel(ctx, pinX, pinY, pinW, pinH, {
-        radius: 6,
-        bgTop: 'rgba(34, 24, 15, 0.92)',
-        bgBottom: 'rgba(17, 12, 8, 0.95)',
-        borderColor: anchor.id === 'capital' ? 'rgba(245, 198, 92, 0.90)' : 'rgba(205, 161, 78, 0.72)',
-        borderWidth: anchor.id === 'capital' ? 1.3 : 1.05,
-        shadowBlur: 10,
-      });
+      ctx.font = fontSpec(800, 9.6); const nameW = ctx.measureText(nameStr).width;
+      ctx.font = fontSpec(900, 8.4); const lvW = ctx.measureText(lvStr).width + 9, fTagW = focusTag ? ctx.measureText(focusTag).width + 8 : 0;
+      const pinW = Math.ceil(nameW + lvW + (fTagW ? fTagW + 4 : 0) + 18), pinX = Math.max(8, Math.min(tf.mapW - pinW - 8, pinPos.x - pinW * 0.5)), pinY = pinCy - 11;
+      drawImperialPanel(ctx, pinX, pinY, pinW, 22, { radius: 6, borderColor: anchor.id === 'capital' ? 'rgba(245,198,92,0.9)' : 'rgba(205,161,78,0.72)', borderWidth: anchor.id === 'capital' ? 1.3 : 1.05, shadowBlur: 10 });
 
       let curX = pinX + 8;
-      ctx.font = fontSpec(800, 9.6);
-      ctx.fillStyle = '#FFF7E2';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(nameStr, curX, pinY + pinH * 0.5 + 0.5);
+      ctx.font = fontSpec(800, 9.6); ctx.fillStyle = '#FFF7E2'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(nameStr, curX, pinY + 11.5);
       curX += nameW + 5;
-
-      // Burnished gold level crest badge
-      ctx.fillStyle = 'rgba(217, 155, 38, 0.24)';
-      ctx.beginPath();
-      ctx.roundRect(curX, pinY + 4, lvW, pinH - 8, 4);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(245, 204, 102, 0.62)';
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-      ctx.font = fontSpec(900, 8.2);
-      ctx.fillStyle = '#FDE68A';
-      ctx.textAlign = 'center';
-      ctx.fillText(lvStr, curX + lvW * 0.5, pinY + pinH * 0.5 + 0.4);
-      curX += lvW + 4;
-
+      ctx.fillStyle = 'rgba(217,155,38,0.24)'; ctx.beginPath(); ctx.roundRect(curX, pinY + 4, lvW, 14, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(245,204,102,0.62)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.font = fontSpec(900, 8.2); ctx.fillStyle = '#FDE68A'; ctx.textAlign = 'center'; ctx.fillText(lvStr, curX + lvW * 0.5, pinY + 11.4);
       if (focusTag) {
-        ctx.fillStyle = 'rgba(15, 11, 8, 0.72)';
-        ctx.beginPath();
-        ctx.roundRect(curX, pinY + 4, fTagW, pinH - 8, 4);
-        ctx.fill();
-        ctx.strokeStyle = focusColor;
-        ctx.lineWidth = 0.9;
-        ctx.stroke();
-        ctx.fillStyle = focusColor;
-        ctx.fillText(focusTag, curX + fTagW * 0.5, pinY + pinH * 0.5 + 0.4);
+        curX += lvW + 4;
+        ctx.fillStyle = 'rgba(15,11,8,0.72)'; ctx.beginPath(); ctx.roundRect(curX, pinY + 4, fTagW, 14, 4); ctx.fill();
+        ctx.strokeStyle = focusCol; ctx.lineWidth = 0.9; ctx.stroke();
+        ctx.fillStyle = focusCol; ctx.fillText(focusTag, curX + fTagW * 0.5, pinY + 11.4);
       }
-      ctx.restore();
-
       if (isRealmInteractive) {
-        const openSettlement = () => {
-          app.audio.playClick();
-          app.openModal({ kind: 'settlement', settlementId: anchor.id });
-        };
-        // Tap either the HD-2D city model or the nameplate pill (clamped strictly inside visible map area)
-        const hitTop = Math.max(minVisY - 4, cityCenter.y - 44);
-        const hitBot = Math.min(maxVisY + 4, cityCenter.y + 38);
-        if (hitBot > hitTop + 8) {
-          app.hits.addHit(
-            `city-model:${anchor.id}`,
-            Math.max(0, cityCenter.x - 46),
-            hitTop,
-            92,
-            hitBot - hitTop,
-            openSettlement
-          );
-        }
-        app.hits.addHit(`city-pin:${anchor.id}`, pinX - 4, pinY - 4, pinW + 8, pinH + 8, openSettlement);
+        const openSt = () => { app.audio.playClick(); app.openModal({ kind: 'settlement', settlementId: anchor.id }); };
+        const hTop = Math.max(minVisY - 4, cityCenter.y - 44), hBot = Math.min(maxVisY + 4, cityCenter.y + 38);
+        if (hBot > hTop + 8) app.hits.addHit(`city-model:${anchor.id}`, Math.max(0, cityCenter.x - 46), hTop, 92, hBot - hTop, openSt);
+        app.hits.addHit(`city-pin:${anchor.id}`, pinX - 4, pinY - 4, pinW + 8, 30, openSt);
       }
     }
 
-    // 3. Collect & De-Overlap Bobbing Harvest Bubbles + Crisis/Opportunity Badge
-    const placed: PlacedBubble[] = [];
-    const perSettlementCount = new Map<SettlementId, number>();
-
-    ctx.save();
+    // Harvest Bubbles + Crisis Alert with AABB de-overlap
+    drawExtraSkyPillars(ctx, app, tf);
+    const placed: PlacedBubble[] = [], perCity = new Map<SettlementId, number>();
     ctx.font = fontSpec(800, 10.8);
-
-    for (let i = 0; i < s.bubbles.length; i++) {
-      const b = s.bubbles[i];
-      if (s.settlementLevels[b.settlement] <= 0) continue;
-      const dPos = getDioramaSettlementPos(
-        b.settlement,
-        app.mapCamera.panX,
-        app.mapCamera.panY,
-        app.mapCamera.zoom
-      );
-      const cityPos = dioramaToScreen(dPos.x, dPos.y, tf);
-      if (cityPos.x < 10 || cityPos.x > tf.mapW - 10 || cityPos.y < minVisY - 12 || cityPos.y > maxVisY + 12) {
-        continue;
-      }
-      const basePos = dioramaToScreen(dPos.x, dPos.y - 54, tf);
-      const idxOnCity = perSettlementCount.get(b.settlement) ?? 0;
-      perSettlementCount.set(b.settlement, idxOnCity + 1);
-
-      const label =
-        b.kind === 'gold'
-          ? `+${fmtCompact(b.amount)}G`
-          : b.kind === 'science'
-          ? `+${fmtCompact(b.amount)} SCI`
-          : `+${fmtCompact(b.amount)} POP`;
-
-      const bw = Math.max(76, Math.ceil(ctx.measureText(label).width) + 32);
-      const bh = 25;
-
-      // Fan multiple bubbles on the same settlement cleanly so they NEVER overlap!
-      const fanOffsetX = idxOnCity === 0 ? 0 : idxOnCity % 2 === 1 ? -46 : 46;
-      const fanOffsetY = idxOnCity === 0 ? 0 : -Math.ceil(idxOnCity / 2) * 28;
-      const cx = Math.max(bw * 0.5 + 8, Math.min(tf.mapW - bw * 0.5 - 8, basePos.x + fanOffsetX));
-      const cy = Math.max(minVisY + 14, Math.min(maxVisY - 16, basePos.y + fanOffsetY));
-      const bobOffset = Math.sin(timeSec * 3.4 + i * 1.15) * 3.2;
-
+    s.bubbles.forEach((b, i) => {
+      if (s.settlementLevels[b.settlement] <= 0) return;
+      const dPos = getDioramaSettlementPos(b.settlement, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom);
+      const cPos = dioramaToScreen(dPos.x, dPos.y, tf);
+      if (cPos.x < 10 || cPos.x > tf.mapW - 10 || cPos.y < minVisY - 12 || cPos.y > maxVisY + 12) return;
+      const idxOnCity = perCity.get(b.settlement) ?? 0; perCity.set(b.settlement, idxOnCity + 1);
+      const label = b.kind === 'gold' ? `+${formatNum(b.amount)}G` : b.kind === 'science' ? `+${formatNum(b.amount)} SCI` : `+${formatNum(b.amount)} POP`;
+      const bw = Math.max(76, Math.ceil(ctx.measureText(label).width) + 32), basePos = dioramaToScreen(dPos.x, dPos.y - 54, tf);
+      const cx = Math.max(bw * 0.5 + 8, Math.min(tf.mapW - bw * 0.5 - 8, basePos.x + (idxOnCity === 0 ? 0 : idxOnCity % 2 === 1 ? -46 : 46)));
+      const cy = Math.max(minVisY + 14, Math.min(maxVisY - 16, basePos.y - Math.ceil(idxOnCity / 2) * 28));
       placed.push({
-        id: `bubble:${b.id}`,
-        kind: b.kind,
-        label,
-        cx,
-        cy,
-        w: bw,
-        h: bh,
-        bobOffset,
-        pulseScale: 1,
+        id: `bubble:${b.id}`, kind: b.kind, label, cx, cy, w: bw, h: 25, bobOffset: Math.sin(timeSec * 3.4 + i * 1.15) * 3.2, pulseScale: 1,
         onTap: () => {
-          const res = app.engine.collectBubble(b.id);
-          if (res) {
-            app.audio.playCoin();
-            const col =
-              res.kind === 'gold' ? '#FBBF24' : res.kind === 'science' ? '#3B82F6' : '#22C55E';
-            const popTxt =
-              res.kind === 'gold'
-                ? `+${fmtCompact(res.amount)}G`
-                : res.kind === 'science'
-                ? `+${fmtCompact(res.amount)} SCI`
-                : `+${fmtCompact(res.amount)} POP`;
-            app.spawnParticles(cx, cy, 14, [col, '#FEF08A', '#FFFFFF'], 135);
-            app.spawnFloatText(cx, cy - 10, popTxt, col, 1.08);
-            app.saveNow(false);
-            app.markDirty();
-          }
+          const res = app.engine.collectBubble(b.id); if (!res) return;
+          app.audio.playCoin();
+          const col = res.kind === 'gold' ? '#FBBF24' : res.kind === 'science' ? '#3B82F6' : '#22C55E';
+          app.spawnParticles(cx, cy, 14, [col, '#FEF08A', '#FFFFFF'], 135);
+          app.spawnFloatText(cx, cy - 10, res.kind === 'gold' ? `+${formatNum(res.amount)}G` : res.kind === 'science' ? `+${formatNum(res.amount)} SCI` : `+${formatNum(res.amount)} POP`, col, 1.08);
+          app.saveNow(false); app.markDirty();
         },
       });
-    }
+    });
 
     if (s.activeCrisis) {
-      const targetSt =
-        s.settlementLevels[s.activeCrisis.settlement] > 0 ? s.activeCrisis.settlement : 'capital';
-      const dPos = getDioramaSettlementPos(
-        targetSt,
-        app.mapCamera.panX,
-        app.mapCamera.panY,
-        app.mapCamera.zoom
-      );
-      const basePos = dioramaToScreen(dPos.x, dPos.y - 88, tf);
-      const isGood =
-        s.activeCrisis.type === 'opportunity' ||
-        s.activeCrisis.type === 'discovery' ||
-        s.activeCrisis.type === 'festival';
-      const label = truncateText(
-        ctx,
-        `${isGood ? '✦' : '!'} ${app.t(s.activeCrisis.title)}`,
-        tf.mapW - 44
-      );
-      const bw = Math.max(88, Math.ceil(ctx.measureText(label).width) + 22);
-      const bh = 26;
-      const cx = Math.max(bw * 0.5 + 8, Math.min(tf.mapW - bw * 0.5 - 8, basePos.x));
-      const cy = Math.max(minVisY + 14, Math.min(maxVisY - 16, basePos.y));
-
+      const targetSt = s.settlementLevels[s.activeCrisis.settlement] > 0 ? s.activeCrisis.settlement : 'capital';
+      const basePos = dioramaToScreen(getDioramaSettlementPos(targetSt, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).x, getDioramaSettlementPos(targetSt, app.mapCamera.panX, app.mapCamera.panY, app.mapCamera.zoom).y - 88, tf);
+      const isGood = s.activeCrisis.type === 'opportunity' || s.activeCrisis.type === 'discovery' || s.activeCrisis.type === 'festival';
+      const label = truncateText(ctx, `${isGood ? '✦' : '!'} ${app.t(s.activeCrisis.title)}`, tf.mapW - 44), bw = Math.max(88, Math.ceil(ctx.measureText(label).width) + 22);
       placed.push({
-        id: 'bubble:crisis',
-        kind: isGood ? 'opportunity' : 'crisis',
-        label,
-        cx,
-        cy,
-        w: bw,
-        h: bh,
-        bobOffset: Math.sin(timeSec * 5.2) * 2.5,
-        pulseScale: 1 + Math.sin(timeSec * 6.5) * 0.04,
-        onTap: () => {
-          app.audio.playClick();
-          app.openModal({ kind: 'crisis' });
-        },
+        id: 'bubble:crisis', kind: isGood ? 'opportunity' : 'crisis', label,
+        cx: Math.max(bw * 0.5 + 8, Math.min(tf.mapW - bw * 0.5 - 8, basePos.x)), cy: Math.max(minVisY + 14, Math.min(maxVisY - 16, basePos.y)),
+        w: bw, h: 26, bobOffset: Math.sin(timeSec * 5.2) * 2.5, pulseScale: 1 + Math.sin(timeSec * 6.5) * 0.04,
+        onTap: () => { app.audio.playClick(); app.openModal({ kind: 'crisis' }); },
       });
     }
-    ctx.restore();
 
-    // Pairwise 2D AABB repulsion pass: guarantees zero bubble overlap even across nearby cities!
-    const padGap = 6;
     for (let pass = 0; pass < 3; pass++) {
-      for (let i = 0; i < placed.length; i++) {
-        for (let j = i + 1; j < placed.length; j++) {
-          const a = placed[i];
-          const b = placed[j];
-          const overlapX = (a.w + b.w) * 0.5 + padGap - Math.abs(a.cx - b.cx);
-          const overlapY = (a.h + b.h) * 0.5 + padGap - Math.abs(a.cy - b.cy);
-          if (overlapX > 0 && overlapY > 0) {
-            // Separate vertically first so bubbles stack cleanly above roofs
-            const pushY = overlapY * 0.5 + 1;
-            if (b.cy <= a.cy) {
-              b.cy = Math.max(minVisY + 14, b.cy - pushY * 1.4);
-              a.cy = Math.min(maxVisY - 16, a.cy + pushY * 0.6);
-            } else {
-              a.cy = Math.max(minVisY + 14, a.cy - pushY * 1.4);
-              b.cy = Math.min(maxVisY - 16, b.cy + pushY * 0.6);
-            }
-          }
+      for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i], b = placed[j], ox = (a.w + b.w) * 0.5 + 6 - Math.abs(a.cx - b.cx), oy = (a.h + b.h) * 0.5 + 6 - Math.abs(a.cy - b.cy);
+        if (ox > 0 && oy > 0) {
+          const py = oy * 0.5 + 1;
+          if (b.cy <= a.cy) { b.cy = Math.max(minVisY + 14, b.cy - py * 1.4); a.cy = Math.min(maxVisY - 16, a.cy + py * 0.6); }
+          else { a.cy = Math.max(minVisY + 14, a.cy - py * 1.4); b.cy = Math.min(maxVisY - 16, b.cy + py * 0.6); }
         }
       }
     }
-
     for (const b of placed) {
       drawHarvestBubblePill(ctx, b);
-      if (isRealmInteractive) {
-        app.hits.addHit(
-          b.id,
-          b.cx - b.w * 0.5 - 4,
-          b.cy + b.bobOffset - b.h * 0.5 - 4,
-          b.w + 8,
-          b.h + 8,
-          b.onTap
-        );
-      }
+      if (isRealmInteractive) app.hits.addHit(b.id, b.cx - b.w * 0.5 - 4, b.cy + b.bobOffset - b.h * 0.5 - 4, b.w + 8, b.h + 8, b.onTap);
     }
   }
-
   ctx.restore();
 }
 
-// ============================================================================
-// 2. TOP HUD (Row 1 + Row 2) + SHARED PERK HELPERS + BOTTOM DOCK
-// ============================================================================
+const SEASON_TINT: Record<SeasonKey, string> = { spring: '#F9A8D4', summer: '#FDE047', autumn: '#FB923C', winter: '#BAE6FD' };
+const lerpCounter = (cur: number, target: number) => Math.abs(target - cur) < 1.2 ? target : cur + (target - cur) * 0.35;
 
-let pendingTitlePacks = 0;
-let pendingTitleGold = 0;
-
-/** Queues packs & gold earned on Title Screen (before a realm save exists) for the first realm launch. */
-export function queuePendingTitleRewards(packs: number, gold: number): void {
-  if (packs > 0) pendingTitlePacks += packs;
-  if (gold > 0) pendingTitleGold += gold;
-}
-
-/** Credits packs & gold earned on Title Screen (before a realm save exists) into a freshly started realm. */
-export function consumePendingTitleRewards(app: NativeAppContext): void {
-  if (pendingTitlePacks <= 0 && pendingTitleGold <= 0) return;
-  app.state.packsAvailable += pendingTitlePacks;
-  app.state.gold += pendingTitleGold;
-  pendingTitlePacks = 0;
-  pendingTitleGold = 0;
-}
-
-const SEASON_TINT: Record<SeasonKey, string> = {
-  spring: '#F9A8D4',
-  summer: '#FDE047',
-  autumn: '#FB923C',
-  winter: '#BAE6FD',
-};
-
-function lerpCounter(cur: number, target: number): number {
-  const diff = target - cur;
-  if (Math.abs(diff) < 1.2) return target;
-  return cur + diff * 0.35;
-}
-
-/** True while Top HUD resource counters are still mid-tween toward target values. */
 export function isHudCounterTweening(app: NativeAppContext): boolean {
   if (!hudCounters.initialized) return true;
   const s = app.state;
-  const liveArmy = app.engine.getArmyPower();
-  return (
-    Math.abs(hudCounters.pop - s.population) >= 1.2 ||
-    Math.abs(hudCounters.gold - s.gold) >= 1.2 ||
-    Math.abs(hudCounters.sci - s.science) >= 1.2 ||
-    Math.abs(hudCounters.army - liveArmy) >= 1.2
-  );
-}
-
-/**
- * Shared direct action for the top-level Desktop Shortcut perk (called from Title Screen,
- * Daily Perk Spotlight Guide, and Settings so all entry points stay 100% synced).
- */
-export function triggerDesktopPerkAction(
-  app: NativeAppContext,
-  onFeedback?: (msg: string) => void
-): void {
-  const set = app.settings;
-  const alreadyClaimed = Boolean(set.desktopAdded || set.desktopClaimed);
-  if (!set.desktopClicked) {
-    set.desktopClicked = true;
-    app.persistSettings();
-    app.markDirty();
-  }
-  if (alreadyClaimed) {
-    const msg = app.tr('tt.desktop_done');
-    app.showToast(msg, 'rgba(74, 222, 128, 0.88)');
-    onFeedback?.(msg);
-    return;
-  }
-  void addDesktopShortcut(false).then((res) => {
-    if (res.ok) {
-      set.desktopAdded = true;
-      set.desktopClaimed = true;
-      set.desktopClicked = true;
-      app.persistSettings();
-      if (app.screenMode === 'game') {
-        app.engine.claimDesktopReward();
-        app.saveNow(false);
-      } else if (app.savedEnvelope?.state) {
-        app.savedEnvelope.state.packsAvailable += 2;
-        app.savedEnvelope.state.gold += 250;
-        const updated = saveGameState(app.savedEnvelope.state);
-        if (updated) app.savedEnvelope = updated;
-      } else {
-        queuePendingTitleRewards(2, 250);
-      }
-      reportDesktopMissionGranted();
-      app.audio.playQuestClaim();
-      const msg = app.tr('tt.desktop_claimed_toast');
-      app.showToast(msg, 'rgba(251, 191, 36, 0.94)');
-      app.spawnParticles(
-        app.viewport.width * 0.5,
-        app.viewport.height * 0.34,
-        24,
-        ['#fde047', '#f59e0b', '#ffffff'],
-        165
-      );
-      app.spawnFloatText(app.viewport.width * 0.5, app.viewport.height * 0.32, '+2P · +250G', '#fde047', 1.15);
-      if (app.screenMode === 'title' && !app.activeModal) {
-        app.openModal({
-          kind: 'ad_result',
-          status: 'success',
-          placement: 'extra_packs',
-          title: app.tr('perk_guide.desktop_title'),
-          subtitle: msg,
-          rewardBadges: [app.tr('perk.desktop_badge', { packs: 2 }), '+250G'],
-        });
-      }
-      onFeedback?.(msg);
-    } else {
-      const msg = res.cancelled ? app.tr('tt.desktop_cancel') : app.tr('tt.desktop_unsupported');
-      app.showToast(msg, 'rgba(251, 191, 36, 0.85)');
-      onFeedback?.(msg);
-    }
-    app.markDirty();
-  });
-}
-
-/**
- * Shared reward granter for the Daily Sidebar Revisit bonus (works identically on Title Screen,
- * with or without an existing save, and In-Game).
- */
-export function grantSidebarPerkReward(
-  app: NativeAppContext,
-  onFeedback?: (msg: string) => void
-): boolean {
-  const set = app.settings;
-  const today = getLocalDateKey();
-  if (set.sidebarClaimedDate === today || set.sidebarRewardedDate === today) {
-    const msg = app.tr('tt.sidebar_done');
-    app.showToast(msg, 'rgba(74, 222, 128, 0.88)');
-    onFeedback?.(msg);
-    return false;
-  }
-
-  set.sidebarClaimedDate = today;
-  set.sidebarRewardedDate = today;
-  set.sidebarClicked = true;
-  app.persistSettings();
-
-  let grantedGold = 250;
-  if (app.screenMode === 'game') {
-    const res = app.engine.claimSidebarReward();
-    grantedGold = res.gold;
-    app.saveNow(false);
-  } else if (app.savedEnvelope?.state) {
-    const savedAge = AGES[Math.min(AGES.length - 1, app.savedEnvelope.state.ageIndex)] ?? AGES[0];
-    grantedGold = Math.round(250 * savedAge.popMultiplier);
-    app.savedEnvelope.state.packsAvailable += 2;
-    app.savedEnvelope.state.gold += grantedGold;
-    const updated = saveGameState(app.savedEnvelope.state);
-    if (updated) app.savedEnvelope = updated;
-  } else {
-    queuePendingTitleRewards(2, 250);
-  }
-
-  reportSidebarMissionGranted();
-  app.audio.playQuestClaim();
-  const msg = app.tr('tt.sidebar_claimed_toast');
-  app.showToast(msg, 'rgba(74, 222, 128, 0.94)');
-  app.spawnParticles(
-    app.viewport.width * 0.5,
-    app.viewport.height * 0.34,
-    24,
-    ['#4ade80', '#38bdf8', '#fde047'],
-    165
-  );
-  app.spawnFloatText(
-    app.viewport.width * 0.5,
-    app.viewport.height * 0.32,
-    `+2P · +${fmtCompact(grantedGold)}G`,
-    '#86efac',
-    1.15
-  );
-  if (app.activeModal?.kind === 'ttRetention' && app.activeModal.retentionKind === 'sidebar') {
-    app.closeModal();
-  }
-  if (app.screenMode === 'title' && !app.activeModal) {
-    app.openModal({
-      kind: 'ad_result',
-      status: 'success',
-      placement: 'extra_packs',
-      title: app.tr('perk_guide.sidebar_title'),
-      subtitle: msg,
-      rewardBadges: [app.tr('perk.sidebar_badge', { packs: 2 }), `+${fmtCompact(grantedGold)}G`],
-    });
-  }
-  onFeedback?.(msg);
-  app.markDirty();
-  return true;
-}
-
-/**
- * Shared action for the top-level Sidebar Revisit perk (called from Title Screen,
- * Daily Perk Spotlight Guide, and Settings so all entry points stay 100% synced).
- * Always opens the guided Sidebar Revisit bottom sheet before navigating out of the game,
- * unless the player has already returned from the Sidebar and can claim immediately.
- */
-export function triggerSidebarPerkAction(
-  app: NativeAppContext,
-  onFeedback?: (msg: string) => void
-): void {
-  const set = app.settings;
-  const today = getLocalDateKey();
-  const sideClaimed = set.sidebarClaimedDate === today || set.sidebarRewardedDate === today;
-  const sideReady = !sideClaimed && hasReturnedFromSidebar();
-
-  if (sideReady) {
-    grantSidebarPerkReward(app, onFeedback);
-    return;
-  }
-
-  app.openModal({
-    kind: 'ttRetention',
-    retentionKind: 'sidebar',
-  });
-  app.markDirty();
+  return Math.abs(hudCounters.pop - s.population) >= 1.2 || Math.abs(hudCounters.gold - s.gold) >= 1.2 || Math.abs(hudCounters.sci - s.science) >= 1.2 || Math.abs(hudCounters.army - app.engine.getArmyPower()) >= 1.2;
 }
 
 export interface TopLevelPerkBtnOpts {
-  rect: Rect;
-  icon: VectorIconName;
-  label: string;
-  badgeText?: string;
-  theme: 'desktop' | 'sidebar' | 'sidebar_ready' | 'daily' | 'done';
-  showRedDot: boolean;
-  timeSec: number;
+  rect: Rect; icon: VectorIconName; label: string; badgeText?: string; theme: 'daily' | 'done'; showRedDot: boolean; timeSec: number;
 }
 
-/**
- * Renders a prominent, top-level standalone perk button on the Title / Landing Screen
- * with glossy gradient fill, breathing rim shimmer, vector icon, reward pill badge,
- * and red notification dot when unclaimed. Zero clipping across EN / ZH / ES at 390px!
- */
 export function drawTopLevelPerkButton(ctx: CanvasRenderingContext2D, opts: TopLevelPerkBtnOpts): void {
-  const { rect, icon, label, badgeText, theme, showRedDot, timeSec } = opts;
-  const { x, y, w, h } = rect;
-  const r = 11;
-  const pulse = (Math.sin(timeSec * 4.2) + 1) * 0.5; // 0..1
-
+  const { rect: { x, y, w, h }, icon, label, badgeText, theme, showRedDot, timeSec } = opts, pulse = (Math.sin(timeSec * 4.2) + 1) * 0.5;
   ctx.save();
-
   if (theme === 'done') {
-    drawGlassPill(ctx, x, y, w, h, {
-      bg: 'rgba(15, 25, 38, 0.80)',
-      borderColor: 'rgba(134, 239, 172, 0.42)',
-      borderWidth: 1,
-      radius: r,
-      shadowColor: 'rgba(0, 0, 0, 0.24)',
-      shadowBlur: 6,
-    });
-
-    const iconSz = 11;
-    ctx.font = fontSpec(800, 9.8);
-    const maxTxtW = w - 26;
-    const txt = truncateText(ctx, label, maxTxtW);
-    const tw = ctx.measureText(txt).width;
-    const totalW = iconSz + 4 + tw;
-    const sx = x + (w - totalW) * 0.5;
-    drawVectorIcon(ctx, 'check', sx + iconSz * 0.5, y + h * 0.5, iconSz, '#4ADE80', 2.4);
-    ctx.fillStyle = '#D1FAE5';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(txt, sx + iconSz + 4, y + h * 0.5 + 0.5);
-    ctx.restore();
-    return;
+    drawGlassPill(ctx, x, y, w, h, { bg: 'rgba(15,25,38,0.8)', borderColor: 'rgba(134,239,172,0.42)', borderWidth: 1, radius: 4, shadowColor: 'rgba(0,0,0,0.24)', shadowBlur: 6 });
+    ctx.font = fontSpec(800, 9.8); const txt = truncateText(ctx, label, w - 26), sx = x + (w - (15 + ctx.measureText(txt).width)) * 0.5;
+    drawVectorIcon(ctx, 'check', sx + 5.5, y + h * 0.5, 11, '#4ADE80', 2.4);
+    ctx.fillStyle = '#D1FAE5'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, sx + 15, y + h * 0.5 + 0.5);
+    ctx.restore(); return;
   }
-
-  let gradStops: [string, string, string];
-  let rimColor: string;
-  let glowColor: string;
-  let iconColor: string;
-  let labelColor: string;
-  let badgeBg: string;
-  let badgeFg: string;
-
-  if (theme === 'desktop') {
-    gradStops = ['#F59E0B', '#D97706', '#B45309'];
-    rimColor = '#FEF08A';
-    glowColor = `rgba(251, 191, 36, ${(0.34 + pulse * 0.22).toFixed(2)})`;
-    iconColor = '#FFFBEB';
-    labelColor = '#FFFFFF';
-    badgeBg = '#FEF08A';
-    badgeFg = '#78350F';
-  } else if (theme === 'sidebar') {
-    gradStops = ['#2563EB', '#4338CA', '#3730A3'];
-    rimColor = '#BAE6FD';
-    glowColor = `rgba(96, 165, 250, ${(0.32 + pulse * 0.22).toFixed(2)})`;
-    iconColor = '#E0F2FE';
-    labelColor = '#FFFFFF';
-    badgeBg = '#FEF08A';
-    badgeFg = '#1E1B4B';
-  } else if (theme === 'sidebar_ready') {
-    gradStops = ['#10B981', '#0D9488', '#1D4ED8'];
-    rimColor = '#FEF08A';
-    glowColor = `rgba(52, 211, 153, ${(0.42 + pulse * 0.24).toFixed(2)})`;
-    iconColor = '#ECFDF5';
-    labelColor = '#FFFFFF';
-    badgeBg = '#FEF08A';
-    badgeFg = '#064E3B';
-  } else {
-    // 'daily' — glowing emerald-gold celebratory pill
-    gradStops = ['#10B981', '#059669', '#047857'];
-    rimColor = '#FDE047';
-    glowColor = `rgba(250, 204, 21, ${(0.38 + pulse * 0.28).toFixed(2)})`;
-    iconColor = '#FEF08A';
-    labelColor = '#FFFBEB';
-    badgeBg = '#FEF08A';
-    badgeFg = '#064E3B';
-  }
-
-  // Chamfered HD-2D pixel RPG plaque with crisp dark-ink drop shadow & antique rim
-  const ch = 4;
-  ctx.fillStyle = 'rgba(10, 6, 3, 0.58)';
-  traceChamferedRect(ctx, x, y + 2.5, w, h, ch);
-  ctx.fill();
-
-  const grad = ctx.createLinearGradient(x, y, x, y + h);
-  grad.addColorStop(0, gradStops[0]);
-  grad.addColorStop(0.55, gradStops[1]);
-  grad.addColorStop(1, gradStops[2]);
-
-  ctx.shadowColor = glowColor;
-  ctx.shadowBlur = 8 + pulse * 4;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 1;
-  ctx.fillStyle = grad;
-  traceChamferedRect(ctx, x, y, w, h, ch);
-  ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  // Clipped top pixel specular highlight + bottom bevel groove
-  ctx.save();
-  traceChamferedRect(ctx, x, y, w, h, ch);
-  ctx.clip();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.fillRect(x, y, w, 2.5);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-  ctx.fillRect(x, y + h - 2.5, w, 2.5);
+  ctx.fillStyle = 'rgba(10,6,3,0.58)'; traceChamferedRect(ctx, x, y + 2.5, w, h, 4); ctx.fill();
+  const g = ctx.createLinearGradient(x, y, x, y + h); g.addColorStop(0, '#10B981'); g.addColorStop(0.55, '#059669'); g.addColorStop(1, '#047857');
+  ctx.shadowColor = `rgba(250,204,21,${(0.38 + pulse * 0.28).toFixed(2)})`; ctx.shadowBlur = 8 + pulse * 4; ctx.shadowOffsetY = 1;
+  ctx.fillStyle = g; traceChamferedRect(ctx, x, y, w, h, 4); ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.save(); traceChamferedRect(ctx, x, y, w, h, 4); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(x, y, w, 2.5); ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.fillRect(x, y + h - 2.5, w, 2.5);
   ctx.restore();
-
-  // Outer dark pixel ink outline + inner antique rim border
-  ctx.strokeStyle = '#181009';
-  ctx.lineWidth = 1.8;
-  traceChamferedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, ch);
-  ctx.stroke();
-
-  ctx.strokeStyle = rimColor;
-  ctx.lineWidth = theme === 'daily' ? 1.4 : 1.2;
-  traceChamferedRect(ctx, x + 2, y + 2, w - 4, h - 4, Math.max(2, ch - 1.5));
-  ctx.stroke();
+  ctx.strokeStyle = '#181009'; ctx.lineWidth = 1.8; traceChamferedRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 4); ctx.stroke();
+  ctx.strokeStyle = '#FDE047'; ctx.lineWidth = 1.4; traceChamferedRect(ctx, x + 2, y + 2, w - 4, h - 4, 2.5); ctx.stroke();
 
   const cy = y + h * 0.5;
-  const iconSz = 12;
-
+  ctx.textBaseline = 'middle';
   if (badgeText) {
-    // Icon + Label + Right-aligned bright reward chip (`+2P` / `+2包`)
-    ctx.font = fontSpec(900, 8.8);
-    const bTextW = Math.ceil(ctx.measureText(badgeText).width);
-    const badgeW = Math.max(26, bTextW + 9);
-    const badgeH = 16;
-    const badgeX = x + w - 5 - badgeW;
-    const badgeY = cy - badgeH * 0.5;
-
-    ctx.fillStyle = badgeBg;
-    ctx.beginPath();
-    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH * 0.5);
-    ctx.fill();
-
-    ctx.fillStyle = badgeFg;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(badgeText, badgeX + badgeW * 0.5, cy + 0.4);
-
-    const leftPad = 6.5;
-    const iconCx = x + leftPad + iconSz * 0.5;
-    drawVectorIcon(ctx, icon, iconCx, cy, iconSz, iconColor, 2.1);
-
-    const textX = x + leftPad + iconSz + 3.5;
-    const maxLabelW = Math.max(28, badgeX - textX - 3.5);
-    ctx.font = fontSpec(900, 9.8);
-    ctx.fillStyle = labelColor;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(truncateText(ctx, label, maxLabelW), textX, cy + 0.5);
+    ctx.font = fontSpec(900, 8.8); const bW = Math.max(26, Math.ceil(ctx.measureText(badgeText).width) + 9), bX = x + w - 5 - bW;
+    ctx.fillStyle = '#FEF08A'; ctx.beginPath(); ctx.roundRect(bX, cy - 8, bW, 16, 8); ctx.fill();
+    ctx.fillStyle = '#064E3B'; ctx.textAlign = 'center'; ctx.fillText(badgeText, bX + bW * 0.5, cy + 0.4);
+    drawVectorIcon(ctx, icon, x + 12.5, cy, 12, '#FEF08A', 2.1);
+    ctx.font = fontSpec(900, 9.8); ctx.fillStyle = '#FFFBEB'; ctx.textAlign = 'left';
+    ctx.fillText(truncateText(ctx, label, Math.max(28, bX - x - 25.5)), x + 22, cy + 0.5);
   } else {
-    // Centered Icon + Label (used for `Daily Packs` / `每日领卡包`)
-    ctx.font = fontSpec(900, 10);
-    const maxLabelW = w - 16 - iconSz - 4;
-    const txt = truncateText(ctx, label, maxLabelW);
-    const tw = ctx.measureText(txt).width;
-    const totalW = iconSz + 4.5 + tw;
-    const sx = x + (w - totalW) * 0.5;
-    drawVectorIcon(ctx, icon, sx + iconSz * 0.5, cy, iconSz, iconColor, 2.1);
-    ctx.fillStyle = labelColor;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(txt, sx + iconSz + 4.5, cy + 0.5);
+    ctx.font = fontSpec(900, 10); const txt = truncateText(ctx, label, w - 32), sx = x + (w - (16.5 + ctx.measureText(txt).width)) * 0.5;
+    drawVectorIcon(ctx, icon, sx + 6, cy, 12, '#FEF08A', 2.1);
+    ctx.fillStyle = '#FFFBEB'; ctx.textAlign = 'left'; ctx.fillText(txt, sx + 16.5, cy + 0.5);
   }
-
-  // Crisp top-right red notification dot when unclaimed
   if (showRedDot) {
-    const dotX = x + w - 3;
-    const dotY = y + 3;
-    ctx.save();
-    ctx.shadowColor = 'rgba(239, 68, 68, 0.72)';
-    ctx.shadowBlur = 6 + pulse * 3;
-    ctx.fillStyle = '#EF4444';
-    ctx.beginPath();
-    ctx.arc(dotX, dotY, 4.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.restore();
+    ctx.shadowColor = 'rgba(239,68,68,0.72)'; ctx.shadowBlur = 6 + pulse * 3; ctx.fillStyle = '#EF4444';
+    ctx.beginPath(); ctx.arc(x + w - 3, y + 3, 4.1, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.4; ctx.stroke();
   }
-
   ctx.restore();
 }
 
-/**
- * Renders Top HUD (Row 1 left of TT capsule, Row 2 frosted resource strip — zero perk clutter!)
- * and Bottom Floating Dock (Quest Bar + Era & Policies corner pills).
- */
 export function renderRealmHud(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  const layout = getRealmHudLayout(app);
-  const { width: w } = app.viewport;
-  const s = app.state;
-  const timeSec = app.fx.timeSec;
-  const age = AGES[Math.min(AGES.length - 1, s.ageIndex)] ?? AGES[0];
-  const rates = app.engine.getRates();
-  const liveArmy = app.engine.getArmyPower();
-  const cityCount = Object.values(s.settlementLevels).filter((v) => v > 0).length;
-  const paused = !app.isWorldTimeFlowing();
+  const layout = getRealmHudLayout(app), w = app.viewport.width, s = app.state, timeSec = app.fx.timeSec;
+  const age = AGES[Math.min(AGES.length - 1, s.ageIndex)] ?? AGES[0], rates = app.engine.getRates(), liveArmy = app.engine.getArmyPower();
+  const cityCount = Object.values(s.settlementLevels).filter((v) => v > 0).length, paused = !app.isWorldTimeFlowing();
 
-  // Smooth resource counter tweening
-  if (!hudCounters.initialized) {
-    hudCounters.initialized = true;
-    hudCounters.pop = s.population;
-    hudCounters.gold = s.gold;
-    hudCounters.sci = s.science;
-    hudCounters.army = liveArmy;
-  } else {
-    hudCounters.pop = lerpCounter(hudCounters.pop, s.population);
-    hudCounters.gold = lerpCounter(hudCounters.gold, s.gold);
-    hudCounters.sci = lerpCounter(hudCounters.sci, s.science);
-    hudCounters.army = lerpCounter(hudCounters.army, liveArmy);
-  }
+  if (!hudCounters.initialized) { hudCounters.initialized = true; hudCounters.pop = s.population; hudCounters.gold = s.gold; hudCounters.sci = s.science; hudCounters.army = liveArmy; }
+  else { hudCounters.pop = lerpCounter(hudCounters.pop, s.population); hudCounters.gold = lerpCounter(hudCounters.gold, s.gold); hudCounters.sci = lerpCounter(hudCounters.sci, s.science); hudCounters.army = lerpCounter(hudCounters.army, liveArmy); }
 
-  // Subtle warm obsidian readability gradient behind HUD
-  ctx.save();
-  const scrimH = layout.row2.y + layout.row2.h + 34;
-  const scrim = ctx.createLinearGradient(0, 0, 0, scrimH);
-  scrim.addColorStop(0, 'rgba(16, 12, 8, 0.76)');
-  scrim.addColorStop(0.65, 'rgba(16, 12, 8, 0.32)');
-  scrim.addColorStop(1, 'rgba(16, 12, 8, 0)');
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, w, scrimH);
-  ctx.restore();
+  const scrimH = layout.row2.y + layout.row2.h + 34, scrim = ctx.createLinearGradient(0, 0, 0, scrimH);
+  scrim.addColorStop(0, 'rgba(16,12,8,0.76)'); scrim.addColorStop(0.65, 'rgba(16,12,8,0.32)'); scrim.addColorStop(1, 'rgba(16,12,8,0)');
+  ctx.fillStyle = scrim; ctx.fillRect(0, 0, w, scrimH);
 
-  // ── ROW 1: Left Era/Season Imperial Cartouche + Right Compact `⚙ SET` Cartouche ──
-  const era = layout.eraChip;
-  const curSeason = getDominantSeason(getEffectiveSeasonPhase(app));
-  const seasonShort = app.tr(`season.${curSeason}`);
-  const ageName = app.t(age.name);
-  const cityYearText = `· ${app.tr('hud.city_year', { cities: cityCount, year: s.year })} ·`;
+  // Row 1: Era Cartouche & Settings Button
+  const era = layout.eraChip, curSeason = getDominantSeason(getEffectiveSeasonPhase(app)), seasonShort = app.tr(`season.${curSeason}`);
+  const ageName = app.t(age.name), cityYear = `· ${app.tr('hud.city_year', { cities: cityCount, year: s.year })} ·`;
+  ctx.font = fontSpec(700, 10.5); const ageNameW = ctx.measureText(ageName).width;
+  ctx.font = fontSpec(600, 9.8); const metaW = ctx.measureText(cityYear).width, sW = ctx.measureText(seasonShort).width;
+  const pauseW = paused ? 20 : 0, speedW = !paused && s.timeScale > 1 ? 22 : 0;
+  const actualEraW = Math.min(era.w, Math.max(126, Math.ceil(57 + ageNameW + metaW + sW + pauseW + speedW)));
+  drawImperialPanel(ctx, era.x, era.y, actualEraW, era.h, { radius: era.h * 0.5, borderColor: 'rgba(229,184,92,0.76)', borderWidth: 1.15, shadowBlur: 8 });
 
-  ctx.save();
-  ctx.font = fontSpec(700, 10.5);
-  const ageNameW = ctx.measureText(ageName).width;
-  ctx.font = fontSpec(600, 9.8);
-  const metaW = ctx.measureText(cityYearText).width;
-  const seasonTxtW = ctx.measureText(seasonShort).width;
-  const pauseW = paused ? 20 : 0;
-  const speedW = !paused && s.timeScale > 1 ? 22 : 0;
-  const idealEraW = 10 + 7 + 5 + ageNameW + 4 + metaW + 4 + 12 + 3 + seasonTxtW + pauseW + speedW + 12;
-  const actualEraW = Math.min(era.w, Math.max(126, Math.ceil(idealEraW)));
-
-  drawImperialPanel(ctx, era.x, era.y, actualEraW, era.h, {
-    radius: era.h * 0.5,
-    borderColor: 'rgba(229, 184, 92, 0.76)',
-    borderWidth: 1.15,
-    shadowBlur: 8,
-  });
-
-  // Clip content cleanly inside Era pill
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(era.x + 2, era.y, actualEraW - 4, era.h, era.h * 0.5);
-  ctx.clip();
-
-  const cy = era.y + era.h * 0.5;
-  let cx = era.x + 11;
-
-  // Green pulsing live status dot (amber when paused)
-  const dotColor = paused ? '#FBBF24' : '#22C55E';
-  const dotGlow = paused ? 6 : 6 + Math.sin(timeSec * 4) * 2.5;
-  ctx.save();
-  ctx.fillStyle = dotColor;
-  ctx.shadowColor = dotColor;
-  ctx.shadowBlur = dotGlow;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  cx += 8;
-
-  // Era Name
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.font = fontSpec(700, 10.5);
-  ctx.fillStyle = '#FFF9EB';
-  const reserveRight = metaW + 4 + 12 + 3 + seasonTxtW + pauseW + speedW + 10;
-  const maxNameW = Math.max(46, actualEraW - (cx - era.x) - reserveRight);
-  const drawnName = truncateText(ctx, ageName, maxNameW);
-  ctx.fillText(drawnName, cx, cy + 0.5);
-  cx += ctx.measureText(drawnName).width + 4;
-
-  // `· 1C · Y1 ·`
-  ctx.font = fontSpec(600, 9.8);
-  ctx.fillStyle = '#CBD5E1';
-  ctx.fillText(cityYearText, cx, cy + 0.5);
-  cx += metaW + 4;
-
-  // Crisp monochrome vector season glyph (ZERO system emoji!) + `SPR`/`SUM`/`AUT`/`WIN`
-  drawVectorIcon(ctx, curSeason, cx + 5.5, cy, 11, SEASON_TINT[curSeason], 1.8);
-  cx += 13;
-  ctx.fillStyle = '#E2E8F0';
-  ctx.font = fontSpec(700, 9.8);
-  ctx.fillText(seasonShort, cx, cy + 0.5);
-  cx += seasonTxtW + 5;
-
-  // Pause indicator (matching `web_09_tech.png`) or 2x speed tag
+  ctx.save(); ctx.beginPath(); ctx.roundRect(era.x + 2, era.y, actualEraW - 4, era.h, era.h * 0.5); ctx.clip();
+  const cy = era.y + era.h * 0.5; let cx = era.x + 11;
+  ctx.save(); ctx.fillStyle = paused ? '#FBBF24' : '#22C55E'; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = paused ? 6 : 6 + Math.sin(timeSec * 4) * 2.5;
+  ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.restore(); cx += 8;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = fontSpec(700, 10.5); ctx.fillStyle = '#FFF9EB';
+  const drawnName = truncateText(ctx, ageName, Math.max(46, actualEraW - (cx - era.x) - (metaW + sW + pauseW + speedW + 29)));
+  ctx.fillText(drawnName, cx, cy + 0.5); cx += ctx.measureText(drawnName).width + 4;
+  ctx.font = fontSpec(600, 9.8); ctx.fillStyle = '#CBD5E1'; ctx.fillText(cityYear, cx, cy + 0.5); cx += metaW + 4;
+  drawVectorIcon(ctx, curSeason, cx + 5.5, cy, 11, SEASON_TINT[curSeason], 1.8); cx += 13;
+  ctx.fillStyle = '#E2E8F0'; ctx.font = fontSpec(700, 9.8); ctx.fillText(seasonShort, cx, cy + 0.5); cx += sW + 5;
   if (paused) {
     const px = Math.min(era.x + actualEraW - 19, cx);
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
-    ctx.beginPath();
-    ctx.roundRect(px, cy - 7.5, 15, 15, 7.5);
-    ctx.fill();
-    ctx.fillStyle = '#FDE047';
-    ctx.fillRect(px + 4.8, cy - 3.6, 2, 7.2);
-    ctx.fillRect(px + 8.4, cy - 3.6, 2, 7.2);
+    ctx.fillStyle = 'rgba(251,191,36,0.22)'; ctx.beginPath(); ctx.roundRect(px, cy - 7.5, 15, 15, 7.5); ctx.fill();
+    ctx.fillStyle = '#FDE047'; ctx.fillRect(px + 4.8, cy - 3.6, 2, 7.2); ctx.fillRect(px + 8.4, cy - 3.6, 2, 7.2);
   } else if (s.timeScale > 1) {
     const sx = Math.min(era.x + actualEraW - 22, cx);
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
-    ctx.beginPath();
-    ctx.roundRect(sx, cy - 7, 18, 14, 7);
-    ctx.fill();
-    ctx.fillStyle = '#FDE047';
-    ctx.font = fontSpec(800, 8.5);
-    ctx.textAlign = 'center';
-    ctx.fillText(`${s.timeScale}×`, sx + 9, cy + 0.5);
+    ctx.fillStyle = 'rgba(251,191,36,0.22)'; ctx.beginPath(); ctx.roundRect(sx, cy - 7, 18, 14, 7); ctx.fill();
+    ctx.fillStyle = '#FDE047'; ctx.font = fontSpec(800, 8.5); ctx.textAlign = 'center'; ctx.fillText(`${s.timeScale}×`, sx + 9, cy + 0.5);
   }
   ctx.restore();
-  ctx.restore();
 
-  // Right compact `⚙ SET` dark glass pill
   const setLabel = app.tr('hud.settings_short');
-  ctx.save();
-  ctx.font = fontSpec(800, 10);
-  const setTextW = ctx.measureText(setLabel).width;
-  const setPillW = Math.max(52, Math.ceil(setTextW) + 28);
-  const setPillX = layout.row1.x + layout.row1.w - setPillW;
-  const setPillY = layout.settingsBtn.y;
-  const setPillH = layout.settingsBtn.h;
+  ctx.font = fontSpec(800, 10); const setTw = ctx.measureText(setLabel).width, setW = Math.max(52, Math.ceil(setTw) + 28);
+  const setX = layout.row1.x + layout.row1.w - setW, setY = layout.settingsBtn.y, setH = layout.settingsBtn.h;
+  drawImperialPanel(ctx, setX, setY, setW, setH, { radius: setH * 0.5, borderColor: 'rgba(214,174,96,0.55)', borderWidth: 1.05, shadowBlur: 7 });
+  const setSx = setX + (setW - (15 + setTw)) * 0.5;
+  drawVectorIcon(ctx, 'gear', setSx + 5.5, setY + setH * 0.5, 11, '#F5DFA4', 2);
+  ctx.fillStyle = '#FFF7E2'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(setLabel, setSx + 15, setY + setH * 0.5 + 0.5);
+  app.hits.addHit('hud-settings', setX - 4, setY - 4, setW + 8, setH + 8, () => { app.audio.playClick(); app.openModal({ kind: 'settings', confirmResetArmed: false, feedbackMsg: '' }); });
 
-  drawImperialPanel(ctx, setPillX, setPillY, setPillW, setPillH, {
-    radius: setPillH * 0.5,
-    borderColor: 'rgba(214, 174, 96, 0.55)',
-    borderWidth: 1.05,
-    shadowBlur: 7,
-  });
-
-  const gearSz = 11;
-  const innerContentW = gearSz + 4 + setTextW;
-  const startX = setPillX + (setPillW - innerContentW) * 0.5;
-  drawVectorIcon(ctx, 'gear', startX + gearSz * 0.5, setPillY + setPillH * 0.5, gearSz, '#F5DFA4', 2);
-  ctx.fillStyle = '#FFF7E2';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(setLabel, startX + gearSz + 4, setPillY + setPillH * 0.5 + 0.5);
-  ctx.restore();
-
-  app.hits.addHit('hud-settings', setPillX - 4, setPillY - 4, setPillW + 8, setPillH + 8, () => {
-    app.audio.playClick();
-    app.openModal({ kind: 'settings', confirmResetArmed: false, feedbackMsg: '' });
-  });
-
-  // ── ROW 2: 4 Crafted Obsidian-and-Antique-Gold Resource Ledger Cards ──
+  // Row 2: 4 Resource Cards
   const resDefs: { label: string; value: string; color: string; icon: VectorIconName; accent: string }[] = [
-    { label: app.tr('hud.pop'), value: fmtCompact(hudCounters.pop), color: '#4ADE80', icon: 'pop', accent: 'rgba(74, 222, 128, 0.72)' },
-    {
-      label: `${app.tr('hud.gold')} +${fmtCompact(rates.goldPerSec)}`,
-      value: fmtCompact(hudCounters.gold),
-      color: '#FCD34D',
-      icon: 'coin',
-      accent: 'rgba(251, 191, 36, 0.85)',
-    },
-    {
-      label: `${app.tr('hud.sci')} +${fmtCompact(rates.sciPerSec)}`,
-      value: fmtCompact(hudCounters.sci),
-      color: '#7DD3FC',
-      icon: 'sci',
-      accent: 'rgba(96, 165, 250, 0.78)',
-    },
-    { label: app.tr('hud.army'), value: fmtCompact(hudCounters.army), color: '#FDA4AF', icon: 'army', accent: 'rgba(251, 113, 133, 0.78)' },
+    { label: app.tr('hud.pop'), value: formatNum(hudCounters.pop), color: '#4ADE80', icon: 'pop', accent: 'rgba(74,222,128,0.72)' },
+    { label: `${app.tr('hud.gold')} +${formatNum(rates.goldPerSec)}`, value: formatNum(hudCounters.gold), color: '#FCD34D', icon: 'coin', accent: 'rgba(251,191,36,0.85)' },
+    { label: `${app.tr('hud.sci')} +${formatNum(rates.sciPerSec)}`, value: formatNum(hudCounters.sci), color: '#7DD3FC', icon: 'sci', accent: 'rgba(96,165,250,0.78)' },
+    { label: app.tr('hud.army'), value: formatNum(hudCounters.army), color: '#FDA4AF', icon: 'army', accent: 'rgba(251,113,133,0.78)' },
   ];
-
-  for (let i = 0; i < 4; i++) {
+  resDefs.forEach((def, i) => {
     const r = layout.resCards[i];
-    const def = resDefs[i];
-    drawImperialPanel(ctx, r.x, r.y, r.w, r.h, {
-      radius: 9,
-      borderColor: 'rgba(209, 163, 74, 0.56)',
-      borderWidth: 1.05,
-      topAccentColor: def.accent,
-      shadowBlur: 7,
-    });
-    ctx.save();
+    drawImperialPanel(ctx, r.x, r.y, r.w, r.h, { radius: 9, borderColor: 'rgba(209,163,74,0.56)', borderWidth: 1.05, topAccentColor: def.accent, shadowBlur: 7 });
     ctx.font = fontSpec(700, 8.3);
-    const iconSz = 9.5;
-    const maxLblW = Math.max(24, r.w - iconSz - 12);
-    const lblStr = truncateText(ctx, def.label, maxLblW);
-    const lblW = ctx.measureText(lblStr).width;
-    const rowTopW = iconSz + 3 + lblW;
-    const topStartX = r.x + (r.w - rowTopW) * 0.5;
-    drawVectorIcon(ctx, def.icon, topStartX + iconSz * 0.5, r.y + 12, iconSz, def.color, 1.9);
+    const lbl = truncateText(ctx, def.label, Math.max(24, r.w - 21.5)), topSx = r.x + (r.w - (12.5 + ctx.measureText(lbl).width)) * 0.5;
+    drawVectorIcon(ctx, def.icon, topSx + 4.75, r.y + 12, 9.5, def.color, 1.9);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#D8CCB8'; ctx.fillText(lbl, topSx + 12.5, r.y + 12.2);
+    ctx.textAlign = 'center'; ctx.font = fontSpec(900, 12.6); ctx.fillStyle = def.color; ctx.fillText(def.value, r.x + r.w * 0.5, r.y + 27);
+  });
 
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#D8CCB8';
-    ctx.fillText(lblStr, topStartX + iconSz + 3, r.y + 12.2);
-
-    ctx.textAlign = 'center';
-    ctx.font = fontSpec(900, 12.6);
-    ctx.fillStyle = def.color;
-    ctx.fillText(def.value, r.x + r.w * 0.5, r.y + 27);
-    ctx.restore();
-  }
-
-  // ── ROW 3 (REALM-ONLY): Imperial Civ V Ribbon (Culture · Happiness/Golden Age · Victories) ──
+  // Row 3 Civ V Ribbon & Bottom Floating Dock (Realm only)
   if (app.activeTab === 'realm' && !app.packModal.open) {
-    const civY = layout.row2.y + layout.row2.h + 5;
-    const civH = 22;
-    const gap = 5;
-    const happy = app.engine.getHappinessBreakdown();
-    const nextPolCost = app.engine.getNextCivPolicyCost();
-    const polReady = s.culture >= nextPolCost;
-    const gaPct = Math.min(99, Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100));
-
-    const totalW = w - 16;
-    const winW = 62;
-    const remW = totalW - winW - gap * 2;
-    const culW = Math.round(remW * 0.52);
-    const hapW = remW - culW;
-
-    const culX = 8;
-    const hapX = culX + culW + gap;
-    const winX = hapX + hapW + gap;
-
-    // Pill 1: Culture & Policy Ready Indicator
+    const civY = layout.row2.y + layout.row2.h + 5, civH = 22, happy = app.engine.getHappinessBreakdown();
+    const polReady = s.culture >= app.engine.getNextCivPolicyCost(), gaPct = Math.min(99, Math.round((s.goldenAgeProgress / Math.max(1, s.goldenAgeTarget)) * 100));
+    const remW = w - 88, culW = Math.round(remW * 0.52), hapW = remW - culW, hapX = 13 + culW, winX = hapX + hapW + 5;
+    const drawCivPill = (x: number, pw: number, bgT: string, bgB: string, rim: string, bw2: number, icon: VectorIconName, icCol: string, txt: string, txtCol: string, id: string, onTap: () => void) => {
+      drawImperialPanel(ctx, x, civY, pw, civH, { radius: 11, bgTop: bgT, bgBottom: bgB, borderColor: rim, borderWidth: bw2, shadowBlur: 6 });
+      ctx.font = fontSpec(800, 9.0); const drawn = truncateText(ctx, txt, pw - 22), sx = x + (pw - (13 + ctx.measureText(drawn).width)) * 0.5;
+      drawVectorIcon(ctx, icon, sx + 4.75, civY + 11, 9.5, icCol, 1.8);
+      ctx.fillStyle = txtCol; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(drawn, sx + 13, civY + 11.5);
+      app.hits.addHit(id, x, civY - 2, pw, civH + 4, onTap);
+    };
     const pulse = (Math.sin(timeSec * 5) + 1) * 0.5;
-    drawImperialPanel(ctx, culX, civY, culW, civH, {
-      radius: 11,
-      bgTop: polReady ? 'rgba(84, 30, 128, 0.94)' : 'rgba(30, 22, 18, 0.88)',
-      bgBottom: polReady ? 'rgba(46, 15, 76, 0.96)' : 'rgba(16, 11, 9, 0.92)',
-      borderColor: polReady ? `rgba(253, 224, 71, ${(0.68 + pulse * 0.32).toFixed(2)})` : 'rgba(192, 132, 252, 0.52)',
-      borderWidth: polReady ? 1.35 : 1,
-      shadowBlur: 6,
-    });
-    const culTxt =
-      app.lang === 'zh'
-        ? `文化 ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' · 可采纳' : ''}`
-        : app.lang === 'es'
-        ? `CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`
-        : `CUL ${fmtCompact(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`;
-    ctx.save();
-    ctx.font = fontSpec(800, 9.0);
-    const culIconSz = 9.5;
-    const culDrawn = truncateText(ctx, culTxt, culW - 22);
-    const culTotalW = culIconSz + 3.5 + ctx.measureText(culDrawn).width;
-    const culSx = culX + (culW - culTotalW) * 0.5;
-    drawVectorIcon(ctx, 'sparkle', culSx + culIconSz * 0.5, civY + civH * 0.5, culIconSz, polReady ? '#FEF08A' : '#D8B4FE', 1.8);
-    ctx.fillStyle = polReady ? '#FEF08A' : '#F3E8FF';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(culDrawn, culSx + culIconSz + 3.5, civY + civH * 0.5 + 0.5);
-    ctx.restore();
+    drawCivPill(8, culW, polReady ? 'rgba(84,30,128,0.94)' : 'rgba(30,22,18,0.88)', polReady ? 'rgba(46,15,76,0.96)' : 'rgba(16,11,9,0.92)', polReady ? `rgba(253,224,71,${(0.68 + pulse * 0.32).toFixed(2)})` : 'rgba(192,132,252,0.52)', polReady ? 1.35 : 1, 'sparkle', polReady ? '#FEF08A' : '#D8B4FE', app.lang === 'zh' ? `文化 ${formatNum(s.culture)} +${rates.culturePerSec}${polReady ? ' · 可采纳' : ''}` : `CUL ${formatNum(s.culture)} +${rates.culturePerSec}${polReady ? ' !' : ''}`, polReady ? '#FEF08A' : '#F3E8FF', 'hud-civ-culture', () => { app.audio.playClick(); app.openModal({ kind: 'policy', subTab: 'trees' }); });
+    const isGa = s.goldenAgeSec > 0, hapCol = isGa ? '#FEF08A' : happy.mood === 'jubilant' ? '#86EFAC' : happy.mood === 'content' ? '#BAE6FD' : '#FCA5A5';
+    const hSign = happy.total >= 0 ? `+${happy.total}` : `${happy.total}`;
+    drawCivPill(hapX, hapW, isGa ? 'rgba(148,72,14,0.94)' : 'rgba(30,23,16,0.88)', isGa ? 'rgba(84,38,8,0.96)' : 'rgba(16,12,8,0.92)', isGa ? '#FDE047' : happy.mood === 'unhappy' ? 'rgba(248,113,113,0.72)' : 'rgba(209,163,74,0.52)', isGa ? 1.3 : 1, 'star', isGa ? '#FDE047' : hapCol, isGa ? (app.lang === 'zh' ? `黄金时代 ${Math.ceil(s.goldenAgeSec)}s` : app.lang === 'es' ? `EDAD ORO ${Math.ceil(s.goldenAgeSec)}s` : `GOLDEN ${Math.ceil(s.goldenAgeSec)}s`) : (app.lang === 'zh' ? `满意 ${hSign} · 盛世 ${gaPct}%` : app.lang === 'es' ? `FEL ${hSign} · EO ${gaPct}%` : `HAP ${hSign} · GA ${gaPct}%`), hapCol, 'hud-civ-happiness', () => { app.audio.playClick(); app.openModal({ kind: 'settlement', settlementId: 'capital' }); });
+    const won = s.victoryClaimedIds?.length ?? 0;
+    drawCivPill(winX, 62, won > 0 ? 'rgba(130,62,16,0.92)' : 'rgba(30,23,16,0.88)', won > 0 ? 'rgba(72,32,8,0.95)' : 'rgba(16,12,8,0.92)', 'rgba(245,198,92,0.72)', 1.1, 'crown', '#FDE047', `${won}/4`, '#FEF08A', 'hud-civ-victory', () => { app.audio.playClick(); app.openModal({ kind: 'victory' }); });
 
-    app.hits.addHit('hud-civ-culture', culX, civY - 2, culW, civH + 4, () => {
-      app.audio.playClick();
-      app.openModal({ kind: 'policy', subTab: 'trees' });
-    });
-
-    // Pill 2: Empire Happiness + Golden Age Gauge
-    const isGa = s.goldenAgeSec > 0;
-    const hapCol = isGa
-      ? '#FEF08A'
-      : happy.mood === 'jubilant'
-      ? '#86EFAC'
-      : happy.mood === 'content'
-      ? '#BAE6FD'
-      : '#FCA5A5';
-    drawImperialPanel(ctx, hapX, civY, hapW, civH, {
-      radius: 11,
-      bgTop: isGa ? 'rgba(148, 72, 14, 0.94)' : 'rgba(30, 23, 16, 0.88)',
-      bgBottom: isGa ? 'rgba(84, 38, 8, 0.96)' : 'rgba(16, 12, 8, 0.92)',
-      borderColor: isGa ? '#FDE047' : happy.mood === 'unhappy' ? 'rgba(248, 113, 113, 0.72)' : 'rgba(209, 163, 74, 0.52)',
-      borderWidth: isGa ? 1.3 : 1,
-      shadowBlur: 6,
-    });
-    const hapTxt = isGa
-      ? app.lang === 'zh'
-        ? `黄金时代 ${Math.ceil(s.goldenAgeSec)}s`
-        : app.lang === 'es'
-        ? `EDAD ORO ${Math.ceil(s.goldenAgeSec)}s`
-        : `GOLDEN ${Math.ceil(s.goldenAgeSec)}s`
-      : app.lang === 'zh'
-      ? `满意 ${happy.total >= 0 ? `+${happy.total}` : happy.total} · 盛世 ${gaPct}%`
-      : app.lang === 'es'
-      ? `FEL ${happy.total >= 0 ? `+${happy.total}` : happy.total} · EO ${gaPct}%`
-      : `HAP ${happy.total >= 0 ? `+${happy.total}` : happy.total} · GA ${gaPct}%`;
-    ctx.save();
-    ctx.font = fontSpec(800, 9.0);
-    const hapIconSz = 9.5;
-    const hapDrawn = truncateText(ctx, hapTxt, hapW - 22);
-    const hapTotalW = hapIconSz + 3.5 + ctx.measureText(hapDrawn).width;
-    const hapSx = hapX + (hapW - hapTotalW) * 0.5;
-    drawVectorIcon(ctx, 'star', hapSx + hapIconSz * 0.5, civY + civH * 0.5, hapIconSz, isGa ? '#FDE047' : hapCol, 1.8);
-    ctx.fillStyle = hapCol;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(hapDrawn, hapSx + hapIconSz + 3.5, civY + civH * 0.5 + 0.5);
-    ctx.restore();
-
-    app.hits.addHit('hud-civ-happiness', hapX, civY - 2, hapW, civH + 4, () => {
-      app.audio.playClick();
-      app.openModal({ kind: 'settlement', settlementId: 'capital' });
-    });
-
-    // Pill 3: Victory Tracks Crown Button
-    const wonCount = s.victoryClaimedIds?.length ?? 0;
-    drawImperialPanel(ctx, winX, civY, winW, civH, {
-      radius: 11,
-      bgTop: wonCount > 0 ? 'rgba(130, 62, 16, 0.92)' : 'rgba(30, 23, 16, 0.88)',
-      bgBottom: wonCount > 0 ? 'rgba(72, 32, 8, 0.95)' : 'rgba(16, 12, 8, 0.92)',
-      borderColor: 'rgba(245, 198, 92, 0.72)',
-      borderWidth: 1.1,
-      shadowBlur: 6,
-    });
-    const winTxt = `${wonCount}/4`;
-    ctx.save();
-    ctx.font = fontSpec(900, 9.3);
-    const winIconSz = 10.5;
-    const winTotalW = winIconSz + 4 + ctx.measureText(winTxt).width;
-    const winSx = winX + (winW - winTotalW) * 0.5;
-    drawVectorIcon(ctx, 'crown', winSx + winIconSz * 0.5, civY + civH * 0.5, winIconSz, '#FDE047', 1.9);
-    ctx.fillStyle = '#FEF08A';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(winTxt, winSx + winIconSz + 4, civY + civH * 0.5 + 0.5);
-    ctx.restore();
-
-    app.hits.addHit('hud-civ-victory', winX, civY - 2, winW, civH + 4, () => {
-      app.audio.playClick();
-      app.openModal({ kind: 'victory' });
-    });
-  }
-
-  // ── BOTTOM FLOATING DOCK (ONLY on Realm tab when Pack Modal is closed! Zero Row 3 perk bar!) ──
-  if (app.activeTab === 'realm' && !app.packModal.open) {
-    // ── BOTTOM FLOATING DOCK: Quest Bar + 2 Compact Corner Pills (`Era 0/22` & `✦ 3 Policies`) ──
+    // Quest Bar
     const q = app.engine.getCurrentQuest();
     if (q) {
-      const prog = app.engine.getQuestProgress(q);
-      const qb = layout.questBar;
-      const done = prog.done;
-
-      if (done) {
-        drawImperialPanel(ctx, qb.x, qb.y, qb.w, qb.h, {
-          radius: 11,
-          bgTop: 'rgba(18, 66, 40, 0.96)',
-          bgBottom: 'rgba(11, 42, 26, 0.96)',
-          borderColor: '#4ADE80',
-          borderWidth: 1.35,
-          ornate: true,
-          shadowBlur: 14,
-        });
-      } else {
-        drawImperialPanel(ctx, qb.x, qb.y, qb.w, qb.h, {
-          radius: 11,
-          bgTop: 'rgba(32, 24, 16, 0.92)',
-          bgBottom: 'rgba(16, 12, 8, 0.95)',
-          borderColor: 'rgba(218, 172, 82, 0.72)',
-          borderWidth: 1.15,
-          ornate: true,
-          shadowBlur: 12,
-        });
-      }
-
-      // Right action pill (`Go` compact 52px pill OR pulsing emerald `+2P Claim` button)
-      const btnLabel = done ? app.tr('dock.claim_quest', { packs: q.rewardPacks }) : app.tr('dock.quest_go');
-      ctx.save();
+      const prog = app.engine.getQuestProgress(q), qb = layout.questBar, done = prog.done;
+      drawImperialPanel(ctx, qb.x, qb.y, qb.w, qb.h, { radius: 11, bgTop: done ? 'rgba(18,66,40,0.96)' : 'rgba(32,24,16,0.92)', bgBottom: done ? 'rgba(11,42,26,0.96)' : 'rgba(16,12,8,0.95)', borderColor: done ? '#4ADE80' : 'rgba(218,172,82,0.72)', borderWidth: done ? 1.35 : 1.15, ornate: true, shadowBlur: done ? 14 : 12 });
+      const btnLbl = done ? app.tr('dock.claim_quest', { packs: q.rewardPacks }) : app.tr('dock.quest_go');
       ctx.font = fontSpec(done ? 900 : 800, 10);
-      const btnW = done
-        ? Math.max(72, Math.ceil(ctx.measureText(btnLabel).width) + 20)
-        : Math.max(48, Math.min(58, Math.ceil(ctx.measureText(btnLabel).width) + 22));
-      const btnH = 22;
-      const btnX = qb.x + qb.w - btnW - 7;
-      const btnY = qb.y + (qb.h - btnH) * 0.5;
-
-      if (done) {
-        const pulse = 1 + Math.sin(timeSec * 6.5) * 0.03;
-        ctx.save();
-        ctx.translate(btnX + btnW * 0.5, btnY + btnH * 0.5);
-        ctx.scale(pulse, pulse);
-        ctx.translate(-(btnX + btnW * 0.5), -(btnY + btnH * 0.5));
-        drawLinearPill(ctx, btnX, btnY, btnW, btnH, ['#22C55E', '#15803D'], {
-          radius: btnH * 0.5,
-          borderColor: '#BBF7D0',
-          borderWidth: 1.3,
-        });
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(btnLabel, btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5);
-        ctx.restore();
-      } else {
-        drawLinearPill(ctx, btnX, btnY, btnW, btnH, ['#C68928', '#8F5812'], {
-          radius: 8,
-          borderColor: '#FDE68A',
-          borderWidth: 1.1,
-        });
-        ctx.fillStyle = '#FFFBEB';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(btnLabel, btnX + btnW * 0.5, btnY + btnH * 0.5 + 0.5);
-      }
-
-      // Left quest title + progress count
-      const progTxt = `${Math.min(prog.current, prog.target)}/${prog.target}`;
-      ctx.font = fontSpec(800, 9.8);
-      const progW = ctx.measureText(progTxt).width;
-      const maxTitleW = Math.max(80, btnX - qb.x - 28 - progW);
-
-      ctx.font = fontSpec(900, 10.2);
-      ctx.fillStyle = done ? '#86EFAC' : '#FCE39C';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      const titleStr = truncateText(ctx, `${done ? '✓' : '▸'} ${app.t(q.title)}`, maxTitleW);
-      const titleW = ctx.measureText(titleStr).width;
-      ctx.fillText(titleStr, qb.x + 14, qb.y + qb.h * 0.5 + 0.5);
-
-      ctx.font = fontSpec(800, 9.6);
-      ctx.fillStyle = '#C9BBA3';
-      ctx.fillText(progTxt, qb.x + 14 + titleW + 6, qb.y + qb.h * 0.5 + 0.5);
+      const btnW = done ? Math.max(72, Math.ceil(ctx.measureText(btnLbl).width) + 20) : Math.max(48, Math.min(58, Math.ceil(ctx.measureText(btnLbl).width) + 22));
+      const btnX = qb.x + qb.w - btnW - 7, btnY = qb.y + 6;
+      ctx.save();
+      if (done) { const sc = 1 + Math.sin(timeSec * 6.5) * 0.03; ctx.translate(btnX + btnW * 0.5, btnY + 11); ctx.scale(sc, sc); ctx.translate(-(btnX + btnW * 0.5), -(btnY + 11)); }
+      drawLinearPill(ctx, btnX, btnY, btnW, 22, done ? ['#22C55E', '#15803D'] : ['#C68928', '#8F5812'], { radius: done ? 11 : 8, borderColor: done ? '#BBF7D0' : '#FDE68A', borderWidth: done ? 1.3 : 1.1 });
+      ctx.fillStyle = done ? '#FFFFFF' : '#FFFBEB'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(btnLbl, btnX + btnW * 0.5, btnY + 11.5);
       ctx.restore();
 
-      // Tapping either the button or the quest bar activates/claims
+      const progTxt = `${Math.min(prog.current, prog.target)}/${prog.target}`;
+      ctx.font = fontSpec(800, 9.8); const progW = ctx.measureText(progTxt).width;
+      ctx.font = fontSpec(900, 10.2); ctx.fillStyle = done ? '#86EFAC' : '#FCE39C'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const titleStr = truncateText(ctx, `${done ? '✓' : '▸'} ${app.t(q.title)}`, Math.max(80, btnX - qb.x - 32 - progW));
+      const titleW = ctx.measureText(titleStr).width;
+      ctx.fillText(titleStr, qb.x + 14, qb.y + 17.5);
+      ctx.font = fontSpec(800, 9.6); ctx.fillStyle = '#C9BBA3'; ctx.fillText(progTxt, qb.x + 22 + titleW, qb.y + 17.5);
+
       app.hits.addHit('dock-quest', qb.x, qb.y, qb.w, qb.h, () => {
         if (done) {
           const res = app.engine.claimCurrentQuest();
-          if (res) {
-            app.audio.playQuestClaim();
-            app.spawnParticles(w * 0.5, qb.y, 22, ['#4ADE80', '#FDE047', '#FFFFFF'], 170);
-            app.spawnFloatText(
-              w * 0.5,
-              qb.y - 12,
-              app.tr('dock.quest_reward_pop', { packs: res.rewardPacks, gold: res.rewardGold }),
-              '#86EFAC',
-              1.12
-            );
-            app.saveNow(false);
-            app.markDirty();
-          }
+          if (res) { app.audio.playQuestClaim(); app.spawnParticles(w * 0.5, qb.y, 22, ['#4ADE80', '#FDE047', '#FFFFFF'], 170); app.spawnFloatText(w * 0.5, qb.y - 12, app.tr('dock.quest_reward_pop', { packs: res.rewardPacks, gold: res.rewardGold }), '#86EFAC', 1.12); app.saveNow(false); app.markDirty(); }
         } else {
           app.audio.playClick();
-          if (q.checkType === 'packs' || q.checkType === 'codex') {
-            app.openPackModal();
-          } else if (q.checkType === 'train') {
-            app.openTab('council');
-          } else if (q.checkType === 'city_up' || q.checkType === 'wonder') {
-            app.openModal({ kind: 'settlement', settlementId: 'capital' });
-          } else if (q.checkType === 'battle') {
-            app.openTab('war');
-          } else {
-            app.openTab('tech');
-          }
+          if (q.checkType === 'packs' || q.checkType === 'codex') app.openPackModal();
+          else if (q.checkType === 'train') app.openTab('council');
+          else if (q.checkType === 'city_up' || q.checkType === 'wonder') app.openModal({ kind: 'settlement', settlementId: 'capital' });
+          else if (q.checkType === 'battle') app.openTab('war');
+          else app.openTab('tech');
         }
       });
     }
 
-    // Two compact corner pills below quest bar: left `Era 0/22` (~86px), right `✦ 3 Policies` (~112px)
+    // Bottom Corner Pills (Era Score + Policies)
     const isGolden = s.goldenAgeSec > 0;
-    const eraScoreTxt = isGolden
-      ? app.tr('dock.golden_age', { sec: Math.ceil(s.goldenAgeSec) })
-      : app.tr('dock.era_score', { score: s.eraScore, target: s.eraScoreTarget });
-    const policyTxt = app.tr('dock.policy_btn');
-
-    ctx.save();
+    const eraTxt = isGolden ? app.tr('dock.golden_age', { sec: Math.ceil(s.goldenAgeSec) }) : app.tr('dock.era_score', { score: s.eraScore, target: s.eraScoreTarget });
+    const polTxt = app.tr('dock.policy_btn');
     ctx.font = fontSpec(700, 10);
-    const eraPillW = Math.min(138, Math.max(76, Math.ceil(ctx.measureText(eraScoreTxt).width) + 20));
-    const polPillW = Math.min(138, Math.max(96, Math.ceil(ctx.measureText(policyTxt).width) + 20));
-    const pillH = layout.eraPill.h;
-    const pillY = layout.eraPill.y;
+    const eraW = Math.min(138, Math.max(76, Math.ceil(ctx.measureText(eraTxt).width) + 20)), polW = Math.min(138, Math.max(96, Math.ceil(ctx.measureText(polTxt).width) + 20));
+    const pillY = layout.eraPill.y, pillH = layout.eraPill.h;
+    if (isGolden) drawLinearPill(ctx, 8, pillY, eraW, pillH, ['#F59E0B', '#D97706'], { radius: 10, borderColor: '#FEF08A', borderWidth: 1.25 });
+    else drawImperialPanel(ctx, 8, pillY, eraW, pillH, { radius: 10, borderColor: 'rgba(209,163,74,0.62)', borderWidth: 1.05, shadowBlur: 7 });
+    ctx.fillStyle = isGolden ? '#1C1306' : '#FFF7E2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(eraTxt, 8 + eraW * 0.5, pillY + pillH * 0.5 + 0.5);
 
-    // Left Era pill
-    if (isGolden) {
-      drawLinearPill(ctx, 8, pillY, eraPillW, pillH, ['#F59E0B', '#D97706'], {
-        radius: 10,
-        borderColor: '#FEF08A',
-        borderWidth: 1.25,
-      });
-    } else {
-      drawImperialPanel(ctx, 8, pillY, eraPillW, pillH, {
-        radius: 10,
-        borderColor: 'rgba(209, 163, 74, 0.62)',
-        borderWidth: 1.05,
-        shadowBlur: 7,
-      });
-    }
-    ctx.fillStyle = isGolden ? '#1C1306' : '#FFF7E2';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(eraScoreTxt, 8 + eraPillW * 0.5, pillY + pillH * 0.5 + 0.5);
-
-    // Right Policies pill (glows gold-violet when a new Civ V Social Policy is ready to adopt!)
-    const canAdoptPol = s.culture >= app.engine.getNextCivPolicyCost();
-    const polX = w - 8 - polPillW;
-    drawImperialPanel(ctx, polX, pillY, polPillW, pillH, {
-      radius: 10,
-      bgTop: canAdoptPol ? 'rgba(92, 32, 138, 0.94)' : 'rgba(32, 24, 16, 0.92)',
-      bgBottom: canAdoptPol ? 'rgba(54, 18, 88, 0.96)' : 'rgba(16, 12, 8, 0.94)',
-      borderColor: canAdoptPol ? '#FDE047' : 'rgba(232, 185, 86, 0.78)',
-      borderWidth: canAdoptPol ? 1.45 : 1.1,
-      shadowBlur: 7,
-    });
-    ctx.fillStyle = '#FEF08A';
-    ctx.fillText(canAdoptPol ? `${policyTxt} !` : policyTxt, polX + polPillW * 0.5, pillY + pillH * 0.5 + 0.5);
-    ctx.restore();
-
-    app.hits.addHit('dock-era', 8, pillY - 2, eraPillW, pillH + 4, () => {
-      app.openTab('tech');
-    });
-    app.hits.addHit('dock-policy', polX, pillY - 2, polPillW, pillH + 4, () => {
-      app.audio.playClick();
-      app.openModal({ kind: 'policy', subTab: 'trees' });
-    });
+    const polX = w - 8 - polW;
+    drawImperialPanel(ctx, polX, pillY, polW, pillH, { radius: 10, bgTop: polReady ? 'rgba(92,32,138,0.94)' : 'rgba(32,24,16,0.92)', bgBottom: polReady ? 'rgba(54,18,88,0.96)' : 'rgba(16,12,8,0.94)', borderColor: polReady ? '#FDE047' : 'rgba(232,185,86,0.78)', borderWidth: polReady ? 1.45 : 1.1, shadowBlur: 7 });
+    ctx.fillStyle = '#FEF08A'; ctx.fillText(polReady ? `${polTxt} !` : polTxt, polX + polW * 0.5, pillY + pillH * 0.5 + 0.5);
+    app.hits.addHit('dock-era', 8, pillY - 2, eraW, pillH + 4, () => app.openTab('tech'));
+    app.hits.addHit('dock-policy', polX, pillY - 2, polW, pillH + 4, () => { app.audio.playClick(); app.openModal({ kind: 'policy', subTab: 'trees' }); });
   }
 }
-
-// ============================================================================
-// 3. WHITE BOTTOM NAVIGATION BAR (4 Vector Tabs + Raised Glossy Gold PACKS CTA)
-// ============================================================================
 
 function hasTechNotification(app: NativeAppContext): boolean {
   const s = app.state;
   if (s.eurekaTechIds.some((id) => !s.unlockedTechIds.includes(id))) return true;
-  return TECH_NODES.some((n) => {
-    if (n.ageIndex > s.ageIndex || s.unlockedTechIds.includes(n.id)) return false;
-    const disc = s.eurekaTechIds.includes(n.id) ? 0.6 : 1;
-    return s.science >= Math.round(n.sciCost * disc) && s.gold >= Math.round(n.goldCost * disc);
-  });
+  return TECH_NODES.some((n) => n.ageIndex <= s.ageIndex && !s.unlockedTechIds.includes(n.id) && s.science >= Math.round(n.sciCost * (s.eurekaTechIds.includes(n.id) ? 0.6 : 1)) && s.gold >= Math.round(n.goldCost * (s.eurekaTechIds.includes(n.id) ? 0.6 : 1)));
 }
 
-function drawNavBadge(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  text: string | null,
-  icon: VectorIconName | null,
-  style: 'red' | 'packs'
-): void {
-  const h = 15;
-  ctx.save();
-  ctx.font = fontSpec(900, 8.8);
-  const tw = text ? Math.ceil(ctx.measureText(text).width) : 0;
-  const w = icon ? 15 : Math.max(15, tw + 8);
-  const x = Math.round(cx - w * 0.5);
-  const y = Math.round(cy - h * 0.5);
-
-  // Crisp square chamfered pixel RPG badge (replaces iOS circular red dot!)
-  ctx.fillStyle = '#0b0704';
-  traceChamferedRect(ctx, x - 0.5, y + 1, w + 1, h + 1, 2);
-  ctx.fill();
-
-  if (style === 'packs') {
-    ctx.fillStyle = '#19120b';
-    traceChamferedRect(ctx, x, y, w, h, 2);
-    ctx.fill();
-    ctx.strokeStyle = '#F5D07B';
-    ctx.lineWidth = 1.2;
-    traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, 1.5);
-    ctx.stroke();
-    ctx.fillStyle = '#FEF08A';
-  } else {
-    ctx.fillStyle = '#B91C1C';
-    traceChamferedRect(ctx, x, y, w, h, 2);
-    ctx.fill();
-    ctx.strokeStyle = '#FDE68A';
-    ctx.lineWidth = 1.0;
-    traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, h - 1.2, 1.5);
-    ctx.stroke();
-    ctx.fillStyle = '#FFFDF5';
-  }
-
-  if (icon) {
-    drawVectorIcon(ctx, icon, cx, cy, 9, '#FFFDF5', 1.6);
-  } else if (text) {
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, cx, cy + 0.5);
-  }
+function drawNavBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number, text: string | null, icon: VectorIconName | null, style: 'red' | 'packs'): void {
+  ctx.save(); ctx.font = fontSpec(900, 8.8);
+  const w = icon ? 15 : Math.max(15, Math.ceil(ctx.measureText(text || '').width) + 8), x = Math.round(cx - w * 0.5), y = Math.round(cy - 7.5);
+  ctx.fillStyle = '#0b0704'; traceChamferedRect(ctx, x - 0.5, y + 1, w + 1, 16, 2); ctx.fill();
+  ctx.fillStyle = style === 'packs' ? '#19120b' : '#B91C1C'; traceChamferedRect(ctx, x, y, w, 15, 2); ctx.fill();
+  ctx.strokeStyle = style === 'packs' ? '#F5D07B' : '#FDE68A'; ctx.lineWidth = style === 'packs' ? 1.2 : 1; traceChamferedRect(ctx, x + 0.6, y + 0.6, w - 1.2, 13.8, 1.5); ctx.stroke();
+  if (icon) drawVectorIcon(ctx, icon, cx, cy, 9, '#FFFDF5', 1.6);
+  else if (text) { ctx.fillStyle = style === 'packs' ? '#FEF08A' : '#FFFDF5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, cx, cy + 0.5); }
   ctx.restore();
 }
 
-/**
- * Renders the Carved Dark-Oak & Burnished-Gold HD-2D Command Dock (replaces flat white iOS tab bar)
- * with chamfered RPG command plaques and a raised Antique-Gold Relic Chest PACKS crest.
- */
 export function renderBottomNav(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  const layout = getRealmHudLayout(app);
-  const nav = layout.navBar;
-  const s = app.state;
+  const layout = getRealmHudLayout(app), nav = layout.navBar, s = app.state;
+  const g = ctx.createLinearGradient(nav.x, nav.y, nav.x, nav.y + nav.h);
+  g.addColorStop(0, '#241a11'); g.addColorStop(0.5, '#19120c'); g.addColorStop(1, '#110c07');
+  ctx.fillStyle = g; ctx.fillRect(nav.x, nav.y, nav.w, nav.h);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(nav.x, nav.y - 2, nav.w, 2);
+  ctx.fillStyle = '#C9983E'; ctx.fillRect(nav.x, nav.y, nav.w, 1.8);
+  ctx.fillStyle = '#523816'; ctx.fillRect(nav.x, nav.y + 1.8, nav.w, 1.2);
+  ctx.fillStyle = 'rgba(255,245,206,0.12)'; ctx.fillRect(nav.x, nav.y + 3, nav.w, 1);
 
-  // 1. Dark carved-oak RPG command dock with double antique-gold top rail
-  ctx.save();
-  const navGrad = ctx.createLinearGradient(nav.x, nav.y, nav.x, nav.y + nav.h);
-  navGrad.addColorStop(0, '#241a11');
-  navGrad.addColorStop(0.5, '#19120c');
-  navGrad.addColorStop(1, '#110c07');
-  ctx.fillStyle = navGrad;
-  ctx.fillRect(nav.x, nav.y, nav.w, nav.h);
-
-  // Subtle top outer shadow + triple pixel-engraved antique-gold trim bar
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-  ctx.fillRect(nav.x, nav.y - 2, nav.w, 2);
-  ctx.fillStyle = '#C9983E';
-  ctx.fillRect(nav.x, nav.y, nav.w, 1.8);
-  ctx.fillStyle = '#523816';
-  ctx.fillRect(nav.x, nav.y + 1.8, nav.w, 1.2);
-  ctx.fillStyle = 'rgba(255, 245, 206, 0.12)';
-  ctx.fillRect(nav.x, nav.y + 3, nav.w, 1);
-  ctx.restore();
-
-  // 2. Four carved brass/obsidian RPG command plaques: Realm, Council, Tech, War
-  const sideTabs: {
-    id: Exclude<NativeMainTab, 'packs'>;
-    icon: VectorIconName;
-    labelKey: string;
-    badgeText?: string;
-    badgeIcon?: VectorIconName;
-  }[] = [
-    {
-      id: 'realm',
-      icon: 'map',
-      labelKey: 'nav.realm',
-      badgeText: s.activeCrisis ? '!' : undefined,
-    },
-    {
-      id: 'council',
-      icon: 'crown',
-      labelKey: 'nav.council',
-    },
-    {
-      id: 'tech',
-      icon: 'tech',
-      labelKey: 'nav.tech',
-      badgeIcon: hasTechNotification(app) ? 'sparkle' : undefined,
-    },
-    {
-      id: 'war',
-      icon: 'sword',
-      labelKey: 'nav.war',
-      badgeText: s.warOrders > 0 ? String(s.warOrders) : undefined,
-    },
+  const sideTabs: { id: Exclude<NativeMainTab, 'packs'>; icon: VectorIconName; labelKey: string; badgeText?: string; badgeIcon?: VectorIconName }[] = [
+    { id: 'realm', icon: 'map', labelKey: 'nav.realm', badgeText: s.activeCrisis ? '!' : undefined },
+    { id: 'council', icon: 'crown', labelKey: 'nav.council' },
+    { id: 'tech', icon: 'tech', labelKey: 'nav.tech', badgeIcon: hasTechNotification(app) ? 'sparkle' : undefined },
+    { id: 'war', icon: 'sword', labelKey: 'nav.war', badgeText: s.warOrders > 0 ? String(s.warOrders) : undefined },
   ];
-
   for (const tab of sideTabs) {
-    const r = layout.navTabs[tab.id];
-    const isActive = !app.packModal.open && app.activeTab === tab.id;
-
-    if (isActive) {
-      drawPixelFrame(ctx, r.x + 2, r.y + 1, r.w - 4, r.h - 2, {
-        cut: 3,
-        bgTop: '#47321b',
-        bgBottom: '#2a1d0f',
-        borderColor: '#F3CA6B',
-        borderWidth: 1.25,
-        topAccentColor: '#FDE68A',
-        rivets: false,
-        offsetShadow: false,
-      });
-    } else {
-      drawPixelFrame(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, {
-        cut: 2,
-        bgTop: 'rgba(38, 28, 19, 0.55)',
-        bgBottom: 'rgba(22, 16, 10, 0.65)',
-        borderColor: 'rgba(166, 127, 64, 0.28)',
-        borderWidth: 0.9,
-        offsetShadow: false,
-      });
-    }
-
-    const fg = isActive ? '#FEF3C7' : '#BFA984';
-    const cx = r.x + r.w * 0.5;
+    const r = layout.navTabs[tab.id], isActive = !app.packModal.open && app.activeTab === tab.id;
+    drawPixelFrame(ctx, r.x + 2, r.y + (isActive ? 1 : 2), r.w - 4, r.h - (isActive ? 2 : 4), isActive
+      ? { cut: 3, bgTop: '#47321b', bgBottom: '#2a1d0f', borderColor: '#F3CA6B', borderWidth: 1.25, topAccentColor: '#FDE68A', rivets: false, offsetShadow: false }
+      : { cut: 2, bgTop: 'rgba(38,28,19,0.55)', bgBottom: 'rgba(22,16,10,0.65)', borderColor: 'rgba(166,127,64,0.28)', borderWidth: 0.9, offsetShadow: false });
+    const fg = isActive ? '#FEF3C7' : '#BFA984', cx = r.x + r.w * 0.5;
     drawVectorIcon(ctx, tab.icon, cx, r.y + 18, 18, fg, 2);
-
-    ctx.save();
-    ctx.fillStyle = fg;
-    ctx.font = fontSpec(800, 9.6);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(app.tr(tab.labelKey), cx, r.y + 39);
-    ctx.restore();
-
-    if (tab.badgeText || tab.badgeIcon) {
-      drawNavBadge(ctx, r.x + r.w - 9, r.y + 7, tab.badgeText ?? null, tab.badgeIcon ?? null, 'red');
-    }
-
-    app.hits.addHit(`nav-${tab.id}`, r.x, nav.y, r.w, BOTTOM_NAV_BASE_H, () => {
-      if (app.packModal.open) {
-        app.closePackModal();
-      }
-      app.openTab(tab.id);
-    });
+    ctx.fillStyle = fg; ctx.font = fontSpec(800, 9.6); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(app.tr(tab.labelKey), cx, r.y + 39);
+    if (tab.badgeText || tab.badgeIcon) drawNavBadge(ctx, r.x + r.w - 9, r.y + 7, tab.badgeText ?? null, tab.badgeIcon ?? null, 'red');
+    app.hits.addHit(`nav-${tab.id}`, r.x, nav.y, r.w, BOTTOM_NAV_BASE_H, () => { if (app.packModal.open) app.closePackModal(); app.openTab(tab.id); });
   }
 
-  // 3. Raised Center Royal Antique-Gold Pixel Relic Chest PACKS Crest (NO rounded iOS FAB!)
-  const pr = layout.navTabs.packs;
-  ctx.save();
-  drawPixelFrame(ctx, pr.x, pr.y, pr.w, pr.h, {
-    cut: 5,
-    bgTop: '#D99422',
-    bgBottom: '#8C4D0B',
-    borderColor: '#FEF0B3',
-    outerInk: '#0c0703',
-    borderWidth: 1.6,
-    topAccentColor: '#FFFBEB',
-    rivets: true,
-    offsetShadow: true,
-  });
-
-  // Subtle inner dark recessed emblem frame behind icon
-  const pcx = pr.x + pr.w * 0.5;
+  const pr = layout.navTabs.packs, pcx = pr.x + pr.w * 0.5;
+  drawPixelFrame(ctx, pr.x, pr.y, pr.w, pr.h, { cut: 5, bgTop: '#D99422', bgBottom: '#8C4D0B', borderColor: '#FEF0B3', outerInk: '#0c0703', borderWidth: 1.6, topAccentColor: '#FFFBEB', rivets: true, offsetShadow: true });
   drawVectorIcon(ctx, 'pack', pcx, pr.y + 25, 20, '#FFFBEB', 2.1);
-  ctx.fillStyle = '#FFFBEB';
-  ctx.font = fontSpec(900, 10);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(app.tr('nav.packs'), pcx, pr.y + 49);
-  ctx.restore();
-
+  ctx.fillStyle = '#FFFBEB'; ctx.font = fontSpec(900, 10); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(app.tr('nav.packs'), pcx, pr.y + 49);
   const totalPackBadge = s.packsAvailable + (s.onlinePacksReady ?? 0);
-  if (totalPackBadge > 0) {
-    drawNavBadge(ctx, pr.x + pr.w - 4, pr.y + 5, String(totalPackBadge), null, 'packs');
-  }
-
-  app.hits.addHit('nav-packs', pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4, () => {
-    app.openPackModal();
-  });
+  if (totalPackBadge > 0) drawNavBadge(ctx, pr.x + pr.w - 4, pr.y + 5, String(totalPackBadge), null, 'packs');
+  app.hits.addHit('nav-packs', pr.x - 2, pr.y - 2, pr.w + 4, pr.h + 4, () => app.openPackModal());
 }
 
-// ============================================================================
-// 4. FLOATING TOAST / EUREKA BANNER + POWER SURGE + PARTICLES / FLOAT POPUPS
-// ============================================================================
-
-/**
- * Renders the Eureka/FX Banner (cleanly BELOW Row 2 HUD, matching `web_09_tech.png`),
- * generic toast pill, Power Surge banner, floating popups, particles, and rarity screen flash.
- */
 export function renderFxOverlay(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
-  const { fx, viewport } = app;
-  const w = viewport.width;
-  const h = viewport.height;
-  const layout = getRealmHudLayout(app);
+  const { fx, viewport: { width: w, height: h } } = app, layout = getRealmHudLayout(app);
 
-  // 1. Confetti / Spark / Diamond Particle Burst Layer
   for (const p of fx.particles) {
-    const t = Math.min(1, p.elapsed / Math.max(0.01, p.duration));
-    const alpha = Math.max(0, 1 - t);
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = p.color;
-    const sz = p.size * (1 - t * 0.35);
-    if (p.shape === 'diamond') {
-      ctx.translate(p.x, p.y);
-      ctx.rotate(Math.PI * 0.25 + t * 3.2);
-      ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
-    } else if (p.shape === 'spark') {
-      ctx.translate(p.x, p.y);
-      ctx.rotate(Math.atan2(p.vy, p.vx));
-      ctx.fillRect(-sz, -sz * 0.28, sz * 2, sz * 0.56);
-    } else {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, sz * 0.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    const t = Math.min(1, p.elapsed / Math.max(0.01, p.duration)), sz = p.size * (1 - t * 0.35);
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - t); ctx.fillStyle = p.color;
+    if (p.shape === 'diamond') { ctx.translate(p.x, p.y); ctx.rotate(Math.PI * 0.25 + t * 3.2); ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz); }
+    else if (p.shape === 'spark') { ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(p.vy, p.vx)); ctx.fillRect(-sz, -sz * 0.28, sz * 2, sz * 0.56); }
+    else { ctx.beginPath(); ctx.arc(p.x, p.y, sz * 0.6, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
   }
 
-  // 2. Floating Popups (`+8G`, `+85 POP`, `+2 Starter Packs!`)
   for (const ft of fx.floatTexts) {
-    const t = Math.min(1, ft.elapsed / Math.max(0.01, ft.duration));
-    const popScale = t < 0.22 ? 0.9 + (t / 0.22) * 0.22 : 1.12 - ((t - 0.22) / 0.78) * 0.12;
-    const alpha = Math.max(0, 1 - Math.pow(t, 1.8));
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(ft.x, ft.y);
-    ctx.scale(popScale * ft.scale, popScale * ft.scale);
-    ctx.font = fontSpec(900, 14);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(10, 15, 25, 0.85)';
-    ctx.strokeText(ft.text, 0, 0);
-    ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, 0, 0);
+    const t = Math.min(1, ft.elapsed / Math.max(0.01, ft.duration)), sc = (t < 0.22 ? 0.9 + (t / 0.22) * 0.22 : 1.12 - ((t - 0.22) / 0.78) * 0.12) * ft.scale;
+    ctx.save(); ctx.globalAlpha = Math.max(0, 1 - Math.pow(t, 1.8)); ctx.translate(ft.x, ft.y); ctx.scale(sc, sc);
+    ctx.font = fontSpec(900, 14); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10,15,25,0.85)'; ctx.strokeText(ft.text, 0, 0); ctx.fillStyle = ft.color; ctx.fillText(ft.text, 0, 0);
     ctx.restore();
   }
 
-  // 3. Celebratory Eureka / FX Banner (`state.fxBanner`) — cleanly BELOW Row 2 HUD (and Row 3 Civ V Ribbon on Realm!)
-  let nextBannerY =
-    app.screenMode === 'title'
-      ? app.safe.topInset + 36
-      : app.activeTab === 'realm' && !app.packModal.open
-      ? layout.drawerTopY + 28
-      : layout.drawerTopY + 8;
+  let nextY = app.screenMode === 'title' ? app.safe.topInset + 36 : app.activeTab === 'realm' && !app.packModal.open ? layout.drawerTopY + 28 : layout.drawerTopY + 8;
   const banner = app.state.fxBanner;
   if (app.screenMode === 'game' && banner) {
     if (banner.id !== lastHandledFxBannerId) {
-      lastHandledFxBannerId = banner.id;
-      fxBannerShownAtSec = fx.timeSec;
+      lastHandledFxBannerId = banner.id; fxBannerShownAtSec = fx.timeSec;
       if (banner.type === 'era_up' || banner.type === 'golden_age') app.audio.playEraUp();
       else if (banner.type === 'tech_unlock' || banner.type === 'wonder') app.audio.playBuild();
       else if (banner.type === 'star_up' || banner.type === 'ascend') app.audio.playTrainUp();
       else if (banner.type === 'crisis_win') app.audio.playQuestClaim();
-      const col =
-        banner.type === 'tech_unlock' || banner.type === 'eureka'
-          ? '#38BDF8'
-          : banner.type === 'crisis_fail'
-          ? '#EF4444'
-          : '#FBBF24';
-      app.spawnParticles(w * 0.5, nextBannerY + 26, 18, [col, '#FEF08A', '#FFFFFF'], 140);
+      app.spawnParticles(w * 0.5, nextY + 26, 18, [banner.type === 'tech_unlock' || banner.type === 'eureka' ? '#38BDF8' : banner.type === 'crisis_fail' ? '#EF4444' : '#FBBF24', '#FEF08A', '#FFFFFF'], 140);
     }
-
     const ageSec = fx.timeSec - fxBannerShownAtSec;
-    if (ageSec >= 3.6) {
-      app.engine.clearFxBanner();
-    } else {
-      // HD-2D Imperial Chronicle Proclamation Scroll (replaces clunky iOS push-notification banner!)
-      const enterP = Math.min(1, ageSec / 0.22);
-      const exitP = ageSec > 3.15 ? Math.max(0, (3.6 - ageSec) / 0.45) : 1;
-      const slideY = (1 - enterP) * -10;
-      const bx = 12;
-      const bw = w - 24;
-      const bh = 46;
-      const by = Math.round(nextBannerY + slideY);
-
-      const accent =
-        banner.type === 'tech_unlock' || banner.type === 'eureka'
-          ? { rim: '#60A5FA', crestBg: '#172554', icon: 'sci' as VectorIconName, titleCol: '#BAE6FD' }
-          : banner.type === 'crisis_win'
-          ? { rim: '#4ADE80', crestBg: '#14532D', icon: 'check' as VectorIconName, titleCol: '#BBF7D0' }
-          : banner.type === 'crisis_fail'
-          ? { rim: '#F87171', crestBg: '#7F1D1D', icon: 'warning' as VectorIconName, titleCol: '#FECACA' }
-          : banner.type === 'policy' || banner.type === 'ascend' || banner.type === 'star_up'
-          ? { rim: '#C084FC', crestBg: '#3B0764', icon: 'sparkle' as VectorIconName, titleCol: '#F5D0FE' }
-          : { rim: '#EAB308', crestBg: '#451A03', icon: 'crown' as VectorIconName, titleCol: '#FEF08A' };
-
-      ctx.save();
-      ctx.globalAlpha = enterP * exitP;
-
-      // Subtle gilded scroll ribbon end-caps flanking the proclamation plaque
-      ctx.fillStyle = '#0c0804';
-      ctx.fillRect(bx - 3, by + 7, 4, bh - 14);
-      ctx.fillRect(bx + bw - 1, by + 7, 4, bh - 14);
-      ctx.fillStyle = accent.rim;
-      ctx.fillRect(bx - 2, by + 9, 2, bh - 18);
-      ctx.fillRect(bx + bw, by + 9, 2, bh - 18);
-
-      drawPixelFrame(ctx, bx, by, bw, bh, {
-        cut: 4,
-        bgTop: 'rgba(34, 24, 15, 0.96)',
-        bgBottom: 'rgba(18, 12, 8, 0.97)',
-        borderColor: accent.rim,
-        borderWidth: 1.35,
-        topAccentColor: accent.rim,
-        rivets: true,
-        offsetShadow: true,
-      });
-
-      // Left pixel-framed Heraldic Emblem Crest (28x28)
-      const crestSz = 28;
-      const crestX = bx + 9;
-      const crestY = by + Math.round((bh - crestSz) * 0.5);
-      drawPixelFrame(ctx, crestX, crestY, crestSz, crestSz, {
-        cut: 2,
-        bgTop: accent.crestBg,
-        bgBottom: '#0e0906',
-        borderColor: accent.rim,
-        borderWidth: 1.1,
-        offsetShadow: false,
-      });
-      drawVectorIcon(ctx, accent.icon, crestX + crestSz * 0.5, crestY + crestSz * 0.5, 14, accent.titleCol, 2.0);
-
-      // Compact square pixel-beveled close button on right (NO iOS circular gray dot!)
-      const closeSz = 20;
-      const closeX = bx + bw - closeSz - 9;
-      const closeY = by + Math.round((bh - closeSz) * 0.5);
-      const closeCx = closeX + closeSz * 0.5;
-      const closeCy = closeY + closeSz * 0.5;
-      drawPixelFrame(ctx, closeX, closeY, closeSz, closeSz, {
-        cut: 2,
-        bgTop: '#322417',
-        bgBottom: '#1c140c',
-        borderColor: 'rgba(209, 163, 74, 0.55)',
-        borderWidth: 1.0,
-        offsetShadow: false,
-      });
-      drawVectorIcon(ctx, 'close', closeCx, closeCy, 9.5, '#E6D5B8', 2.0);
-
-      // Chronicle title + subtitle
-      const txtX = crestX + crestSz + 9;
-      const maxTxtW = Math.max(80, closeX - txtX - 8);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = fontSpec(900, 11.4);
-      ctx.fillStyle = accent.titleCol;
-      ctx.fillText(truncateText(ctx, app.t(banner.title), maxTxtW), txtX, by + 16);
-
-      ctx.font = fontSpec(600, 9.8);
-      ctx.fillStyle = '#E5D8BF';
-      ctx.fillText(truncateText(ctx, app.t(banner.subtitle), maxTxtW), txtX, by + 32);
+    if (ageSec >= 3.6) { app.engine.clearFxBanner(); }
+    else {
+      const enterP = Math.min(1, ageSec / 0.22), exitP = ageSec > 3.15 ? Math.max(0, (3.6 - ageSec) / 0.45) : 1;
+      const bx = 12, bw = w - 24, bh = 46, by = Math.round(nextY + (1 - enterP) * -10);
+      const acc = (banner.type === 'tech_unlock' || banner.type === 'eureka') ? { rim: '#60A5FA', bg: '#172554', icon: 'sci' as VectorIconName, fg: '#BAE6FD' }
+        : banner.type === 'crisis_win' ? { rim: '#4ADE80', bg: '#14532D', icon: 'check' as VectorIconName, fg: '#BBF7D0' }
+        : banner.type === 'crisis_fail' ? { rim: '#F87171', bg: '#7F1D1D', icon: 'warning' as VectorIconName, fg: '#FECACA' }
+        : (banner.type === 'policy' || banner.type === 'ascend' || banner.type === 'star_up') ? { rim: '#C084FC', bg: '#3B0764', icon: 'sparkle' as VectorIconName, fg: '#F5D0FE' }
+        : { rim: '#EAB308', bg: '#451A03', icon: 'crown' as VectorIconName, fg: '#FEF08A' };
+      ctx.save(); ctx.globalAlpha = enterP * exitP;
+      ctx.fillStyle = '#0c0804'; ctx.fillRect(bx - 3, by + 7, 4, bh - 14); ctx.fillRect(bx + bw - 1, by + 7, 4, bh - 14);
+      ctx.fillStyle = acc.rim; ctx.fillRect(bx - 2, by + 9, 2, bh - 18); ctx.fillRect(bx + bw, by + 9, 2, bh - 18);
+      drawPixelFrame(ctx, bx, by, bw, bh, { cut: 4, bgTop: 'rgba(34,24,15,0.96)', bgBottom: 'rgba(18,12,8,0.97)', borderColor: acc.rim, borderWidth: 1.35, topAccentColor: acc.rim, rivets: true, offsetShadow: true });
+      drawPixelFrame(ctx, bx + 9, by + 9, 28, 28, { cut: 2, bgTop: acc.bg, bgBottom: '#0e0906', borderColor: acc.rim, borderWidth: 1.1, offsetShadow: false });
+      drawVectorIcon(ctx, acc.icon, bx + 23, by + 23, 14, acc.fg, 2);
+      const closeX = bx + bw - 29, closeY = by + 13;
+      drawPixelFrame(ctx, closeX, closeY, 20, 20, { cut: 2, bgTop: '#322417', bgBottom: '#1c140c', borderColor: 'rgba(209,163,74,0.55)', borderWidth: 1, offsetShadow: false });
+      drawVectorIcon(ctx, 'close', closeX + 10, closeY + 10, 9.5, '#E6D5B8', 2);
+      const txtX = bx + 46, maxTw = Math.max(80, closeX - txtX - 8);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = fontSpec(900, 11.4); ctx.fillStyle = acc.fg; ctx.fillText(truncateText(ctx, app.t(banner.title), maxTw), txtX, by + 16);
+      ctx.font = fontSpec(600, 9.8); ctx.fillStyle = '#E5D8BF'; ctx.fillText(truncateText(ctx, app.t(banner.subtitle), maxTw), txtX, by + 32);
       ctx.restore();
-
-      app.hits.addHit('fx-banner-close', closeX - 8, closeY - 8, closeSz + 16, closeSz + 16, () => {
-        app.audio.playClick();
-        app.engine.clearFxBanner();
-        app.markDirty();
-      });
-
-      nextBannerY = by + bh + 8;
+      app.hits.addHit('fx-banner-close', closeX - 8, closeY - 8, 36, 36, () => { app.audio.playClick(); app.engine.clearFxBanner(); app.markDirty(); });
+      nextY = by + bh + 8;
     }
-  } else if (lastHandledFxBannerId !== 0) {
-    lastHandledFxBannerId = 0;
-  }
+  } else if (lastHandledFxBannerId !== 0) lastHandledFxBannerId = 0;
 
-  // 4. Chronicle Dispatch Toast Ribbon (`app.fx.toast`, stepped HD-2D pixel ribbon below HUD)
   if (fx.toast) {
     const t = fx.toast.elapsed / Math.max(0.01, fx.toast.duration);
-    const alpha = t < 0.12 ? t / 0.12 : t > 0.8 ? (1 - t) / 0.2 : 1;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    ctx.font = fontSpec(800, 10.6);
-    const label = truncateText(ctx, fx.toast.text, w - 62);
-    const tw = Math.min(w - 28, Math.ceil(ctx.measureText(label).width) + 34);
-    const th = 28;
-    const tx = Math.round((w - tw) * 0.5);
-    const ty = Math.round(nextBannerY);
-
-    drawPixelFrame(ctx, tx, ty, tw, th, {
-      cut: 3,
-      bgTop: 'rgba(32, 23, 15, 0.95)',
-      bgBottom: 'rgba(16, 11, 7, 0.97)',
-      borderColor: fx.toast.color || '#D4A24C',
-      borderWidth: 1.25,
-      ornate: true,
-      offsetShadow: true,
-    });
-    ctx.fillStyle = '#FFF6DF';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, w * 0.5, ty + th * 0.5 + 0.5);
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, t < 0.12 ? t / 0.12 : t > 0.8 ? (1 - t) / 0.2 : 1));
+    ctx.font = fontSpec(800, 10.6); const lbl = truncateText(ctx, fx.toast.text, w - 62), tw = Math.min(w - 28, Math.ceil(ctx.measureText(lbl).width) + 34), tx = Math.round((w - tw) * 0.5), ty = Math.round(nextY);
+    drawPixelFrame(ctx, tx, ty, tw, 28, { cut: 3, bgTop: 'rgba(32,23,15,0.95)', bgBottom: 'rgba(16,11,7,0.97)', borderColor: fx.toast.color || '#D4A24C', borderWidth: 1.25, ornate: true, offsetShadow: true });
+    ctx.fillStyle = '#FFF6DF'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, w * 0.5, ty + 14.5);
     ctx.restore();
   }
 
-  // 5. Imperial Might Power Surge Crest (`◆ POWER ▲ +XXX ◆`)
   if (fx.powerSurge) {
-    const ps = fx.powerSurge;
-    const t = Math.min(1, ps.elapsed / Math.max(0.01, ps.duration));
-    const alpha = t < 0.16 ? t / 0.16 : t > 0.75 ? (1 - t) / 0.25 : 1;
-    const scale = t < 0.18 ? 0.82 + (t / 0.18) * 0.24 : 1.06 - ((t - 0.18) / 0.82) * 0.08;
-    const riseY = t * 30;
-
-    const text =
-      ps.label || app.tr('fx.power_surge', { delta: fmtCompact(Math.abs(ps.delta)) });
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-    ctx.translate(w * 0.5, h * 0.42 - riseY);
-    ctx.scale(scale, scale);
-
-    ctx.font = fontSpec(900, 12.6);
-    const bw = Math.min(w - 36, Math.ceil(ctx.measureText(text).width) + 46);
-    const bh = 34;
-    drawPixelFrame(ctx, -bw * 0.5, -bh * 0.5, bw, bh, {
-      cut: 4,
-      bgTop: 'rgba(72, 24, 16, 0.96)',
-      bgBottom: 'rgba(28, 12, 8, 0.97)',
-      borderColor: '#F5CB5C',
-      borderWidth: 1.5,
-      ornate: true,
-      offsetShadow: true,
-    });
-    ctx.fillStyle = '#FEF3C7';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, 0.5);
+    const ps = fx.powerSurge, t = Math.min(1, ps.elapsed / Math.max(0.01, ps.duration));
+    const sc = t < 0.18 ? 0.82 + (t / 0.18) * 0.24 : 1.06 - ((t - 0.18) / 0.82) * 0.08;
+    const text = ps.label || app.tr('fx.power_surge', { delta: formatNum(Math.abs(ps.delta)) });
+    ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, t < 0.16 ? t / 0.16 : t > 0.75 ? (1 - t) / 0.25 : 1));
+    ctx.translate(w * 0.5, h * 0.42 - t * 30); ctx.scale(sc, sc);
+    ctx.font = fontSpec(900, 12.6); const bw = Math.min(w - 36, Math.ceil(ctx.measureText(text).width) + 46);
+    drawPixelFrame(ctx, -bw * 0.5, -17, bw, 34, { cut: 4, bgTop: 'rgba(72,24,16,0.96)', bgBottom: 'rgba(28,12,8,0.97)', borderColor: '#F5CB5C', borderWidth: 1.5, ornate: true, offsetShadow: true });
+    ctx.fillStyle = '#FEF3C7'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 0, 0.5);
     ctx.restore();
   }
 
-  // 6. Rarity Screen Flash
-  if (fx.screenFlashAlpha > 0.01) {
-    ctx.save();
-    ctx.globalAlpha = fx.screenFlashAlpha;
-    ctx.fillStyle = fx.screenFlashColor;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-  }
+  if (fx.screenFlashAlpha > 0.01) { ctx.save(); ctx.globalAlpha = fx.screenFlashAlpha; ctx.fillStyle = fx.screenFlashColor; ctx.fillRect(0, 0, w, h); ctx.restore(); }
 }

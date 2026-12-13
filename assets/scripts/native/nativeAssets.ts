@@ -1,47 +1,23 @@
 import { CitySpritePack } from '../core/dioramaTerritoryRenderer';
-import { getTTNativeHost, isTikTokNative } from './nativeEnv';
 
 /**
- * Dual-Target Art Asset Loader for Chronicle Polis V6 (Octopath HD-2D Pixel Art).
- * Loads core backdrops + ALL HD-2D pixel city & battle arena textures via:
- *  - `tt.createImage()` from `'art/...'` on TikTok Minis Native
- *  - `new Image()` from `'/assets/art/...'` on Vite browser preview (HTTP/S)
- * Deduplicates identical asset paths so shared aliases decode only once!
+ * Deduplicated Web Art Asset Store.
+ * Shares a single path-keyed image cache across Canvas2D renderers & PixiJS WebGL textures,
+ * eliminating duplicate HTTP requests and double image decoding.
  */
 
 export type NativeAssetKey =
-  | 'title_cover'
-  | 'continent_diorama'
-  | 'battle_arena'
-  | 'city_age1'
-  | 'city_age2'
-  | 'city_age3'
-  | 'city_age4'
-  | 'city_age5'
-  | 'pixel_capital_lv1'
-  | 'pixel_capital_lv2'
-  | 'pixel_capital_lv3'
-  | 'pixel_capital_lv4'
-  | 'pixel_capital_lv5'
-  | 'pixel_capital_lv6'
-  | 'pixel_capital_lv7'
-  | 'town_granary'
-  | 'town_granary_t2'
-  | 'town_academy'
-  | 'town_academy_t2'
-  | 'town_fortress'
-  | 'town_fortress_t2'
-  | 'town_port'
-  | 'town_port_t2'
-  | 'town_market'
-  | 'town_foundry'
-  | 'town_sanctuary'
-  | 'pixel_town_metropolis'
-  | 'pixel_wonder_library'
-  | 'pixel_wonder_gardens';
+  | 'title_cover' | 'continent_diorama' | 'battle_arena'
+  | 'city_age1' | 'city_age2' | 'city_age3' | 'city_age4' | 'city_age5'
+  | 'pixel_capital_lv1' | 'pixel_capital_lv2' | 'pixel_capital_lv3' | 'pixel_capital_lv4'
+  | 'pixel_capital_lv5' | 'pixel_capital_lv6' | 'pixel_capital_lv7'
+  | 'town_granary' | 'town_granary_t2' | 'town_academy' | 'town_academy_t2'
+  | 'town_fortress' | 'town_fortress_t2' | 'town_port' | 'town_port_t2'
+  | 'town_market' | 'town_foundry' | 'town_sanctuary'
+  | 'pixel_town_metropolis' | 'pixel_wonder_library' | 'pixel_wonder_gardens';
 
-/** Alias keys accepted by `getAsset()` in addition to canonical keys. */
-export type NativeAssetLookupKey = NativeAssetKey | 'town_silk' | 'town_oracle' | 'pixel_capital_hd2d' | 'pixel_battle_arena';
+export type NativeAssetLookupKey =
+  | NativeAssetKey | 'town_silk' | 'town_oracle' | 'pixel_capital_hd2d' | 'pixel_battle_arena';
 
 export const NATIVE_ASSET_PATHS: Record<NativeAssetKey, string> = {
   title_cover: 'art/title_cover.jpg',
@@ -76,11 +52,8 @@ export const NATIVE_ASSET_PATHS: Record<NativeAssetKey, string> = {
 };
 
 export interface NativeAssetStore {
-  /** Shared live image dictionary (canonical + compatibility aliases). */
   images: Record<string, HTMLImageElement>;
-  /** Ready-to-pass CitySpritePack for `renderDioramaTerritory(...)`. */
   citySprites: CitySpritePack;
-  /** Convenience direct accessors for the 3 full-bleed backdrops. */
   title_cover: HTMLImageElement | null;
   continent_diorama: HTMLImageElement | null;
   battle_arena: HTMLImageElement | null;
@@ -90,148 +63,83 @@ export interface NativeAssetStore {
   get(key: NativeAssetLookupKey): HTMLImageElement | null;
 }
 
+const WEB_ART_CACHE_VER = 'hd2d2';
 const imageMap: Record<string, HTMLImageElement> = {};
-const pathImageCache: Record<string, HTMLImageElement> = {};
-const pathPromiseCache: Record<string, Promise<HTMLImageElement> | undefined> = {};
+const pathImgCache: Record<string, HTMLImageElement> = {};
+const pathPromiseCache: Record<string, Promise<HTMLImageElement | null>> = {};
 
 let loadedCount = 0;
 let totalCount = Object.keys(NATIVE_ASSET_PATHS).length;
-let preloadPromise: Promise<NativeAssetStore> | null = null;
-let cachedCitySprites: CitySpritePack | null = null;
+let cachedPack: CitySpritePack | null = null;
 
-const WEB_ART_CACHE_VER = 'hd2d2';
+export const resolveArtUrl = (relPath: string): string =>
+  `/assets/${relPath.replace(/^\/+/, '')}?v=${WEB_ART_CACHE_VER}`;
 
-export function resolveArtUrl(relPath: string): string {
-  const clean = relPath.replace(/^\/+/, '');
-  if (isTikTokNative()) {
-    return clean;
-  }
-  if (typeof location !== 'undefined' && /^https?:$/i.test(location.protocol)) {
-    return `/assets/${clean}?v=${WEB_ART_CACHE_VER}`;
-  }
-  return clean;
-}
+const ALIAS_MAP: Record<string, readonly string[]> = {
+  town_market: ['town_silk', 'pixel_town_market'],
+  town_sanctuary: ['town_oracle', 'pixel_town_sanctuary'],
+  town_granary: ['pixel_town_granary'],
+  town_academy: ['pixel_town_academy'],
+  town_fortress: ['pixel_town_fortress'],
+  town_port: ['pixel_town_port'],
+  town_foundry: ['pixel_town_foundry'],
+  pixel_capital_lv6: ['pixel_capital_hd2d'],
+  battle_arena: ['pixel_battle_arena'],
+  pixel_faces_atlas: ['faces_atlas'],
+  pixel_bodies_atlas: ['bodies_atlas'],
+};
 
-function createPlatformImage(): HTMLImageElement {
-  const host = getTTNativeHost();
-  if (host && typeof host.createImage === 'function') {
-    return host.createImage();
-  }
-  return new Image();
-}
-
-function bindAliases(key: NativeAssetKey, img: HTMLImageElement): void {
+export function bindImageKey(key: string, img: HTMLImageElement): void {
   imageMap[key] = img;
-  if (key === 'town_market') {
-    imageMap.town_silk = img;
-    imageMap.pixel_town_market = img;
-  }
-  if (key === 'town_sanctuary') {
-    imageMap.town_oracle = img;
-    imageMap.pixel_town_sanctuary = img;
-  }
-  if (key === 'town_granary') imageMap.pixel_town_granary = img;
-  if (key === 'town_academy') imageMap.pixel_town_academy = img;
-  if (key === 'town_fortress') imageMap.pixel_town_fortress = img;
-  if (key === 'town_port') imageMap.pixel_town_port = img;
-  if (key === 'town_foundry') imageMap.pixel_town_foundry = img;
-  if (key === 'pixel_capital_lv6') imageMap.pixel_capital_hd2d = img;
-  if (key === 'battle_arena') imageMap.pixel_battle_arena = img;
+  const aliases = ALIAS_MAP[key];
+  if (aliases) for (const a of aliases) imageMap[a] = img;
+  if (key.startsWith('pixel_unit_')) imageMap[key.slice(6)] = img;
+  if (key.startsWith('pixel_stronghold_')) imageMap[`war_${key.slice(6)}`] = img;
 }
 
-function loadSingleAsset(key: NativeAssetKey, relPath: string): Promise<HTMLImageElement> {
-  const existing = imageMap[key] ?? pathImageCache[relPath];
-  if (existing && (existing.naturalWidth || existing.width || 0) > 0) {
-    bindAliases(key, existing);
+export function loadImageByPath(key: string, relPath: string): Promise<HTMLImageElement | null> {
+  const existing = imageMap[key] ?? pathImgCache[relPath];
+  if (existing && (existing.naturalWidth || existing.width) > 0) {
+    bindImageKey(key, existing);
     return Promise.resolve(existing);
   }
-
   const inflight = pathPromiseCache[relPath];
   if (inflight) {
     return inflight.then((img) => {
-      bindAliases(key, img);
+      if (img) bindImageKey(key, img);
       return img;
     });
   }
-
-  const p = new Promise<HTMLImageElement>((resolve) => {
-    const img = existing ?? createPlatformImage();
-    pathImageCache[relPath] = img;
-    bindAliases(key, img);
-
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
+  const p = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = existing ?? new Image();
+    img.decoding = 'async';
+    pathImgCache[relPath] = img;
+    bindImageKey(key, img);
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolve(img);
+      if (ok && (img.naturalWidth || img.width) > 0) {
+        bindImageKey(key, img);
+        resolve(img);
+      } else {
+        resolve(null);
+      }
     };
-
-    const timer = setTimeout(finish, 8000);
-    img.onload = finish;
-    img.onerror = () => {
-      console.warn(`[nativeAssets] Failed to load ${key} (${relPath})`);
-      finish();
-    };
+    const timer = setTimeout(() => done(false), 7000);
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
     img.src = resolveArtUrl(relPath);
   });
-
   pathPromiseCache[relPath] = p;
   return p;
-}
-
-function buildCitySpritePack(): CitySpritePack {
-  const ensure = (key: NativeAssetKey): HTMLImageElement => {
-    const relPath = NATIVE_ASSET_PATHS[key];
-    if (!imageMap[key]) {
-      const cached = pathImageCache[relPath];
-      if (cached) {
-        bindAliases(key, cached);
-      } else {
-        const img = createPlatformImage();
-        img.src = resolveArtUrl(relPath);
-        pathImageCache[relPath] = img;
-        bindAliases(key, img);
-      }
-    }
-    return imageMap[key];
-  };
-
-  return {
-    age1: ensure('pixel_capital_lv1'),
-    age2: ensure('pixel_capital_lv2'),
-    age3: ensure('pixel_capital_lv3'),
-    age4: ensure('pixel_capital_lv4'),
-    age5: ensure('pixel_capital_lv5'),
-    capitalLv1: ensure('pixel_capital_lv1'),
-    capitalLv2: ensure('pixel_capital_lv2'),
-    capitalLv3: ensure('pixel_capital_lv3'),
-    capitalLv4: ensure('pixel_capital_lv4'),
-    capitalLv5: ensure('pixel_capital_lv5'),
-    capitalLv6: ensure('pixel_capital_lv6'),
-    capitalLv7: ensure('pixel_capital_lv7'),
-    granary: ensure('town_granary'),
-    granaryT2: ensure('town_granary'),
-    academy: ensure('town_academy'),
-    academyT2: ensure('town_academy'),
-    fortress: ensure('town_fortress'),
-    fortressT2: ensure('town_fortress'),
-    port: ensure('town_port'),
-    portT2: ensure('town_port'),
-    market: ensure('town_market'),
-    foundry: ensure('town_foundry'),
-    sanctuary: ensure('town_sanctuary'),
-    metropolis: ensure('pixel_town_metropolis'),
-    wonderLibrary: ensure('pixel_wonder_library'),
-    wonderGardens: ensure('pixel_wonder_gardens'),
-  };
 }
 
 export function getAsset(key: NativeAssetLookupKey): HTMLImageElement | null {
   if (key === 'town_silk') return imageMap.town_market ?? null;
   if (key === 'town_oracle') return imageMap.town_sanctuary ?? null;
   if (key === 'pixel_capital_hd2d') return imageMap.pixel_capital_lv6 ?? imageMap.pixel_capital_hd2d ?? null;
-  if (key === 'pixel_battle_arena') return imageMap.pixel_battle_arena ?? imageMap.battle_arena ?? null;
   return imageMap[key] ?? null;
 }
 
@@ -240,10 +148,23 @@ export function getAllAssets(): Record<string, HTMLImageElement> {
 }
 
 export function getCitySpritePack(): CitySpritePack {
-  if (!cachedCitySprites) {
-    cachedCitySprites = buildCitySpritePack();
-  }
-  return cachedCitySprites;
+  if (cachedPack) return cachedPack;
+  const get = (k: NativeAssetKey): HTMLImageElement | null => imageMap[k] ?? null;
+  cachedPack = {
+    age1: get('pixel_capital_lv1'), age2: get('pixel_capital_lv2'), age3: get('pixel_capital_lv3'),
+    age4: get('pixel_capital_lv4'), age5: get('pixel_capital_lv5'),
+    capitalLv1: get('pixel_capital_lv1'), capitalLv2: get('pixel_capital_lv2'), capitalLv3: get('pixel_capital_lv3'),
+    capitalLv4: get('pixel_capital_lv4'), capitalLv5: get('pixel_capital_lv5'), capitalLv6: get('pixel_capital_lv6'),
+    capitalLv7: get('pixel_capital_lv7'),
+    granary: get('town_granary'), granaryT2: get('town_granary'),
+    academy: get('town_academy'), academyT2: get('town_academy'),
+    fortress: get('town_fortress'), fortressT2: get('town_fortress'),
+    port: get('town_port'), portT2: get('town_port'),
+    market: get('town_market'), foundry: get('town_foundry'), sanctuary: get('town_sanctuary'),
+    metropolis: get('pixel_town_metropolis'),
+    wonderLibrary: get('pixel_wonder_library'), wonderGardens: get('pixel_wonder_gardens'),
+  };
+  return cachedPack;
 }
 
 export function getNativeAssetStore(): NativeAssetStore {
@@ -260,29 +181,11 @@ export function getNativeAssetStore(): NativeAssetStore {
   };
 }
 
-export function preloadAllAssets(
-  onProgress?: (loaded: number, total: number) => void
-): Promise<NativeAssetStore> {
-  const entries = Object.entries(NATIVE_ASSET_PATHS) as Array<[NativeAssetKey, string]>;
-  totalCount = entries.length;
+export function setAssetLoadCounts(loaded: number, total: number): void {
+  loadedCount = loaded;
+  totalCount = total;
+}
 
-  if (preloadPromise) {
-    if (onProgress) onProgress(loadedCount, totalCount);
-    return preloadPromise;
-  }
-
-  loadedCount = 0;
-  preloadPromise = Promise.all(
-    entries.map(([key, relPath]) =>
-      loadSingleAsset(key, relPath).then(() => {
-        loadedCount += 1;
-        onProgress?.(loadedCount, totalCount);
-      })
-    )
-  ).then(() => {
-    cachedCitySprites = buildCitySpritePack();
-    return getNativeAssetStore();
-  });
-
-  return preloadPromise;
+export function invalidateCitySpritePack(): void {
+  cachedPack = null;
 }

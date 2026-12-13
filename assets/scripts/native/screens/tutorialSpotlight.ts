@@ -1,4 +1,3 @@
-import { getLocalDateKey } from '../../cocos/TikTokMinisBridge';
 import { HEROIC_SPIRITS } from '../../core/gameData';
 import { PersonCard } from '../../core/types';
 import { NativeAppContext } from '../nativeTypes';
@@ -9,13 +8,7 @@ import {
   truncateText,
   wrapTextLines,
 } from '../uiPrimitives';
-import {
-  getRealmHudLayout,
-  Rect,
-  triggerDesktopPerkAction,
-  triggerSidebarPerkAction,
-} from './realmHud';
-import { getTitleLayout } from './titleScreen';
+import { getRealmHudLayout, Rect } from './realmHud';
 
 /**
  * Chronicle Polis — 1:1 Web-Parity Interactive Spotlight Tutorials:
@@ -102,21 +95,14 @@ export function getPackCardRect(cardUid: string): Rect | null {
  * the daily first-launch perk gesture guide is active.
  */
 export function isTutorialSpotlightActive(app: NativeAppContext): boolean {
-  if (app.activeModal) return false;
-  if (app.screenMode === 'title') {
-    return app.tutorial.perkGuide !== null;
-  }
-  if (app.screenMode !== 'game') return false;
+  if (app.activeModal || app.screenMode !== 'game') return false;
   if (app.tutorial.step >= 0 && app.tutorial.step < TUTORIAL_STEPS.length) return true;
-  if (
+  return (
     app.packModal.open &&
     app.tutorial.cardInspectUid !== null &&
     !app.dossierCardId &&
     app.tutorial.step < 0
-  ) {
-    return true;
-  }
-  return false;
+  );
 }
 
 function findCardAnywhere(app: NativeAppContext, uid: string): PersonCard | null {
@@ -213,106 +199,7 @@ function drawSpotlightBackdropAndHalo(
   ctx.restore();
 }
 
-/**
- * Draws an animated bouncing vector pointing hand / finger gesture icon aimed straight up
- * at `(tipX, tipY)` with concentric golden tap-ripple rings so the user immediately knows
- * which top-level perk button to tap!
- */
-export function drawPointerHand(
-  ctx: CanvasRenderingContext2D,
-  tipX: number,
-  tipY: number,
-  timeSec: number
-): void {
-  const phase = (timeSec * 1.15) % 1;
-  const bounce = (Math.sin(timeSec * 6.2) + 1) * 0.5 * 7.5; // 0..7.5px bounce away from button
 
-  ctx.save();
-
-  // 1. Expanding golden tap-ripple rings right at the target fingertip
-  for (let i = 0; i < 2; i++) {
-    const rp = (phase + i * 0.5) % 1;
-    const radius = 5 + rp * 19;
-    const alpha = (1 - rp) * 0.85;
-    ctx.strokeStyle = `rgba(253, 224, 71, ${alpha.toFixed(2)})`;
-    ctx.lineWidth = 2.2 * (1 - rp * 0.45);
-    ctx.beginPath();
-    ctx.arc(tipX, tipY, radius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // 2. Crisp illustrated pointing hand (index finger pointing up toward tipX, tipY)
-  ctx.translate(tipX, tipY + 6 + bounce);
-  ctx.rotate(-0.16);
-
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 5;
-
-  // Hand silhouette (warm ivory fill, rich sepia-ink outline)
-  ctx.fillStyle = '#FFFDF7';
-  ctx.strokeStyle = '#1E1B18';
-  ctx.lineWidth = 2.2;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  ctx.beginPath();
-  // Index finger tip at (0, 0)
-  ctx.moveTo(-4.2, 16);
-  ctx.lineTo(-4.2, 3.5);
-  ctx.arc(0, 3.5, 4.2, Math.PI, 0, false);
-  ctx.lineTo(4.2, 15);
-  // Middle knuckle bump
-  ctx.quadraticCurveTo(8.5, 13.5, 9.6, 16.5);
-  ctx.lineTo(9.6, 20.5);
-  // Ring knuckle bump
-  ctx.quadraticCurveTo(13.8, 15.8, 14.8, 19);
-  ctx.lineTo(14.8, 23);
-  // Pinky outer edge
-  ctx.quadraticCurveTo(18.5, 19.5, 19.2, 23);
-  ctx.quadraticCurveTo(19.5, 31, 14, 35.5);
-  // Wrist base
-  ctx.lineTo(-4.5, 35.5);
-  // Thumb tuck on left
-  ctx.quadraticCurveTo(-12.5, 31, -13.5, 22.5);
-  ctx.quadraticCurveTo(-14, 17.5, -9.5, 17.5);
-  ctx.quadraticCurveTo(-6.2, 17.5, -4.2, 21.5);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.shadowColor = 'transparent';
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-  ctx.stroke();
-
-  // Subtle finger crease lines for crisp illustrated clarity
-  ctx.strokeStyle = 'rgba(30, 27, 24, 0.45)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(4.2, 15.5);
-  ctx.lineTo(4.2, 22);
-  ctx.moveTo(9.6, 18.5);
-  ctx.lineTo(9.6, 24);
-  ctx.moveTo(14.8, 21.5);
-  ctx.lineTo(14.8, 26);
-  ctx.stroke();
-
-  // Golden royal cuff band at the wrist
-  const cuffGrad = ctx.createLinearGradient(-5, 34, 15, 34);
-  cuffGrad.addColorStop(0, '#F59E0B');
-  cuffGrad.addColorStop(0.5, '#FEF08A');
-  cuffGrad.addColorStop(1, '#D97706');
-  ctx.fillStyle = cuffGrad;
-  ctx.strokeStyle = '#78350F';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.roundRect(-5.5, 33.5, 20.5, 7, 3.5);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.restore();
-}
 
 interface TooltipCardConfig {
   badgeText: string;
@@ -680,71 +567,6 @@ export function renderTutorialSpotlight(
       onSkip: dismissDossierGuide,
       onCta: openHeroDossier,
     });
-    return;
-  }
-
-  // ── MODE C: Title Screen Daily First-Launch Perk Spotlight Gesture Guide (`desktop` / `sidebar`) ──
-  if (app.screenMode === 'title' && app.tutorial.perkGuide !== null) {
-    const perkTarget = app.tutorial.perkGuide;
-    const titleLayout = getTitleLayout(app);
-    const rawRect =
-      perkTarget === 'desktop' ? titleLayout.desktopPerkBtn : titleLayout.sidebarPerkBtn;
-    const spot = padSpotlightRect(rawRect, w, h, 5);
-
-    app.hits.addModalBarrier('tut-perk-barrier', w, h, () => {});
-    drawSpotlightBackdropAndHalo(ctx, w, h, spot, app.fx.timeSec);
-
-    const handlePerkNow = () => {
-      app.audio.playClick();
-      app.settings.lastPerkGuideDate = getLocalDateKey();
-      if (perkTarget === 'desktop') {
-        app.settings.desktopClicked = true;
-      } else {
-        app.settings.sidebarClicked = true;
-      }
-      app.tutorial.perkGuide = null;
-      app.persistSettings();
-      if (perkTarget === 'desktop') {
-        triggerDesktopPerkAction(app);
-      } else {
-        triggerSidebarPerkAction(app);
-      }
-      app.markDirty();
-    };
-
-    const handlePerkLater = () => {
-      app.audio.playClick();
-      app.settings.lastPerkGuideDate = getLocalDateKey();
-      app.tutorial.perkGuide = null;
-      app.persistSettings();
-      app.markDirty();
-    };
-
-    // Allow tapping directly on the spotlighted Title Screen perk pill!
-    app.hits.addHit('tut-perk-spot-hit', spot.x, spot.y, spot.w, spot.h, handlePerkNow);
-
-    // Warm parchment Chief Historian speech card positioned cleanly ABOVE the perk button
-    drawTooltipCard(ctx, app, spot, {
-      badgeText: app.tr('perk_guide.badge'),
-      titleText: app.tr(
-        perkTarget === 'desktop' ? 'perk_guide.desktop_title' : 'perk_guide.sidebar_title'
-      ),
-      bodyText: app.tr(
-        perkTarget === 'desktop' ? 'perk_guide.desktop_body' : 'perk_guide.sidebar_body'
-      ),
-      skipLabel: app.tr('perk_guide.later'),
-      ctaLabel: app.tr('perk_guide.cta'),
-      stepIndex: null,
-      totalSteps: 0,
-      preferredPlacement: 'top',
-      gapFromSpot: 18,
-      hidePointerTri: false,
-      onSkip: handlePerkLater,
-      onCta: handlePerkNow,
-    });
-
-    // Crisp animated bouncing pointing hand aimed straight up at the spotlighted Title Screen perk pill!
-    drawPointerHand(ctx, spot.x + spot.w * 0.5, spot.y + spot.h - 1, app.fx.timeSec);
     return;
   }
 

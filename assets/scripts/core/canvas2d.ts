@@ -204,7 +204,7 @@ export function create2DCanvas(width: number, height: number): HTMLCanvasElement
   canvas.height = Math.max(1, Math.round(height));
 
   try {
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (ctx) ensureCanvasRoundRect(ctx);
   } catch {
     // ignore if runtime defers context creation
@@ -234,7 +234,7 @@ export function isDrawableImage(
  * Acquires the 2D rendering context for `canvas` and guarantees `ctx.roundRect` is available.
  */
 export function get2DContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     throw new Error('[canvas2d] Failed to acquire 2D rendering context');
   }

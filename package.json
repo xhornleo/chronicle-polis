@@ -1,10 +1,6 @@
 {
-  "name": "chronicle-polis-cocos",
-  "uuid": "c4f2a8b1-9e3d-4c1a-b7e2-1049a8b7c6d5",
-  "creator": {
-    "version": "3.8.8"
-  },
-  "version": "0.1.0",
+  "name": "chronicle-polis",
+  "version": "1.1.0",
   "license": "PolyForm-Noncommercial-1.0.0",
   "homepage": "https://polis.xhorn.win",
   "repository": {
@@ -15,19 +11,20 @@
   "scripts": {
     "preview": "vite --port 4179 --host 127.0.0.1",
     "build:web": "vite build",
-    "build:preview": "vite build",
     "preview:web": "vite preview --outDir dist-web --port 4180 --host 127.0.0.1",
     "deploy:web": "npm run build:web && npx wrangler deploy",
-    "build:tt-preview": "node scripts/build-tiktok-native.mjs",
-    "build:tt-cocos-legacy": "node scripts/build-tiktok-preview.mjs",
-    "typecheck": "tsc -p tsconfig.preview.json --noEmit"
+    "typecheck": "tsc -p tsconfig.preview.json --noEmit",
+    "test": "node scripts/run-tests.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
     "vite": "^6.0.0"
   },
   "dependencies": {
-    "@pixi/unsafe-eval": "^7.4.3",
-    "pixi.js": "^7.4.3"
+    "@pixi/core": "^7.4.3",
+    "@pixi/display": "^7.4.3",
+    "@pixi/graphics": "^7.4.3",
+    "@pixi/mixin-get-child-by-name": "^7.4.3",
+    "@pixi/sprite": "^7.4.3"
   }
 }

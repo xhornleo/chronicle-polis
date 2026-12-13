@@ -24,79 +24,84 @@ import {
 } from '../uiPrimitives';
 import { getDrawerMetrics } from './techDrawer';
 
-/**
- * Chronicle Polis — Council, Eternal SS Spirits & Historical Bonds Drawer
- * (`web_06_council_living.png`, `web_07_council_spirits.png`, `web_08_council_bonds.png` 1:1).
- * - Edge-to-edge top-rounded warm parchment bottom sheet (`x = 0, w = viewport.width`)
- * - 3-tab segmented pill bar (`Living (N)` | `Spirits (N)` | `Bonds (X/N)`)
- * - Tab 1: Policies banner + 6 Council Seats + 2-col upright TCG roster grid (`drawTcgCard`)
- * - Tab 2: Dark golden Pantheon aura banner + 2-col upright SS Spirit TCG cards
- * - Tab 3: 500 Historical Codex dark progress banner + Historical Bond cards
- */
-
 const COUNCIL_SCROLL_PREFIX = 'drawer:council:';
 const CULL_PAD = 40;
+const RARITY_ORDER: Record<PersonCard['rarity'], number> = { SS: 5, S: 4, A: 3, B: 2, C: 1 };
+const HERO_BY_ID = new Map(HEROIC_SPIRITS.map((h) => [h.id, h]));
+const POLICY_BY_ID = new Map(POLICY_CARDS.map((p) => [p.id, p]));
+const REL_BADGE = {
+  rivalry: { zh: '宿敌', es: 'RIVAL', en: 'RIVAL', bg: '#fee2e2', fg: '#b91c1c', line: '#ef4444' },
+  mentorship: { zh: '师承', es: 'MENTOR', en: 'MENTOR', bg: '#e0f2fe', fg: '#0369a1', line: '#0ea5e9' },
+  alliance: { zh: '同盟', es: 'ALIANZA', en: 'ALLY', bg: '#fef3c7', fg: '#b45309', line: '#f59e0b' },
+} as const;
 
-const RARITY_ORDER: Record<PersonCard['rarity'], number> = {
-  SS: 5,
-  S: 4,
-  A: 3,
-  B: 2,
-  C: 1,
-};
+interface BondLayoutPlan {
+  bondIdx: number;
+  rows: { id: string; label: string; owned: boolean; w: number }[][];
+  cardH: number;
+}
 
-// Lightweight scroll-frame memoization caches (prevent per-scroll-frame sorting & measureText!)
-let cachedLivingKey = '';
-let cachedLivingSorted: PersonCard[] = [];
-let cachedSpiritsKey = '';
-let cachedSpiritsSorted: PersonCard[] = [];
+const rosterSortCache = { living: { key: '', list: [] as PersonCard[] }, spirits: { key: '', list: [] as PersonCard[] } };
 let cachedBondsKey = '';
 let cachedBondPlans: BondLayoutPlan[] = [];
 let cachedBondsTotalH = 0;
 
-function computeRosterMemoKey(cards: readonly PersonCard[], trainCount: number): string {
-  const n = cards.length;
-  if (n === 0) return '0';
-  let levelSum = 0;
-  for (let i = 0; i < n; i++) {
-    levelSum += cards[i].level + cards[i].shards * 7;
-  }
-  return `${n}|${trainCount}|${levelSum}|${cards[0].uid}|${cards[n - 1].uid}`;
-}
-
-function getSortedLivingCached(cards: PersonCard[], trainCount: number): PersonCard[] {
-  const key = computeRosterMemoKey(cards, trainCount);
-  if (key === cachedLivingKey && cachedLivingSorted.length === cards.length) {
-    return cachedLivingSorted;
-  }
-  cachedLivingKey = key;
-  cachedLivingSorted = sortRosterByRarity(cards);
-  return cachedLivingSorted;
-}
-
-function getSortedSpiritsCached(cards: PersonCard[], trainCount: number): PersonCard[] {
-  const key = computeRosterMemoKey(cards, trainCount);
-  if (key === cachedSpiritsKey && cachedSpiritsSorted.length === cards.length) {
-    return cachedSpiritsSorted;
-  }
-  cachedSpiritsKey = key;
-  cachedSpiritsSorted = sortRosterByRarity(cards);
-  return cachedSpiritsSorted;
-}
-
-function fmtCompact(n: number): string {
-  return formatNum(n);
-}
-
 export function sortRosterByRarity(cards: PersonCard[]): PersonCard[] {
   return [...cards].sort((a, b) => {
-    const rDiff = RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity];
-    if (rDiff !== 0) return rDiff;
+    const rd = RARITY_ORDER[b.rarity] - RARITY_ORDER[a.rarity];
+    if (rd !== 0) return rd;
     if (b.level !== a.level) return b.level - a.level;
-    const sumA = Object.values(a.peakStats).reduce((s, v) => s + v, 0);
-    const sumB = Object.values(b.peakStats).reduce((s, v) => s + v, 0);
-    return sumB - sumA;
+    const sum = (c: PersonCard) => Object.values(c.peakStats).reduce((acc, v) => acc + v, 0);
+    return sum(b) - sum(a);
   });
+}
+
+function getSortedCached(slot: 'living' | 'spirits', cards: PersonCard[], trainCount: number): PersonCard[] {
+  let sum = 0;
+  for (const c of cards) sum += c.level + c.shards * 7;
+  const key = cards.length ? `${cards.length}|${trainCount}|${sum}|${cards[0].uid}|${cards[cards.length - 1].uid}` : '0';
+  const entry = rosterSortCache[slot];
+  if (entry.key !== key || entry.list.length !== cards.length) {
+    entry.key = key;
+    entry.list = sortRosterByRarity(cards);
+  }
+  return entry.list;
+}
+
+function txt(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  weight: number,
+  size: number,
+  color: string,
+  align: CanvasTextAlign = 'left',
+  baseline: CanvasTextBaseline = 'middle',
+  maxW?: number
+): void {
+  ctx.font = fontSpec(weight, size);
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(maxW !== undefined ? truncateText(ctx, text, maxW) : text, x, y);
+}
+
+function addHitClip(
+  app: NativeAppContext,
+  id: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  minY: number,
+  maxY: number,
+  onTap: () => void,
+  minSpan = 4
+): void {
+  const top = Math.max(minY, y);
+  const bot = Math.min(maxY, y + h);
+  if (bot > top + minSpan) app.hits.addHit(id, x, top, w, bot - top, onTap);
 }
 
 function drawCardGridItem(
@@ -107,50 +112,57 @@ function drawCardGridItem(
   y: number,
   w: number,
   h: number,
-  scrollMinY: number,
-  scrollMaxY: number,
-  hitPrefix: string
+  minY: number,
+  maxY: number,
+  prefix: string
 ): void {
-  const s = app.state;
-  const extraFooterH = 34;
-
   drawTcgCard(ctx, card, x, y, w, h, {
     lang: app.lang,
     compact: false,
     showGlow: true,
-    extraFooterHeight: extraFooterH,
+    extraFooterHeight: 34,
     getHeadshot: (c) => app.getPortraitCanvas(c, 'headshot'),
   });
 
-  // Register whole-card tap hit FIRST (opens Hero Dossier)
-  const cardHitTop = Math.max(scrollMinY, y);
-  const cardHitBot = Math.min(scrollMaxY, y + h);
-  if (cardHitBot > cardHitTop + 4) {
-    app.hits.addHit(`${hitPrefix}-card-${card.uid}`, x, cardHitTop, w, cardHitBot - cardHitTop, () => {
-      app.audio.playClick();
-      app.openDossier(card.uid);
-    });
-  }
+  addHitClip(app, `${prefix}-card-${card.uid}`, x, y, w, h, minY, maxY, () => {
+    app.audio.playClick();
+    app.openDossier(card.uid);
+  });
 
-  // Draw in-frame Train / Star buttons in the reserved bottom 34px footer
-  const need = shardsNeededForLevel(card.level);
-  const canStar = card.shards >= need;
+  const canStar = card.shards >= shardsNeededForLevel(card.level);
   const trainCost = app.engine.getTrainCost(card);
-  const canTrain = s.gold >= trainCost && card.level < 30;
+  const canTrain = app.state.gold >= trainCost && card.level < 30;
+  const btnY = y + h - 32;
+  const availW = w - 12;
 
-  const btnPadX = 6;
-  const btnH = 26;
-  const btnY = y + h - btnH - 6;
-  const btnGap = 4;
-  const availW = w - btnPadX * 2;
-  const btnHitTop = Math.max(scrollMinY, btnY);
-  const btnHitBot = Math.min(scrollMaxY, btnY + btnH);
+  const drawTrainBtn = (tx: number, tw: number, fontSize: number) => {
+    drawGlossyButton(ctx, tx, btnY, tw, 26, {
+      label: app.tr('card.train_btn', { cost: formatNum(trainCost) }),
+      colors: canTrain ? ['#1ea34e', '#15803d'] : ['#e2e8f0', '#cbd5e1'],
+      textColor: canTrain ? '#ffffff' : '#64748b',
+      borderColor: canTrain ? 'rgba(187, 247, 208, 0.65)' : 'rgba(148, 163, 184, 0.4)',
+      radius: 7,
+      fontSize,
+      fontWeight: 900,
+      disabled: !canTrain,
+      vertical: true,
+    });
+    addHitClip(app, `${prefix}-train-${card.uid}`, tx, btnY, tw, 26, minY, maxY, () => {
+      if (!canTrain) return;
+      const before = app.engine.getArmyPower();
+      if (!app.engine.trainCard(card.uid)) return;
+      app.audio.playTrainUp();
+      app.spawnFloatText(tx + tw * 0.5, btnY - 6, app.tr('fx.train_pop'), '#fde047', 0.92);
+      app.spawnParticles(tx + tw * 0.5, btnY, 14, ['#fbbf24', '#4ade80', '#ffffff'], 100);
+      const diff = app.engine.getArmyPower() - before;
+      if (diff > 0) app.showPowerSurge(diff);
+      app.saveNow(false);
+    }, 2);
+  };
 
   if (canStar) {
     const starW = Math.round(availW * 0.36);
-    const trainW = availW - starW - btnGap;
-
-    drawGlossyButton(ctx, x + btnPadX, btnY, starW, btnH, {
+    drawGlossyButton(ctx, x + 6, btnY, starW, 26, {
       label: app.tr('card.star_short'),
       colors: ['#df9323', '#b86c0e'],
       textColor: '#ffffff',
@@ -160,102 +172,48 @@ function drawCardGridItem(
       fontWeight: 900,
       vertical: true,
     });
-
-    if (btnHitBot > btnHitTop + 2) {
-      app.hits.addHit(
-        `${hitPrefix}-star-${card.uid}`,
-        x + btnPadX,
-        btnHitTop,
-        starW,
-        btnHitBot - btnHitTop,
-        () => {
-          const before = app.engine.getArmyPower();
-          if (app.engine.upgradeCard(card.uid)) {
-            app.audio.playTrainUp();
-            const diff = app.engine.getArmyPower() - before;
-            app.showPowerSurge(diff > 0 ? diff : 1, diff > 0 ? undefined : app.tr('fx.star_breakthrough'));
-            app.spawnParticles(x + w * 0.5, btnY, 14, ['#fde047', '#f59e0b', '#ffffff'], 110);
-            app.saveNow(false);
-          }
-        }
-      );
-    }
-
-    const trainX = x + btnPadX + starW + btnGap;
-    drawGlossyButton(ctx, trainX, btnY, trainW, btnH, {
-      label: app.tr('card.train_btn', { cost: fmtCompact(trainCost) }),
-      colors: canTrain ? ['#1ea34e', '#15803d'] : ['#e2e8f0', '#cbd5e1'],
-      textColor: canTrain ? '#ffffff' : '#64748b',
-      borderColor: canTrain ? 'rgba(187, 247, 208, 0.65)' : 'rgba(148, 163, 184, 0.4)',
-      radius: 7,
-      fontSize: 9.8,
-      fontWeight: 900,
-      disabled: !canTrain,
-      vertical: true,
-    });
-
-    if (btnHitBot > btnHitTop + 2) {
-      app.hits.addHit(
-        `${hitPrefix}-train-${card.uid}`,
-        trainX,
-        btnHitTop,
-        trainW,
-        btnHitBot - btnHitTop,
-        () => {
-          if (!canTrain) return;
-          const before = app.engine.getArmyPower();
-          if (app.engine.trainCard(card.uid)) {
-            app.audio.playTrainUp();
-            app.spawnFloatText(trainX + trainW * 0.5, btnY - 6, app.tr('fx.train_pop'), '#fde047', 0.92);
-            app.spawnParticles(trainX + trainW * 0.5, btnY, 14, ['#fbbf24', '#4ade80', '#ffffff'], 100);
-            const diff = app.engine.getArmyPower() - before;
-            if (diff > 0) app.showPowerSurge(diff);
-            app.saveNow(false);
-          }
-        }
-      );
-    }
+    addHitClip(app, `${prefix}-star-${card.uid}`, x + 6, btnY, starW, 26, minY, maxY, () => {
+      const before = app.engine.getArmyPower();
+      if (!app.engine.upgradeCard(card.uid)) return;
+      app.audio.playTrainUp();
+      const diff = app.engine.getArmyPower() - before;
+      app.showPowerSurge(diff > 0 ? diff : 1, diff > 0 ? undefined : app.tr('fx.star_breakthrough'));
+      app.spawnParticles(x + w * 0.5, btnY, 14, ['#fde047', '#f59e0b', '#ffffff'], 110);
+      app.saveNow(false);
+    }, 2);
+    drawTrainBtn(x + 10 + starW, availW - starW - 4, 9.8);
   } else {
-    drawGlossyButton(ctx, x + btnPadX, btnY, availW, btnH, {
-      label: app.tr('card.train_btn', { cost: fmtCompact(trainCost) }),
-      colors: canTrain ? ['#1ea34e', '#15803d'] : ['#e2e8f0', '#cbd5e1'],
-      textColor: canTrain ? '#ffffff' : '#64748b',
-      borderColor: canTrain ? 'rgba(187, 247, 208, 0.65)' : 'rgba(148, 163, 184, 0.4)',
-      radius: 7,
-      fontSize: 10.5,
-      fontWeight: 900,
-      disabled: !canTrain,
-      vertical: true,
-    });
-
-    if (btnHitBot > btnHitTop + 2) {
-      app.hits.addHit(
-        `${hitPrefix}-train-${card.uid}`,
-        x + btnPadX,
-        btnHitTop,
-        availW,
-        btnHitBot - btnHitTop,
-        () => {
-          if (!canTrain) return;
-          const before = app.engine.getArmyPower();
-          if (app.engine.trainCard(card.uid)) {
-            app.audio.playTrainUp();
-            app.spawnFloatText(x + w * 0.5, btnY - 6, app.tr('fx.train_pop'), '#fde047', 0.92);
-            app.spawnParticles(x + w * 0.5, btnY, 14, ['#fbbf24', '#4ade80', '#ffffff'], 100);
-            const diff = app.engine.getArmyPower() - before;
-            if (diff > 0) app.showPowerSurge(diff);
-            app.saveNow(false);
-          }
-        }
-      );
-    }
+    drawTrainBtn(x + 6, availW, 10.5);
   }
 }
 
-interface BondLayoutPlan {
-  bondIdx: number;
-  rows: { id: string; label: string; owned: boolean; w: number }[][];
-  cardH: number;
+function drawCardGrid(
+  ctx: CanvasRenderingContext2D,
+  app: NativeAppContext,
+  cards: PersonCard[],
+  startY: number,
+  padX: number,
+  cardW: number,
+  cardH: number,
+  cullTop: number,
+  cullBot: number,
+  minY: number,
+  maxY: number,
+  prefix: string
+): void {
+  const stride = cardH + 8;
+  const totalRows = Math.ceil(cards.length / 2);
+  const first = Math.max(0, Math.floor((cullTop - startY) / stride));
+  const last = Math.min(totalRows - 1, Math.ceil((cullBot - startY) / stride));
+  for (let row = first; row <= last; row++) {
+    const cy = startY + row * stride;
+    if (cy + cardH < cullTop || cy > cullBot) continue;
+    for (let col = 0; col < 2; col++) {
+      const idx = row * 2 + col;
+      if (idx >= cards.length) break;
+      drawCardGridItem(ctx, app, cards[idx], padX + col * (cardW + 8), cy, cardW, cardH, minY, maxY, prefix);
+    }
+  }
 }
 
 export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAppContext): void {
@@ -265,84 +223,60 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
   const subTab = app.councilSubTab;
   const scrollKey = `${COUNCIL_SCROLL_PREFIX}${subTab}`;
 
-  // Edge-to-edge top-rounded warm parchment bottom sheet
   drawShadowCard(ctx, 0, sheetTop, vw, sheetH, {
     bg: UI_COLORS.sheetBg,
     borderColor: '#B8893A',
     borderWidth: 1.4,
     radius: [6, 6, 0, 0],
     shadowColor: 'rgba(10, 6, 3, 0.45)',
-    shadowBlur: 18,
+    shadowBlur: 14,
     shadowOffsetY: -4,
   });
-
-  app.hits.addHit('council-sheet-bg', 0, sheetTop, vw, sheetH, () => {
-    // absorber
-  });
+  app.hits.addHit('council-sheet-bg', 0, sheetTop, vw, sheetH, () => {});
 
   const padX = 12;
-  const innerW = vw - padX * 2;
+  const innerW = vw - 24;
   const scrollRect = { x: 0, y: sheetTop + 2, w: vw, h: sheetH - 2 };
-
   const activeBonds = app.engine.getActiveBonds();
   const segTabs: { id: NativeCouncilSubTab; label: string }[] = [
     { id: 'seats', label: app.tr('council.tab_living', { count: s.livingRoster.length }) },
     { id: 'pantheon', label: app.tr('council.tab_spirits', { count: s.heroicSpirits.length }) },
-    {
-      id: 'bonds',
-      label: app.tr('council.tab_bonds', {
-        active: activeBonds.length,
-        total: HISTORICAL_BONDS.length,
-      }),
-    },
+    { id: 'bonds', label: app.tr('council.tab_bonds', { active: activeBonds.length, total: HISTORICAL_BONDS.length }) },
   ];
 
-  // Shared card grid sizing
-  const cardGap = 8;
-  const cardW = (innerW - cardGap) * 0.5;
-  const cardH = Math.round(cardW * 1.54); // ~276px tall matching `web_06_council_living.png` 1:1
+  const cardW = (innerW - 8) * 0.5;
+  const cardH = Math.round(cardW * 1.54);
+  const ownedSet = new Set(s.everOwnedTemplateIds);
 
-  const segH = 36;
-  let totalContentH = 12 + segH + 10;
-
+  let totalContentH = 58;
   let livingSorted: PersonCard[] = [];
   let spiritsSorted: PersonCard[] = [];
   let bondPlans: BondLayoutPlan[] = [];
-  const ownedSet = new Set(s.everOwnedTemplateIds);
 
   if (subTab === 'seats') {
-    livingSorted = getSortedLivingCached(s.livingRoster, s.totalTrainCount);
-    const policyH = 46;
-    const seatHeaderH = 26;
-    const seatCardH = 58;
-    const seatGridH = 3 * seatCardH + 2 * 6;
-    const rosterHeaderH = 20;
+    livingSorted = getSortedCached('living', s.livingRoster, s.totalTrainCount);
     const rows = Math.ceil(livingSorted.length / 2);
-    const gridH = rows > 0 ? rows * cardH + (rows - 1) * cardGap : 0;
-    totalContentH += policyH + 12 + seatHeaderH + 8 + seatGridH + 14 + rosterHeaderH + 8 + gridH + 22;
+    totalContentH += 342 + (rows > 0 ? rows * cardH + (rows - 1) * 8 : 0);
   } else if (subTab === 'pantheon') {
-    spiritsSorted = getSortedSpiritsCached(s.heroicSpirits, s.totalTrainCount);
-    const auraH = 64;
+    spiritsSorted = getSortedCached('spirits', s.heroicSpirits, s.totalTrainCount);
     const rows = Math.ceil(spiritsSorted.length / 2);
-    const gridH = rows > 0 ? rows * cardH + (rows - 1) * cardGap : 118;
-    totalContentH += auraH + 10 + gridH + 22;
+    totalContentH += 96 + (rows > 0 ? rows * cardH + (rows - 1) * 8 : 118);
   } else {
-    const codexH = 52;
     const bondsKey = `${Math.round(innerW)}|${app.lang}|${ownedSet.size}`;
     if (bondsKey === cachedBondsKey && cachedBondPlans.length === HISTORICAL_BONDS.length) {
       bondPlans = cachedBondPlans;
     } else {
       ctx.font = fontSpec(800, 9.2);
-      const chipMaxRowW = innerW - 20;
+      const maxRowW = innerW - 20;
       bondPlans = HISTORICAL_BONDS.map((b, idx) => {
         const rows: { id: string; label: string; owned: boolean; w: number }[][] = [[]];
         let rowW = 0;
         for (const mId of b.memberIds) {
-          const hero = HEROIC_SPIRITS.find((h) => h.id === mId);
+          const hero = HERO_BY_ID.get(mId);
           const owned = ownedSet.has(mId);
           const label = `${owned ? '✓ ' : ''}${hero ? app.t(hero.name) : mId}`;
-          const chipW = Math.min(chipMaxRowW, ctx.measureText(label).width + 16);
-          if (rows[rows.length - 1].length > 0 && rowW + 5 + chipW > chipMaxRowW) {
+          const chipW = Math.min(maxRowW, ctx.measureText(label).width + 16);
+          if (rows[rows.length - 1].length > 0 && rowW + 5 + chipW > maxRowW) {
             rows.push([{ id: mId, label, owned, w: chipW }]);
             rowW = chipW;
           } else {
@@ -350,20 +284,19 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
             rowW += (rows[rows.length - 1].length > 1 ? 5 : 0) + chipW;
           }
         }
-        const hasLore = Boolean(b.lore);
-        const cardH = (hasLore ? 64 : 48) + rows.length * 22 + (rows.length - 1) * 4 + 8;
-        return { bondIdx: idx, rows, cardH };
+        return { bondIdx: idx, rows, cardH: (b.lore ? 64 : 48) + rows.length * 22 + (rows.length - 1) * 4 + 8 };
       });
       cachedBondsKey = bondsKey;
       cachedBondPlans = bondPlans;
       cachedBondsTotalH = bondPlans.reduce((sum, bp) => sum + bp.cardH + 8, 0);
     }
-    totalContentH += codexH + 10 + cachedBondsTotalH + 18;
+    totalContentH += 80 + cachedBondsTotalH;
   }
 
   const scrollState = app.scrolls.configure(scrollKey, scrollRect, totalContentH);
   const cullTop = scrollRect.y - CULL_PAD;
   const cullBot = sheetBottom + CULL_PAD;
+  const inView = (y: number, h: number) => y + h >= cullTop && y <= cullBot;
 
   ctx.save();
   ctx.beginPath();
@@ -372,73 +305,44 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
 
   let curY = sheetTop + 12 - scrollState.offset;
 
-  // ── 3-Tab Segmented Pill Bar ─────────────────────────────────────────────
-  if (curY + segH >= cullTop && curY <= cullBot) {
-    fillRoundRect(ctx, padX, curY, innerW, segH, 11, '#e6dfd1');
-    strokeRoundRect(ctx, padX + 0.5, curY + 0.5, innerW - 1, segH - 1, 10.5, '#d9d0be', 1);
-
-    const pillPad = 3;
-    const pillGap = 3;
-    const pillW = (innerW - pillPad * 2 - pillGap * 2) / 3;
-    const pillH = segH - pillPad * 2;
-
+  // 3-Tab Segmented Pill Bar
+  if (inView(curY, 36)) {
+    fillRoundRect(ctx, padX, curY, innerW, 36, 11, '#e6dfd1');
+    strokeRoundRect(ctx, padX + 0.5, curY + 0.5, innerW - 1, 35, 10.5, '#d9d0be', 1);
+    const pillW = (innerW - 12) / 3;
     segTabs.forEach((tb, idx) => {
-      const px = padX + pillPad + idx * (pillW + pillGap);
-      const py = curY + pillPad;
+      const px = padX + 3 + idx * (pillW + 3);
       const isAct = subTab === tb.id;
-
       if (isAct) {
-        drawShadowCard(ctx, px, py, pillW, pillH, {
+        drawShadowCard(ctx, px, curY + 3, pillW, 30, {
           bg: '#ffffff',
           borderColor: 'rgba(228, 221, 208, 0.5)',
           borderWidth: 0.8,
           radius: 8,
           shadowColor: 'rgba(32, 24, 12, 0.12)',
-          shadowBlur: 6,
+          shadowBlur: 5,
           shadowOffsetY: 2,
         });
       }
-
-      ctx.font = fontSpec(800, 10.2);
-      ctx.fillStyle = isAct ? '#9a5d0a' : '#64748b';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, tb.label, pillW - 6), px + pillW * 0.5, py + pillH * 0.5 + 0.5);
-
-      const hitTop = Math.max(scrollRect.y, py);
-      const hitBot = Math.min(sheetBottom, py + pillH);
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit(`council-seg-${tb.id}`, px, hitTop, pillW, hitBot - hitTop, () => {
-          app.audio.playClick();
-          app.councilSubTab = tb.id;
-          app.markDirty();
-        });
-      }
+      txt(ctx, tb.label, px + pillW * 0.5, curY + 18.5, 800, 10.2, isAct ? '#9a5d0a' : '#64748b', 'center', 'middle', pillW - 6);
+      addHitClip(app, `council-seg-${tb.id}`, px, curY + 3, pillW, 30, scrollRect.y, sheetBottom, () => {
+        app.audio.playClick();
+        app.councilSubTab = tb.id;
+        app.markDirty();
+      });
     });
   }
-  curY += segH + 10;
+  curY += 46;
 
-  // ── TAB 1: LIVING COUNCIL & ROSTER (`web_06_council_living.png`) ─────────
   if (subTab === 'seats') {
-    // Compact Policies Banner
-    const policyH = 46;
-    if (curY + policyH >= cullTop && curY <= cullBot) {
-      drawLinearPill(ctx, padX, curY, innerW, policyH, ['#fffbeb', '#f6efe0'], {
-        radius: 13,
-        borderColor: '#e5c37a',
-        borderWidth: 1.2,
-        shadowColor: 'rgba(32, 26, 16, 0.05)',
-        shadowBlur: 6,
-        shadowOffsetY: 2,
-      });
-
+    // Policies Banner
+    if (inView(curY, 46)) {
+      drawLinearPill(ctx, padX, curY, innerW, 46, ['#fffbeb', '#f6efe0'], { radius: 13, borderColor: '#e5c37a', borderWidth: 1.2 });
       const swapTxt = app.tr('council.policy_swap');
       ctx.font = fontSpec(800, 10.8);
       const swapW = Math.max(54, ctx.measureText(swapTxt).width + 20);
       const swapX = padX + innerW - 10 - swapW;
-      const swapY = curY + (policyH - 28) * 0.5;
-
-      drawGlossyButton(ctx, swapX, swapY, swapW, 28, {
+      drawGlossyButton(ctx, swapX, curY + 9, swapW, 28, {
         label: swapTxt,
         colors: ['#df9323', '#b86c0e'],
         textColor: '#ffffff',
@@ -448,54 +352,29 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         fontWeight: 800,
         vertical: true,
       });
-
-      const activePolNames = (['military', 'economic', 'science'] as PolicySlotType[])
-        .map((sl) => POLICY_CARDS.find((p) => p.id === s.activePolicies[sl]))
+      const polNames = (['military', 'economic', 'science'] as PolicySlotType[])
+        .map((sl) => POLICY_BY_ID.get(s.activePolicies[sl]))
         .filter((p): p is NonNullable<typeof p> => Boolean(p))
         .map((p) => app.t(p.name))
         .join(' · ');
-
-      const textMaxW = swapX - (padX + 11) - 8;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.font = fontSpec(900, 9.5);
-      ctx.fillStyle = '#b45309';
-      ctx.fillText(truncateText(ctx, app.tr('council.policy_label'), textMaxW), padX + 11, curY + 8);
-
-      ctx.font = fontSpec(800, 11);
-      ctx.fillStyle = UI_COLORS.ink;
-      ctx.fillText(truncateText(ctx, activePolNames, textMaxW), padX + 11, curY + 23);
-
-      const hitTop = Math.max(scrollRect.y, curY);
-      const hitBot = Math.min(sheetBottom, curY + policyH);
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit('council-open-policies', padX, hitTop, innerW, hitBot - hitTop, () => {
-          app.audio.playClick();
-          app.openModal({ kind: 'policy' });
-        });
-      }
+      const textW = swapX - padX - 19;
+      txt(ctx, app.tr('council.policy_label'), padX + 11, curY + 8, 900, 9.5, '#b45309', 'left', 'top', textW);
+      txt(ctx, polNames, padX + 11, curY + 23, 800, 11, UI_COLORS.ink, 'left', 'top', textW);
+      addHitClip(app, 'council-open-policies', padX, curY, innerW, 46, scrollRect.y, sheetBottom, () => {
+        app.audio.playClick();
+        app.openModal({ kind: 'policy' });
+      });
     }
-    curY += policyH + 12;
+    curY += 58;
 
-    // Section Header: SIX COUNCIL SEATS + Auto-Seat button
-    const seatHeaderH = 26;
-    if (curY + seatHeaderH >= cullTop && curY <= cullBot) {
+    // Six Council Seats Header + Auto-Seat
+    if (inView(curY, 26)) {
       const autoLabel = app.tr('council.auto_seat');
       ctx.font = fontSpec(800, 10.8);
       const autoW = Math.max(72, ctx.measureText(autoLabel).width + 20);
       const autoX = padX + innerW - autoW;
-
-      ctx.font = fontSpec(800, 10.5);
-      ctx.fillStyle = '#6b5a3e';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        truncateText(ctx, app.tr('council.six_seats').toUpperCase(), autoX - padX - 8),
-        padX,
-        curY + seatHeaderH * 0.5
-      );
-
-      drawGlossyButton(ctx, autoX, curY, autoW, seatHeaderH, {
+      txt(ctx, app.tr('council.six_seats').toUpperCase(), padX, curY + 13, 800, 10.5, '#6b5a3e', 'left', 'middle', autoX - padX - 8);
+      drawGlossyButton(ctx, autoX, curY, autoW, 26, {
         label: autoLabel,
         colors: ['#df9323', '#b86c0e'],
         textColor: '#ffffff',
@@ -505,157 +384,92 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         fontWeight: 800,
         vertical: true,
       });
-
-      const hitTop = Math.max(scrollRect.y, curY);
-      const hitBot = Math.min(sheetBottom, curY + seatHeaderH);
-      if (hitBot > hitTop + 4) {
-        app.hits.addHit('council-auto-seat', autoX, hitTop, autoW, hitBot - hitTop, () => {
-          const before = app.engine.getArmyPower();
-          app.engine.autoAssignBestCouncil();
-          app.audio.playTrainUp();
-          const diff = app.engine.getArmyPower() - before;
-          if (diff > 0) app.showPowerSurge(diff);
-          app.saveNow(false);
-        });
-      }
+      addHitClip(app, 'council-auto-seat', autoX, curY, autoW, 26, scrollRect.y, sheetBottom, () => {
+        const before = app.engine.getArmyPower();
+        app.engine.autoAssignBestCouncil();
+        app.audio.playTrainUp();
+        const diff = app.engine.getArmyPower() - before;
+        if (diff > 0) app.showPowerSurge(diff);
+        app.saveNow(false);
+      });
     }
-    curY += seatHeaderH + 8;
+    curY += 34;
 
-    // 6 Council Seat Slots (2×3 Grid) + Glowing Bond Resonance Links!
-    const seatGap = 6;
-    const seatW = (innerW - seatGap) * 0.5;
+    // 6 Council Seat Grid + Resonance Filaments
+    const seatW = (innerW - 6) * 0.5;
     const seatH = 58;
-    const resonancePairs = app.engine.getCouncilResonancePairs();
-    const resonantSeatIds = new Set<string>();
-    for (const rp of resonancePairs) {
-      resonantSeatIds.add(rp.seatA);
-      resonantSeatIds.add(rp.seatB);
-    }
-    const seatCenters = new Map<string, { x: number; y: number }>();
+    const resPairs = app.engine.getCouncilResonancePairs();
+    const resSet = new Set<string>();
+    for (const rp of resPairs) { resSet.add(rp.seatA); resSet.add(rp.seatB); }
+    const centers = new Map<string, { x: number; y: number }>();
 
     COUNCIL_SEATS.forEach((seat, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const sx = padX + col * (seatW + seatGap);
-      const sy = curY + row * (seatH + seatGap);
-      seatCenters.set(seat.id, { x: sx + seatW * 0.5, y: sy + seatH * 0.5 });
+      const sx = padX + (idx % 2) * (seatW + 6);
+      const sy = curY + Math.floor(idx / 2) * 64;
+      centers.set(seat.id, { x: sx + seatW * 0.5, y: sy + 29 });
+      if (!inView(sy, seatH)) return;
 
-      if (sy + seatH >= cullTop && sy <= cullBot) {
-        const card = app.engine.getCouncilCard(seat.id);
-        const score = app.engine.getSeatScore(seat.id);
-        const isResonant = Boolean(card && resonantSeatIds.has(seat.id));
+      const card = app.engine.getCouncilCard(seat.id);
+      const score = app.engine.getSeatScore(seat.id);
+      const isRes = Boolean(card && resSet.has(seat.id));
+      drawShadowCard(ctx, sx, sy, seatW, seatH, {
+        bg: isRes ? '#fffdf5' : '#ffffff',
+        borderColor: isRes ? '#f59e0b' : UI_COLORS.cardBorder,
+        borderWidth: isRes ? 1.5 : 1,
+        radius: 11,
+        shadowColor: isRes ? 'rgba(245, 158, 11, 0.16)' : 'rgba(32, 26, 16, 0.04)',
+        shadowBlur: isRes ? 8 : 5,
+        shadowOffsetY: 2,
+      });
 
-        drawShadowCard(ctx, sx, sy, seatW, seatH, {
-          bg: isResonant ? '#fffdf5' : '#ffffff',
-          borderColor: isResonant ? '#f59e0b' : UI_COLORS.cardBorder,
-          borderWidth: isResonant ? 1.5 : 1,
-          radius: 11,
-          shadowColor: isResonant ? 'rgba(245, 158, 11, 0.16)' : 'rgba(32, 26, 16, 0.04)',
-          shadowBlur: isResonant ? 10 : 6,
-          shadowOffsetY: 2,
-        });
-
-        const avX = sx + 8;
-        const avY = sy + (seatH - 40) * 0.5;
-        if (card) {
-          const headshot = app.getPortraitCanvas(card, 'headshot');
-          ctx.save();
-          ctx.beginPath();
-          ctx.roundRect(avX, avY, 40, 40, 8);
-          ctx.clip();
-          ctx.drawImage(headshot, 0, 0, headshot.width, headshot.height, avX, avY, 40, 40);
-          ctx.restore();
-          strokeRoundRect(
-            ctx,
-            avX + 0.5,
-            avY + 0.5,
-            39,
-            39,
-            7.5,
-            isResonant ? '#f59e0b' : 'rgba(0,0,0,0.14)',
-            isResonant ? 1.5 : 1
-          );
-        } else {
-          ctx.save();
-          ctx.strokeStyle = '#cfc5b4';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.roundRect(avX + 0.75, avY + 0.75, 38.5, 38.5, 7);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.font = fontSpec(700, 17);
-          ctx.fillStyle = '#94a3b8';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('+', avX + 20, avY + 20.5);
-          ctx.restore();
-        }
-
-        const tx = avX + 40 + 7;
-        const tw = sx + seatW - 8 - tx;
-
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.font = fontSpec(800, 9.5);
-        ctx.fillStyle = isResonant ? '#d97706' : '#b4690e';
-        ctx.fillText(
-          truncateText(ctx, isResonant ? `✦ ${app.t(seat.name)}` : app.t(seat.name), tw),
-          tx,
-          sy + 8
-        );
-
-        ctx.font = fontSpec(800, 11);
-        ctx.fillStyle = UI_COLORS.ink;
-        ctx.fillText(
-          truncateText(ctx, card ? app.t(card.name) : app.tr('council.tap_seat'), tw),
-          tx,
-          sy + 22
-        );
-
-        const statShort = app.t(STAT_META[seat.stat].short);
-        const ageSuffix = card ? ` · ${card.currentAge}/${card.lifespan}y` : '';
-        drawDualToneText(
-          ctx,
-          tx,
-          sy + 43,
-          `${statShort} `,
-          `${score}${ageSuffix}`,
-          {
-            primaryColor: '#64748b',
-            secondaryColor: isResonant ? '#b45309' : '#334155',
-            primaryFont: fontSpec(600, 9.3),
-            secondaryFont: fontSpec(800, 9.3),
-            align: 'left',
-            baseline: 'middle',
-          }
-        );
-
-        const hitTop = Math.max(scrollRect.y, sy);
-        const hitBot = Math.min(sheetBottom, sy + seatH);
-        if (hitBot > hitTop + 4) {
-          const seatId = seat.id;
-          app.hits.addHit(`council-seat-${seatId}`, sx, hitTop, seatW, hitBot - hitTop, () => {
-            app.audio.playClick();
-            app.openModal({ kind: 'seatPicker', seatId });
-          });
-        }
+      const avX = sx + 8;
+      const avY = sy + 9;
+      if (card) {
+        const hs = app.getPortraitCanvas(card, 'headshot');
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(avX, avY, 40, 40, 8);
+        ctx.clip();
+        ctx.drawImage(hs, 0, 0, hs.width, hs.height, avX, avY, 40, 40);
+        ctx.restore();
+        strokeRoundRect(ctx, avX + 0.5, avY + 0.5, 39, 39, 7.5, isRes ? '#f59e0b' : 'rgba(0,0,0,0.14)', isRes ? 1.5 : 1);
+      } else {
+        ctx.save();
+        ctx.strokeStyle = '#cfc5b4';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.roundRect(avX + 0.75, avY + 0.75, 38.5, 38.5, 7);
+        ctx.stroke();
+        ctx.restore();
+        txt(ctx, '+', avX + 20, avY + 20.5, 700, 17, '#94a3b8', 'center');
       }
+
+      const tx = avX + 47;
+      const tw = sx + seatW - 8 - tx;
+      txt(ctx, isRes ? `✦ ${app.t(seat.name)}` : app.t(seat.name), tx, sy + 8, 800, 9.5, isRes ? '#d97706' : '#b4690e', 'left', 'top', tw);
+      txt(ctx, card ? app.t(card.name) : app.tr('council.tap_seat'), tx, sy + 22, 800, 11, UI_COLORS.ink, 'left', 'top', tw);
+      drawDualToneText(ctx, tx, sy + 43, `${app.t(STAT_META[seat.stat].short)} `, `${score}${card ? ` · ${card.currentAge}/${card.lifespan}y` : ''}`, {
+        primaryColor: '#64748b',
+        secondaryColor: isRes ? '#b45309' : '#334155',
+        primaryFont: fontSpec(600, 9.3),
+        secondaryFont: fontSpec(800, 9.3),
+        align: 'left',
+        baseline: 'middle',
+      });
+      addHitClip(app, `council-seat-${seat.id}`, sx, sy, seatW, seatH, scrollRect.y, sheetBottom, () => {
+        app.audio.playClick();
+        app.openModal({ kind: 'seatPicker', seatId: seat.id });
+      });
     });
 
-    // Draw glowing resonance energy filaments connecting bonded seated officials!
-    if (resonancePairs.length > 0 && curY + 3 * seatH >= cullTop && curY <= cullBot) {
+    if (resPairs.length > 0 && inView(curY, 174)) {
       ctx.save();
-      for (const rp of resonancePairs) {
-        const pA = seatCenters.get(rp.seatA);
-        const pB = seatCenters.get(rp.seatB);
+      for (const rp of resPairs) {
+        const pA = centers.get(rp.seatA);
+        const pB = centers.get(rp.seatB);
         if (!pA || !pB) continue;
-        const relCol =
-          rp.bond.relationType === 'rivalry'
-            ? '#ef4444'
-            : rp.bond.relationType === 'mentorship'
-            ? '#0ea5e9'
-            : '#f59e0b';
+        const relCol = (REL_BADGE[rp.bond.relationType ?? 'alliance'] ?? REL_BADGE.alliance).line;
         ctx.strokeStyle = relCol;
         ctx.globalAlpha = 0.72;
         ctx.lineWidth = 2.2;
@@ -667,7 +481,6 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Midpoint glowing resonance badge
         const mx = (pA.x + pB.x) * 0.5;
         const my = (pA.y + pB.y) * 0.5;
         const label = `✦ ${app.t(rp.bond.name)} +15%`;
@@ -676,333 +489,107 @@ export function renderCouncilDrawer(ctx: CanvasRenderingContext2D, app: NativeAp
         const lw = Math.min(innerW - 24, ctx.measureText(label).width + 14);
         fillRoundRect(ctx, mx - lw * 0.5, my - 9, lw, 18, 9, '#1c1208');
         strokeRoundRect(ctx, mx - lw * 0.5, my - 9, lw, 18, 9, relCol, 1.3);
-        ctx.fillStyle = '#fef08a';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, label, lw - 8), mx, my + 0.5);
+        txt(ctx, label, mx, my + 0.5, 900, 8.2, '#fef08a', 'center', 'middle', lw - 8);
       }
       ctx.restore();
     }
-    curY += 3 * seatH + 2 * seatGap + 14;
+    curY += 200;
 
-    // Living Roster Header
-    const rosterHeaderH = 20;
-    if (curY + rosterHeaderH >= cullTop && curY <= cullBot) {
-      ctx.font = fontSpec(800, 10.5);
-      ctx.fillStyle = '#6b5a3e';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        app.tr('council.living_roster').toUpperCase(),
-        padX,
-        curY + rosterHeaderH * 0.5
-      );
-    }
-    curY += rosterHeaderH + 8;
-
-    // 2-Column Upright TCG Card Grid (O(1) visible row range culling!)
-    const rowStride = cardH + cardGap;
-    const totalRows = Math.ceil(livingSorted.length / 2);
-    const firstVisRow = Math.max(0, Math.floor((cullTop - curY) / rowStride));
-    const lastVisRow = Math.min(totalRows - 1, Math.ceil((cullBot - curY) / rowStride));
-    for (let row = firstVisRow; row <= lastVisRow; row++) {
-      const cy = curY + row * rowStride;
-      if (cy + cardH < cullTop || cy > cullBot) continue;
-      for (let col = 0; col < 2; col++) {
-        const idx = row * 2 + col;
-        if (idx >= livingSorted.length) break;
-        const cx = padX + col * (cardW + cardGap);
-        drawCardGridItem(ctx, app, livingSorted[idx], cx, cy, cardW, cardH, scrollRect.y, sheetBottom, 'living');
-      }
-    }
+    if (inView(curY, 20)) txt(ctx, app.tr('council.living_roster').toUpperCase(), padX, curY + 10, 800, 10.5, '#6b5a3e');
+    curY += 28;
+    drawCardGrid(ctx, app, livingSorted, curY, padX, cardW, cardH, cullTop, cullBot, scrollRect.y, sheetBottom, 'living');
   } else if (subTab === 'pantheon') {
-    // ── TAB 2: HALL OF ETERNAL SS SPIRITS (`web_07_council_spirits.png`) ──
-    const spCity = app.engine.getTotalSpiritCityPct();
-    const spWar = app.engine.getTotalSpiritWarPct();
-    const auraH = 64;
-
-    if (curY + auraH >= cullTop && curY <= cullBot) {
-      drawLinearPill(ctx, padX, curY, innerW, auraH, ['#2b1e10', '#181526'], {
-        radius: 13,
-        borderColor: '#e5ab3c',
-        borderWidth: 1.5,
-        shadowColor: 'rgba(24, 16, 8, 0.22)',
-        shadowBlur: 10,
-        shadowOffsetY: 3,
-      });
-
-      ctx.font = fontSpec(900, 11.2);
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#fde047';
-      ctx.fillText(
-        truncateText(ctx, app.tr('council.spirit_city', { pct: spCity }), innerW * 0.48),
-        padX + 12,
-        curY + 19
-      );
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#fca5a5';
-      ctx.fillText(
-        truncateText(ctx, app.tr('council.spirit_war', { pct: spWar }), innerW * 0.48),
-        padX + innerW - 12,
-        curY + 19
-      );
-
-      // Subtle gold divider + explicit SS-Spirit-Only War Skill rule banner
+    // Pantheon Banner
+    if (inView(curY, 64)) {
+      drawLinearPill(ctx, padX, curY, innerW, 64, ['#2b1e10', '#181526'], { radius: 13, borderColor: '#e5ab3c', borderWidth: 1.5 });
+      txt(ctx, app.tr('council.spirit_city', { pct: app.engine.getTotalSpiritCityPct() }), padX + 12, curY + 19, 900, 11.2, '#fde047', 'left', 'middle', innerW * 0.48);
+      txt(ctx, app.tr('council.spirit_war', { pct: app.engine.getTotalSpiritWarPct() }), padX + innerW - 12, curY + 19, 900, 11.2, '#fca5a5', 'right', 'middle', innerW * 0.48);
       ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
       ctx.fillRect(padX + 12, curY + 34, innerW - 24, 1);
-
-      ctx.font = fontSpec(700, 9.6);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillText(
-        truncateText(ctx, app.tr('council.spirit_only_war_rule'), innerW - 20),
-        padX + innerW * 0.5,
-        curY + 49
-      );
+      txt(ctx, app.tr('council.spirit_only_war_rule'), padX + innerW * 0.5, curY + 49, 700, 9.6, '#fef3c7', 'center', 'middle', innerW - 20);
     }
-    curY += auraH + 10;
+    curY += 74;
 
     if (spiritsSorted.length === 0) {
-      const emptyH = 114;
-      if (curY + emptyH >= cullTop && curY <= cullBot) {
-        drawShadowCard(ctx, padX, curY, innerW, emptyH, {
-          bg: '#fffdf7',
-          borderColor: '#e5c37a',
-          borderWidth: 1.3,
-          radius: 14,
-          shadowColor: 'rgba(180, 120, 16, 0.08)',
-          shadowBlur: 10,
-          shadowOffsetY: 3,
+      if (inView(curY, 114)) {
+        drawShadowCard(ctx, padX, curY, innerW, 114, { bg: '#fffdf7', borderColor: '#e5c37a', borderWidth: 1.3, radius: 14, shadowColor: 'rgba(180, 120, 16, 0.08)', shadowBlur: 8, shadowOffsetY: 3 });
+        txt(ctx, `✦ ${app.tr('council.pantheon_empty_title')}`, padX + innerW * 0.5, curY + 18, 900, 12.5, '#92400e', 'center', 'top', innerW - 24);
+        drawWrappedText(ctx, app.tr('council.pantheon_empty_body'), padX + innerW * 0.5, curY + 42, innerW - 28, 16, {
+          align: 'center',
+          font: fontSpec(600, 10.6),
+          color: '#475569',
+          maxLines: 3,
         });
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.font = fontSpec(900, 12.5);
-        ctx.fillStyle = '#92400e';
-        ctx.fillText(
-          truncateText(ctx, `✦ ${app.tr('council.pantheon_empty_title')}`, innerW - 24),
-          padX + innerW * 0.5,
-          curY + 18
-        );
-        drawWrappedText(
-          ctx,
-          app.tr('council.pantheon_empty_body'),
-          padX + innerW * 0.5,
-          curY + 42,
-          innerW - 28,
-          16,
-          {
-            align: 'center',
-            font: fontSpec(600, 10.6),
-            color: '#475569',
-            maxLines: 3,
-          }
-        );
       }
     } else {
-      const rowStride = cardH + cardGap;
-      const totalRows = Math.ceil(spiritsSorted.length / 2);
-      const firstVisRow = Math.max(0, Math.floor((cullTop - curY) / rowStride));
-      const lastVisRow = Math.min(totalRows - 1, Math.ceil((cullBot - curY) / rowStride));
-      for (let row = firstVisRow; row <= lastVisRow; row++) {
-        const cy = curY + row * rowStride;
-        if (cy + cardH < cullTop || cy > cullBot) continue;
-        for (let col = 0; col < 2; col++) {
-          const idx = row * 2 + col;
-          if (idx >= spiritsSorted.length) break;
-          const cx = padX + col * (cardW + cardGap);
-          drawCardGridItem(ctx, app, spiritsSorted[idx], cx, cy, cardW, cardH, scrollRect.y, sheetBottom, 'spirit');
-        }
-      }
+      drawCardGrid(ctx, app, spiritsSorted, curY, padX, cardW, cardH, cullTop, cullBot, scrollRect.y, sheetBottom, 'spirit');
     }
   } else {
-    // ── TAB 3: 500 HISTORICAL CODEX & BONDS (`web_08_council_bonds.png`) ──
+    // 500 Historical Codex + Bonds
     const codexCount = ownedSet.size;
     const codexTotal = HEROIC_SPIRITS.length;
-    const codexPct = Math.round((codexCount / Math.max(1, codexTotal)) * 100);
-    const codexH = 52;
-
-    if (curY + codexH >= cullTop && curY <= cullBot) {
-      drawLinearPill(ctx, padX, curY, innerW, codexH, ['#1e293b', '#0f172a'], {
-        radius: 13,
-        borderColor: '#38bdf8',
-        borderWidth: 1.5,
-        shadowColor: 'rgba(15, 23, 42, 0.25)',
-        shadowBlur: 10,
-        shadowOffsetY: 3,
-      });
-
-      ctx.textBaseline = 'middle';
-      ctx.font = fontSpec(900, 11);
-      ctx.fillStyle = '#7dd3fc';
-      ctx.textAlign = 'left';
-      ctx.fillText(app.tr('council.codex_title'), padX + 12, curY + 18);
-
-      ctx.font = fontSpec(900, 12);
-      ctx.fillStyle = '#fde047';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${codexCount} / ${codexTotal} (${codexPct}%)`, padX + innerW - 12, curY + 18);
-
-      const barX = padX + 12;
-      const barY = curY + 34;
-      const barW = innerW - 24;
-      fillRoundRect(ctx, barX, barY, barW, 6, 3, 'rgba(148, 163, 184, 0.28)');
-      if (codexCount > 0) {
-        const fillW = Math.max(6, barW * (codexCount / Math.max(1, codexTotal)));
-        drawLinearPill(ctx, barX, barY, fillW, 6, ['#f59e0b', '#fde047'], { radius: 3 });
-      }
+    if (inView(curY, 52)) {
+      drawLinearPill(ctx, padX, curY, innerW, 52, ['#1e293b', '#0f172a'], { radius: 13, borderColor: '#38bdf8', borderWidth: 1.5 });
+      txt(ctx, app.tr('council.codex_title'), padX + 12, curY + 18, 900, 11, '#7dd3fc');
+      txt(ctx, `${codexCount} / ${codexTotal} (${Math.round((codexCount / Math.max(1, codexTotal)) * 100)}%)`, padX + innerW - 12, curY + 18, 900, 12, '#fde047', 'right');
+      fillRoundRect(ctx, padX + 12, curY + 34, innerW - 24, 6, 3, 'rgba(148, 163, 184, 0.28)');
+      if (codexCount > 0) drawLinearPill(ctx, padX + 12, curY + 34, Math.max(6, (innerW - 24) * (codexCount / Math.max(1, codexTotal))), 6, ['#f59e0b', '#fde047'], { radius: 3 });
     }
-    curY += codexH + 10;
+    curY += 62;
 
-    // Historical Bond Cards
+    const cardByTpl = new Map<string, PersonCard>();
+    for (const c of s.heroicSpirits) if (c.templateId) cardByTpl.set(c.templateId, c);
+    for (const c of s.livingRoster) if (c.templateId) cardByTpl.set(c.templateId, c);
+
     for (const bp of bondPlans) {
       const b = HISTORICAL_BONDS[bp.bondIdx];
-      const ownedMembers = b.memberIds.filter((id) => ownedSet.has(id)).length;
-      const isDone = ownedMembers === b.memberIds.length;
       const by = curY;
-
-      if (by + bp.cardH >= cullTop && by <= cullBot) {
+      if (inView(by, bp.cardH)) {
+        const ownedMembers = b.memberIds.filter((id) => ownedSet.has(id)).length;
+        const isDone = ownedMembers === b.memberIds.length;
         if (isDone) {
-          drawLinearPill(ctx, padX, by, innerW, bp.cardH, ['#fffbeb', '#fef3c7'], {
-            radius: 12,
-            borderColor: '#f59e0b',
-            borderWidth: 1.5,
-            shadowColor: 'rgba(245, 158, 11, 0.18)',
-            shadowBlur: 12,
-            shadowOffsetY: 4,
-          });
+          drawLinearPill(ctx, padX, by, innerW, bp.cardH, ['#fffbeb', '#fef3c7'], { radius: 12, borderColor: '#f59e0b', borderWidth: 1.5 });
         } else {
-          drawShadowCard(ctx, padX, by, innerW, bp.cardH, {
-            bg: '#ffffff',
-            borderColor: '#e2d8c5',
-            borderWidth: 1.5,
-            radius: 12,
-            shadowColor: 'rgba(32, 26, 16, 0.05)',
-            shadowBlur: 6,
-            shadowOffsetY: 2,
-          });
+          drawShadowCard(ctx, padX, by, innerW, bp.cardH, { bg: '#ffffff', borderColor: '#e2d8c5', borderWidth: 1.5, radius: 12, shadowColor: 'rgba(32, 26, 16, 0.05)', shadowBlur: 5, shadowOffsetY: 2 });
         }
 
-        // Title + Relationship Archetype Tag + Progress Status
-        const relTag =
-          b.relationType === 'rivalry'
-            ? app.lang === 'zh'
-              ? '宿敌'
-              : app.lang === 'es'
-              ? 'RIVAL'
-              : 'RIVAL'
-            : b.relationType === 'mentorship'
-            ? app.lang === 'zh'
-              ? '师承'
-              : app.lang === 'es'
-              ? 'MENTOR'
-              : 'MENTOR'
-            : app.lang === 'zh'
-            ? '同盟'
-            : app.lang === 'es'
-            ? 'ALIANZA'
-            : 'ALLY';
-        const relBg =
-          b.relationType === 'rivalry'
-            ? '#fee2e2'
-            : b.relationType === 'mentorship'
-            ? '#e0f2fe'
-            : '#fef3c7';
-        const relInk =
-          b.relationType === 'rivalry'
-            ? '#b91c1c'
-            : b.relationType === 'mentorship'
-            ? '#0369a1'
-            : '#b45309';
-
-        ctx.textBaseline = 'middle';
+        const rb = REL_BADGE[b.relationType ?? 'alliance'] ?? REL_BADGE.alliance;
+        const relTag = app.lang === 'zh' ? rb.zh : app.lang === 'es' ? rb.es : rb.en;
         ctx.font = fontSpec(900, 12);
-        ctx.fillStyle = UI_COLORS.ink;
-        ctx.textAlign = 'left';
         const titleStr = truncateText(ctx, app.t(b.name), innerW - 134);
-        ctx.fillText(titleStr, padX + 11, by + 16);
-
-        const titleW = ctx.measureText(titleStr).width;
-        const badgeX = padX + 16 + titleW;
+        txt(ctx, titleStr, padX + 11, by + 16, 900, 12, UI_COLORS.ink);
+        const badgeX = padX + 16 + ctx.measureText(titleStr).width;
         ctx.font = fontSpec(800, 8.2);
         const badgeW = Math.max(32, ctx.measureText(relTag).width + 10);
-        fillRoundRect(ctx, badgeX, by + 8.5, badgeW, 15, 7.5, relBg);
-        ctx.fillStyle = relInk;
-        ctx.textAlign = 'center';
-        ctx.fillText(relTag, badgeX + badgeW * 0.5, by + 16.5);
+        fillRoundRect(ctx, badgeX, by + 8.5, badgeW, 15, 7.5, rb.bg);
+        txt(ctx, relTag, badgeX + badgeW * 0.5, by + 16.5, 800, 8.2, rb.fg, 'center');
+        txt(ctx, isDone ? app.tr('council.bond_active') : `${ownedMembers}/${b.memberIds.length}`, padX + innerW - 11, by + 16, 900, 10.2, isDone ? '#15803d' : '#b45309', 'right');
 
-        ctx.font = fontSpec(900, 10.2);
-        ctx.fillStyle = isDone ? '#15803d' : '#b45309';
-        ctx.textAlign = 'right';
-        ctx.fillText(
-          isDone ? app.tr('council.bond_active') : `${ownedMembers}/${b.memberIds.length}`,
-          padX + innerW - 11,
-          by + 16
-        );
-
-        // Effect + Battle Combo Synergy line
         const comboPct = b.comboBonusPct ? Math.round(b.comboBonusPct * 100) : 0;
         const comboStr = comboPct
-          ? app.lang === 'zh'
-            ? ` · 合击大招 +${comboPct}%`
-            : app.lang === 'es'
-            ? ` · Definitiva +${comboPct}%`
-            : ` · Combo Ult +${comboPct}%`
+          ? app.lang === 'zh' ? ` · 合击大招 +${comboPct}%` : app.lang === 'es' ? ` · Definitiva +${comboPct}%` : ` · Combo Ult +${comboPct}%`
           : '';
-        ctx.font = fontSpec(800, 9.8);
-        ctx.fillStyle = '#b45309';
-        ctx.textAlign = 'left';
-        ctx.fillText(truncateText(ctx, `✦ ${app.t(b.desc)}${comboStr}`, innerW - 22), padX + 11, by + 33);
+        txt(ctx, `✦ ${app.t(b.desc)}${comboStr}`, padX + 11, by + 33, 800, 9.8, '#b45309', 'left', 'middle', innerW - 22);
 
-        // Evocative historical lore subtitle
         let chipY = by + 46;
         if (b.lore) {
-          ctx.font = fontSpec(500, 9.1);
-          ctx.fillStyle = '#64748b';
-          ctx.fillText(truncateText(ctx, app.t(b.lore), innerW - 22), padX + 11, by + 48);
+          txt(ctx, app.t(b.lore), padX + 11, by + 48, 500, 9.1, '#64748b', 'left', 'middle', innerW - 22);
           chipY = by + 61;
         }
 
-        // Member hero status pills (tapping owned hero jumps right into their Dossier!)
         for (const row of bp.rows) {
           let chipX = padX + 11;
           for (const ch of row) {
-            fillRoundRect(
-              ctx,
-              chipX,
-              chipY,
-              ch.w,
-              20,
-              10,
-              ch.owned ? '#dcfce7' : '#f1f5f9'
-            );
-            strokeRoundRect(
-              ctx,
-              chipX + 0.5,
-              chipY + 0.5,
-              ch.w - 1,
-              19,
-              9.5,
-              ch.owned ? '#86efac' : '#cbd5e1',
-              1
-            );
-            ctx.font = fontSpec(800, 9.2);
-            ctx.fillStyle = ch.owned ? '#15803d' : '#64748b';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(truncateText(ctx, ch.label, ch.w - 10), chipX + ch.w * 0.5, chipY + 10.5);
+            fillRoundRect(ctx, chipX, chipY, ch.w, 20, 10, ch.owned ? '#dcfce7' : '#f1f5f9');
+            strokeRoundRect(ctx, chipX + 0.5, chipY + 0.5, ch.w - 1, 19, 9.5, ch.owned ? '#86efac' : '#cbd5e1', 1);
+            txt(ctx, ch.label, chipX + ch.w * 0.5, chipY + 10.5, 800, 9.2, ch.owned ? '#15803d' : '#64748b', 'center', 'middle', ch.w - 10);
             if (ch.owned) {
-              const foundCard =
-                s.livingRoster.find((c) => c.templateId === ch.id) ??
-                s.heroicSpirits.find((c) => c.templateId === ch.id);
-              const hitTop = Math.max(scrollRect.y, chipY);
-              const hitBot = Math.min(sheetBottom, chipY + 20);
-              if (foundCard && hitBot > hitTop + 3) {
-                app.hits.addHit(`bond-member-${b.id}-${ch.id}`, chipX, hitTop, ch.w, hitBot - hitTop, () => {
+              const foundCard = cardByTpl.get(ch.id);
+              if (foundCard) {
+                addHitClip(app, `bond-member-${b.id}-${ch.id}`, chipX, chipY, ch.w, 20, scrollRect.y, sheetBottom, () => {
                   app.audio.playClick();
                   app.openDossier(foundCard.uid);
-                });
+                }, 3);
               }
             }
             chipX += ch.w + 5;
